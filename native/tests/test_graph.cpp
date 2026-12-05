@@ -247,3 +247,12 @@ TEST_CASE("graph: promote to variable fixes a value that is read where it is not
     CHECK(!sym.isEmpty());
     CHECK_MESSAGE(p.generated().ok, p.generated().Errors());
 }
+
+TEST_CASE("graph: comment nodes have no pins and do not affect generated code") {
+    graph::GraphPanel p;
+    const QString c = p.addNode("util.comment", {{"text", "Note"}});
+    REQUIRE(!c.isEmpty());
+    p.regenerateNow();
+    CHECK(p.generated().ok);
+    CHECK(p.generated().diagnostics.empty());
+}
