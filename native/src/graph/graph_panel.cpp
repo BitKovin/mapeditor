@@ -383,12 +383,23 @@ void GraphPanel::refreshProperties() {
         });
         propsForm_->addRow(pick);
     }
+    if (n->kind == "event.context") {   // which Subscribe node's stored values this reads
+        auto* pick = new QComboBox(propsHost_);
+        pick->addItem(tr("(none)"), QString());
+        for (const rgraph::Node& m : doc_->nodes)
+            if (m.kind == "event.subscribe") pick->addItem(QString::fromStdString(m.symbol + " (" + m.Prop("event", "Event") + ")"), QString::fromStdString(m.guid));
+        const int cur = pick->findData(QString::fromStdString(n->Prop("sub")));
+        pick->setCurrentIndex(cur < 0 ? 0 : cur);
+        connect(pick, &QComboBox::activated, this, [setProp, pick] { setProp("sub", pick->currentData().toString().toStdString(), true); });
+        propsForm_->addRow(tr("Subscribe node"), pick);
+    }
     {   // text properties of the event, call, loop and utility nodes
         struct Field { const char* key; const char* label; bool pins; };
         std::vector<Field> fields;
         const std::string& k = n->kind;
         if (k == "event.custom") fields = {{"params", "Parameters (name:type; ...)", true}, {"returns", "Returns (type, empty = none)", true}};
-        else if (k == "event.subscribe") fields = {{"class", "Class", true}, {"event", "Event", false}, {"handler", "Handler (Custom Event name)", false}};
+        else if (k == "event.subscribe") fields = {{"class", "Class", true}, {"event", "Event", false}, {"handler", "Handler (Custom Event name)", false}, {"context", "Context values (name:type; ...)", true}};
+        else if (k == "event.context") fields = {{"name", "Value name", true}};
         else if (k == "event.wait") fields = {{"class", "Class", true}, {"event", "Event", true}};
         else if (k == "flow.call") fields = {{"target", "Custom Event name", true}};
         else if (k == "flow.forEach") fields = {{"elem", "Element type", true}};
