@@ -167,3 +167,18 @@ TEST_CASE("graph: deleting a node removes its wires and undo-less deletes keep t
     p.regenerateNow();
     CHECK(p.generated().ok);
 }
+
+TEST_CASE("graph: an entity reference node binds in OnScriptInitialized and takes the host's selection") {
+    graph::GraphPanel p;
+    p.pickEntity = [](QString& id) { id = "e_77"; return true; };
+    const QString ref = p.addNode("entity.ref", {});
+    REQUIRE(!ref.isEmpty());
+    p.selectNode(ref);
+    p.document().FindNode(ref.toStdString())->props["class"] = "Door";
+    QString id;
+    REQUIRE(p.pickEntity(id));
+    p.document().FindNode(ref.toStdString())->props["id"] = id.toStdString();
+    p.regenerateNow();
+    CHECK(p.sourceText().contains("void OnScriptInitialized()"));
+    CHECK(p.sourceText().contains("FindEntityByLevelId<Door>(\"e_77\")"));
+}

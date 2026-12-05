@@ -289,6 +289,22 @@ void GraphPanel::refreshProperties() {
         connect(le, &QLineEdit::editingFinished, this, [setProp, le] { setProp("value", le->text().toStdString(), false); });
         propsForm_->addRow(tr("Value"), le);
     }
+    if (n->kind == "entity.ref") {
+        auto* cls = new QLineEdit(QString::fromStdString(n->Prop("class", "Entity")), propsHost_);
+        connect(cls, &QLineEdit::editingFinished, this, [setProp, cls] { setProp("class", cls->text().trimmed().toStdString(), true); });
+        propsForm_->addRow(tr("Class"), cls);
+        auto* id = new QLineEdit(QString::fromStdString(n->Prop("id")), propsHost_);
+        connect(id, &QLineEdit::editingFinished, this, [setProp, id] { setProp("id", id->text().trimmed().toStdString(), false); });
+        propsForm_->addRow(tr("Level id"), id);
+        auto* pick = new QPushButton(tr("Use selected entity"), propsHost_);
+        pick->setEnabled(static_cast<bool>(pickEntity));
+        connect(pick, &QPushButton::clicked, this, [this, setProp, id] {
+            QString v;
+            if (pickEntity && pickEntity(v)) { id->setText(v); setProp("id", v.toStdString(), false); }
+            else status_->setText(tr("Select one entity in the 3D view first."));
+        });
+        propsForm_->addRow(pick);
+    }
     // constants for the inputs nobody is wired to
     for (const rgraph::PinInfo& p : lib_.PinsOf(*n, *doc_)) {
         if (!p.input || p.IsExec()) continue;

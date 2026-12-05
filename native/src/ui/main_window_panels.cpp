@@ -61,6 +61,14 @@ void MainWindow::createToolDocks() {
     messagesPanel_ = new MessagesPanel(*this);
     messagesDock_ = make("Messages", "messagesDock", messagesPanel_);
     graphPanel_ = new graph::GraphPanel();
+    graphPanel_->pickEntity = [this](QString& levelId) {   // the pipette: the selected entity's level id
+        const doc::SelRef* p = document_ && selection_ ? selection_->primary() : nullptr;
+        if (!p || !p->instancePath.empty() || p->entityId.empty()) return false;
+        const int i = document_->findEntity(p->entityId);
+        if (i < 0) return false;
+        levelId = QString::fromStdString(document_->entities[static_cast<size_t>(i)]->typed.id);
+        return true;
+    };
     graphDock_ = make("Graph", "graphDock", graphPanel_);
     adjustPanel_ = new AdjustPanel(*this);
     adjustDock_ = make("Adjust", "adjustDock", adjustPanel_);

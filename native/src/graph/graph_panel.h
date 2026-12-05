@@ -9,6 +9,7 @@
 
 #include <rgraph/rgraph.h>
 
+#include <functional>
 #include <memory>
 
 class QLabel;
@@ -38,6 +39,8 @@ public:
     bool openFile(const QString& path, QString* error = nullptr);
     bool saveFile(const QString& path, QString* error = nullptr);   // also writes the generated .g.rscript beside it
     bool loadApiFile(const QString& path, QString* error = nullptr);
+    /// Set by the host: the level id of the entity selected in the 3D view (false = nothing usable selected). The pipette of Entity Reference nodes.
+    std::function<bool(QString& levelId)> pickEntity;
     QString filePath() const { return path_; }
     bool dirty() const { return dirty_; }
 
