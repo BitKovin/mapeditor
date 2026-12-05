@@ -1,0 +1,99 @@
+// graph/graph_panel -- the Graph dock: node canvas (QtNodes), searchable palette, properties of the selected node, variables, and the
+// generated .rscript with diagnostics. The graph is an rgraph::Document; saving writes <name>.rgraph.json and the generated <name>.g.rscript
+// (docs/VISUAL_SCRIPTING_DESIGN.md sections 7, 8, 18). Nothing runs inside the editor.
+// Thread: UI thread only.
+#pragma once
+
+#include <QString>
+#include <QWidget>
+
+#include <rgraph/rgraph.h>
+
+#include <memory>
+
+class QLabel;
+class QListWidget;
+class QPlainTextEdit;
+class QTabWidget;
+class QTimer;
+class QFormLayout;
+class QTableWidget;
+
+namespace QtNodes { class GraphicsView; }
+
+namespace native::graph {
+
+class GraphScene;
+class PaletteWidget;
+class RGraphModel;
+
+class GraphPanel : public QWidget {
+    Q_OBJECT
+public:
+    explicit GraphPanel(QWidget* parent = nullptr);
+    ~GraphPanel() override;
+
+    // ---- document ------------------------------------------------------------------------------------------------------------------
+    void newGraph();
+    bool openFile(const QString& path, QString* error = nullptr);
+    bool saveFile(const QString& path, QString* error = nullptr);   // also writes the generated .g.rscript beside it
+    bool loadApiFile(const QString& path, QString* error = nullptr);
+    QString filePath() const { return path_; }
+    bool dirty() const { return dirty_; }
+
+    rgraph::Document& document() { return *doc_; }
+    rgraph::Library& library() { return lib_; }
+    const rgraph::GenerateResult& generated() const { return gen_; }
+    /// Runs the generator now (otherwise it runs shortly after the last edit).
+    void regenerateNow();
+    /// Adds a node from the library at the middle of the view; returns its guid ("" when the kind is unknown).
+    QString addNode(const QString& kind, const QMap<QString, QString>& props = {});
+    bool connectPins(const QString& fromGuid, const QString& fromPin, const QString& toGuid, const QString& toPin);
+    void selectNode(const QString& guid);
+    void removeVariableAt(int row);   // also removes the nodes that use it
+    QString sourceText() const;
+    int diagnosticCount() const;
+
+Q_SIGNALS:
+    void changed();
+
+private:
+    void buildUi();
+    void refreshPalette();
+    void refreshVariables();
+    void refreshProperties();
+    void markDirty();
+    void onSelectionChanged();
+    void highlightSource(const std::string& guid);
+    void rebuildScene();
+    bool maybeSave();
+    void openDialog();
+    void saveDialog(bool as);
+    void loadApiDialog();
+    void addVariable();
+    void removeVariable();
+    void variableEdited(int row, int col);
+    std::string selectedGuid() const;
+
+    rgraph::Library lib_;
+    std::unique_ptr<rgraph::Document> doc_;
+    std::unique_ptr<RGraphModel> model_;
+    std::unique_ptr<GraphScene> scene_;
+    QtNodes::GraphicsView* view_ = nullptr;
+    PaletteWidget* palette_ = nullptr;
+    QTabWidget* tabs_ = nullptr;
+    QWidget* propsHost_ = nullptr;
+    QFormLayout* propsForm_ = nullptr;
+    QTableWidget* varTable_ = nullptr;
+    QPlainTextEdit* source_ = nullptr;
+    QListWidget* diagList_ = nullptr;
+    QLabel* status_ = nullptr;
+    QTimer* regenTimer_ = nullptr;
+
+    rgraph::GenerateResult gen_;
+    QString path_;
+    bool dirty_ = false;
+    bool busy_ = false;   // programmatic changes (no feedback loops between selection, source view and forms)
+};
+
+} // namespace native::graph

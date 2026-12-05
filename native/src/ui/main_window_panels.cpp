@@ -20,6 +20,7 @@
 #include "ui/outliner_panel.h"
 #include "ui/groups_panel.h"
 #include "ui/history_panel.h"
+#include "graph/graph_panel.h"
 #include "ui/messages_panel.h"
 #include "ui/adjust_panel.h"
 #include "ui/lighting_panel.h"
@@ -59,6 +60,8 @@ void MainWindow::createToolDocks() {
     historyDock_ = make("History", "historyDock", historyPanel_);
     messagesPanel_ = new MessagesPanel(*this);
     messagesDock_ = make("Messages", "messagesDock", messagesPanel_);
+    graphPanel_ = new graph::GraphPanel();
+    graphDock_ = make("Graph", "graphDock", graphPanel_);
     adjustPanel_ = new AdjustPanel(*this);
     adjustDock_ = make("Adjust", "adjustDock", adjustPanel_);
     lightingPanel_ = new LightingPanel(*this);
@@ -77,6 +80,7 @@ void MainWindow::layoutToolDocks(ads::CDockAreaWidget* statsArea) {
     dockManager_->addDockWidget(ads::CenterDockWidgetArea, levelDock_, detailsArea);
     dockManager_->addDockWidget(ads::CenterDockWidgetArea, historyDock_, detailsArea);
     dockManager_->addDockWidget(ads::CenterDockWidgetArea, messagesDock_, detailsArea);
+    dockManager_->addDockWidget(ads::CenterDockWidgetArea, graphDock_, detailsArea);
     dockManager_->addDockWidget(ads::CenterDockWidgetArea, adjustDock_, detailsArea);
     dockManager_->addDockWidget(ads::CenterDockWidgetArea, lightingDock_, detailsArea);
     dockManager_->addDockWidget(ads::CenterDockWidgetArea, toolOptionsDock_, detailsArea);

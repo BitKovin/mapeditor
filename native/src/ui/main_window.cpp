@@ -171,6 +171,7 @@ MainWindow::MainWindow(const Services& services, QWidget* parent) : QMainWindow(
         dockManager_->addDockWidget(ads::CenterDockWidgetArea, levelDock_);
         dockManager_->addDockWidget(ads::CenterDockWidgetArea, historyDock_);
         dockManager_->addDockWidget(ads::CenterDockWidgetArea, messagesDock_);
+        dockManager_->addDockWidget(ads::CenterDockWidgetArea, graphDock_);
         dockManager_->addDockWidget(ads::CenterDockWidgetArea, adjustDock_);
         dockManager_->addDockWidget(ads::CenterDockWidgetArea, lightingDock_);
         dockManager_->addDockWidget(ads::CenterDockWidgetArea, toolOptionsDock_);
@@ -484,6 +485,7 @@ void MainWindow::setLayoutPreset(LayoutPreset preset) {
     dockManager_->removeDockWidget(levelDock_);
     dockManager_->removeDockWidget(historyDock_);
     dockManager_->removeDockWidget(messagesDock_);
+    dockManager_->removeDockWidget(graphDock_);
     dockManager_->removeDockWidget(adjustDock_);
     dockManager_->removeDockWidget(lightingDock_);
     dockManager_->removeDockWidget(toolOptionsDock_);

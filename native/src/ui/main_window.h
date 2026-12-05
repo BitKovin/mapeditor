@@ -135,6 +135,9 @@ class AdjustPanel;
 class LightingPanel;
 class ToolOptionsPanel;
 class MessagesPanel;
+}
+namespace native::graph { class GraphPanel; }
+namespace native::ui {
 class HideDialog;
 class TileSetEditor;
 class ReliefEditor;
@@ -637,6 +640,7 @@ public:
     HistoryPanel* historyPanel() const { return historyPanel_; }
     ads::CDockWidget* historyDock() const { return historyDock_; }
     MessagesPanel* messagesPanel() const { return messagesPanel_; }
+    graph::GraphPanel* graphPanel() const { return graphPanel_; }
     AdjustPanel* adjustPanel() const { return adjustPanel_; }
     LightingPanel* lightingPanel() const { return lightingPanel_; }
     ads::CDockWidget* lightingDock() const { return lightingDock_; }
@@ -650,6 +654,7 @@ public:
     ToolOptionsPanel* toolOptionsPanel() const { return toolOptionsPanel_; }
     ads::CDockWidget* toolOptionsDock() const { return toolOptionsDock_; }
     ads::CDockWidget* adjustDock() const { return adjustDock_; }
+    ads::CDockWidget* graphDock() const { return graphDock_; }
     // The operation that can be adjusted now (null once something else was done, or after an undo of it; redo makes it adjustable again).
     const LastOperation* lastOperation() const;
     // Records an operation that was just committed (`op.after` is filled here); tells the Adjust panel.
@@ -891,6 +896,7 @@ private:
     LevelSettingsPanel* levelPanel_ = nullptr;
     HistoryPanel* historyPanel_ = nullptr;
     MessagesPanel* messagesPanel_ = nullptr;
+    graph::GraphPanel* graphPanel_ = nullptr;
     AdjustPanel* adjustPanel_ = nullptr;
     LightingPanel* lightingPanel_ = nullptr;
     std::shared_ptr<const light::LightFilter> lightFilter_;
@@ -905,6 +911,7 @@ private:
     ads::CDockWidget* historyDock_ = nullptr;
     ads::CDockWidget* messagesDock_ = nullptr;
     ads::CDockWidget* adjustDock_ = nullptr;
+    ads::CDockWidget* graphDock_ = nullptr;
     ads::CDockWidget* lightingDock_ = nullptr;
     ads::CDockWidget* toolOptionsDock_ = nullptr;
     ads::CDockWidget* groupsDock_ = nullptr;

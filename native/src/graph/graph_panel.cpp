@@ -1,0 +1,491 @@
+#include "graph/graph_panel.h"
+
+#include "graph/graph_scene.h"
+#include "graph/palette_widget.h"
+#include "graph/rgraph_model.h"
+
+#include <QtNodes/internal/GraphicsView.hpp>
+#include <QtNodes/internal/NodeGraphicsObject.hpp>
+
+#include <QApplication>
+#include <QUuid>
+#include <algorithm>
+#include <QComboBox>
+#include <QCheckBox>
+#include <QDir>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QFormLayout>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QSpinBox>
+#include <QSplitter>
+#include <QTabWidget>
+#include <QTableWidget>
+#include <QTextBlock>
+#include <QTimer>
+#include <QToolButton>
+#include <QVBoxLayout>
+
+namespace native::graph {
+
+namespace {
+
+bool readFile(const QString& path, std::string& out, QString* error) {
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) { if (error) *error = f.errorString(); return false; }
+    out = f.readAll().toStdString();
+    return true;
+}
+
+bool writeFile(const QString& path, const std::string& text, QString* error) {
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) { if (error) *error = f.errorString(); return false; }
+    f.write(text.data(), static_cast<qint64>(text.size()));
+    return true;
+}
+
+QString newGraphId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
+
+const char* const kTypes[] = {"bool", "int32", "float", "double", "string", "int64"};
+
+} // namespace
+
+GraphPanel::GraphPanel(QWidget* parent) : QWidget(parent) {
+    buildUi();
+    newGraph();
+}
+
+GraphPanel::~GraphPanel() = default;
+
+void GraphPanel::buildUi() {
+    auto* root = new QVBoxLayout(this);
+    root->setContentsMargins(4, 4, 4, 4);
+
+    auto* bar = new QHBoxLayout;
+    const auto button = [&](const QString& text, auto&& fn) {
+        auto* b = new QPushButton(text, this);
+        connect(b, &QPushButton::clicked, this, fn);
+        bar->addWidget(b);
+        return b;
+    };
+    button(tr("New"), [this] { if (maybeSave()) newGraph(); });
+    button(tr("Open..."), [this] { openDialog(); });
+    button(tr("Save"), [this] { saveDialog(false); });
+    button(tr("Save As..."), [this] { saveDialog(true); });
+    button(tr("Load API..."), [this] { loadApiDialog(); });
+    status_ = new QLabel(this);
+    bar->addWidget(status_, 1);
+    root->addLayout(bar);
+
+    auto* split = new QSplitter(Qt::Horizontal, this);
+    palette_ = new PaletteWidget(split);
+    palette_->setMinimumWidth(160);
+    view_ = new QtNodes::GraphicsView(split);
+    tabs_ = new QTabWidget(split);
+    tabs_->setMinimumWidth(240);
+
+    propsHost_ = new QWidget(tabs_);
+    propsForm_ = new QFormLayout(propsHost_);
+    tabs_->addTab(propsHost_, tr("Node"));
+
+    auto* varHost = new QWidget(tabs_);
+    auto* varLay = new QVBoxLayout(varHost);
+    varTable_ = new QTableWidget(0, 4, varHost);
+    varTable_->setHorizontalHeaderLabels({tr("Name"), tr("Type"), tr("Default"), tr("Expose")});
+    varTable_->horizontalHeader()->setStretchLastSection(true);
+    varTable_->verticalHeader()->hide();
+    auto* varBtns = new QHBoxLayout;
+    auto* add = new QPushButton(tr("Add"), varHost);
+    auto* rem = new QPushButton(tr("Remove"), varHost);
+    varBtns->addWidget(add);
+    varBtns->addWidget(rem);
+    varBtns->addStretch(1);
+    varLay->addWidget(varTable_, 1);
+    varLay->addLayout(varBtns);
+    tabs_->addTab(varHost, tr("Variables"));
+    connect(add, &QPushButton::clicked, this, [this] { addVariable(); });
+    connect(rem, &QPushButton::clicked, this, [this] { removeVariable(); });
+    connect(varTable_, &QTableWidget::cellChanged, this, [this](int r, int c) { variableEdited(r, c); });
+
+    auto* srcHost = new QWidget(tabs_);
+    auto* srcLay = new QVBoxLayout(srcHost);
+    source_ = new QPlainTextEdit(srcHost);
+    source_->setReadOnly(true);
+    source_->setLineWrapMode(QPlainTextEdit::NoWrap);
+    QFont mono(QStringLiteral("Consolas"));
+    mono.setStyleHint(QFont::Monospace);
+    source_->setFont(mono);
+    diagList_ = new QListWidget(srcHost);
+    diagList_->setMaximumHeight(140);
+    srcLay->addWidget(source_, 1);
+    srcLay->addWidget(diagList_);
+    tabs_->addTab(srcHost, tr("Source"));
+    connect(source_, &QPlainTextEdit::cursorPositionChanged, this, [this] {
+        if (busy_) return;
+        const std::string g = gen_.NodeAtLine(static_cast<uint32_t>(source_->textCursor().blockNumber() + 1));
+        if (!g.empty()) { busy_ = true; selectNode(QString::fromStdString(g)); busy_ = false; }
+    });
+    connect(diagList_, &QListWidget::itemActivated, this, [this](QListWidgetItem* it) {
+        const QString g = it->data(Qt::UserRole).toString();
+        if (!g.isEmpty()) selectNode(g);
+    });
+
+    split->addWidget(palette_);
+    split->addWidget(view_);
+    split->addWidget(tabs_);
+    split->setStretchFactor(1, 1);
+    split->setSizes({200, 700, 320});
+    root->addWidget(split, 1);
+
+    regenTimer_ = new QTimer(this);
+    regenTimer_->setSingleShot(true);
+    regenTimer_->setInterval(120);
+    connect(regenTimer_, &QTimer::timeout, this, [this] { regenerateNow(); });
+}
+
+void GraphPanel::rebuildScene() {
+    scene_.reset();
+    model_.reset();
+    model_ = std::make_unique<RGraphModel>(*doc_, lib_);
+    scene_ = std::make_unique<GraphScene>(*model_);
+    scene_->paletteSource = [this] { return lib_.Palette(*doc_); };
+    view_->setScene(scene_.get());
+    const auto touch = [this] { if (!busy_) markDirty(); };
+    connect(model_.get(), &QtNodes::AbstractGraphModel::nodeCreated, this, touch);
+    connect(model_.get(), &QtNodes::AbstractGraphModel::nodeDeleted, this, touch);
+    connect(model_.get(), &QtNodes::AbstractGraphModel::connectionCreated, this, touch);
+    connect(model_.get(), &QtNodes::AbstractGraphModel::connectionDeleted, this, touch);
+    connect(model_.get(), &QtNodes::AbstractGraphModel::nodePositionUpdated, this, [this] { if (!busy_) { dirty_ = true; Q_EMIT changed(); } });
+    connect(scene_.get(), &QGraphicsScene::selectionChanged, this, [this] { onSelectionChanged(); });
+    connect(scene_.get(), &QtNodes::BasicGraphicsScene::nodeDoubleClicked, this, [this] { tabs_->setCurrentIndex(0); });
+}
+
+void GraphPanel::newGraph() {
+    doc_ = std::make_unique<rgraph::Document>();
+    doc_->id = newGraphId().toStdString();
+    doc_->name = "Untitled";
+    doc_->includes = {};
+    path_.clear();
+    rebuildScene();
+    // a new graph starts with an On Start node, the usual entry
+    for (const rgraph::PaletteEntry& e : lib_.Palette(*doc_)) if (e.kind == "event.start") { model_->addPaletteNode(e, QPointF(0, 0)); break; }
+    dirty_ = false;
+    refreshPalette();
+    refreshVariables();
+    refreshProperties();
+    regenerateNow();
+}
+
+void GraphPanel::refreshPalette() { palette_->setEntries(lib_.Palette(*doc_)); }
+
+void GraphPanel::markDirty() {
+    dirty_ = true;
+    regenTimer_->start();
+    Q_EMIT changed();
+}
+
+void GraphPanel::regenerateNow() {
+    regenTimer_->stop();
+    gen_ = rgraph::Generate(*doc_, lib_);
+    source_->setPlainText(QString::fromStdString(gen_.source));
+    diagList_->clear();
+    for (const rgraph::Diagnostic& d : gen_.diagnostics) {
+        const bool err = d.severity == rgraph::Diagnostic::Severity::Error;
+        QString where;
+        if (const rgraph::Node* n = doc_->FindNode(d.nodeGuid)) where = QString::fromStdString(n->title.empty() ? n->symbol : n->title) + QStringLiteral(": ");
+        auto* it = new QListWidgetItem((err ? QStringLiteral("error: ") : QStringLiteral("warning: ")) + where + QString::fromStdString(d.message), diagList_);
+        it->setData(Qt::UserRole, QString::fromStdString(d.nodeGuid));
+        it->setForeground(err ? QColor(220, 90, 90) : QColor(210, 170, 60));
+    }
+    status_->setText(QStringLiteral("%1%2   %3")
+                         .arg(path_.isEmpty() ? tr("(unsaved)") : QFileInfo(path_).fileName(), dirty_ ? QStringLiteral(" *") : QString(),
+                              gen_.ok ? tr("%1 warning(s)").arg(diagnosticCount()) : tr("errors: %1").arg(diagnosticCount())));
+    busy_ = true;
+    model_->setDiagnostics(gen_.diagnostics);
+    busy_ = false;
+    tabs_->setTabText(2, gen_.ok ? tr("Source") : tr("Source (!)"));
+}
+
+int GraphPanel::diagnosticCount() const { return static_cast<int>(gen_.diagnostics.size()); }
+QString GraphPanel::sourceText() const { return QString::fromStdString(gen_.source); }
+
+std::string GraphPanel::selectedGuid() const {
+    if (!scene_) return {};
+    for (QGraphicsItem* it : scene_->selectedItems())
+        if (auto* n = qgraphicsitem_cast<QtNodes::NodeGraphicsObject*>(it)) return model_->guidOf(n->nodeId());
+    return {};
+}
+
+void GraphPanel::selectNode(const QString& guid) {
+    const QtNodes::NodeId id = model_->idOf(guid.toStdString());
+    if (id == QtNodes::InvalidNodeId) return;
+    if (auto* go = scene_->nodeGraphicsObject(id)) {
+        scene_->clearSelection();
+        go->setSelected(true);
+        view_->centerOn(go);
+    }
+}
+
+void GraphPanel::onSelectionChanged() {
+    if (busy_) return;
+    busy_ = true;
+    refreshProperties();
+    highlightSource(selectedGuid());
+    busy_ = false;
+}
+
+void GraphPanel::highlightSource(const std::string& guid) {
+    QList<QTextEdit::ExtraSelection> sel;
+    if (!guid.empty()) {
+        for (uint32_t line : gen_.LinesOfNode(guid)) {
+            QTextEdit::ExtraSelection s;
+            s.format.setBackground(QColor(70, 90, 140, 120));
+            s.format.setProperty(QTextFormat::FullWidthSelection, true);
+            s.cursor = QTextCursor(source_->document()->findBlockByNumber(static_cast<int>(line) - 1));
+            sel.push_back(s);
+        }
+    }
+    source_->setExtraSelections(sel);
+}
+
+void GraphPanel::refreshProperties() {
+    while (propsForm_->rowCount() > 0) propsForm_->removeRow(0);
+    const std::string guid = selectedGuid();
+    rgraph::Node* n = guid.empty() ? nullptr : doc_->FindNode(guid);
+    if (!n) { propsForm_->addRow(new QLabel(tr("Select a node."), propsHost_)); return; }
+
+    auto* title = new QLineEdit(QString::fromStdString(n->title), propsHost_);
+    connect(title, &QLineEdit::editingFinished, this, [this, guid, title] {
+        if (rgraph::Node* x = doc_->FindNode(guid)) { x->title = title->text().toStdString(); markDirty(); model_->nodeChanged(guid); }
+    });
+    propsForm_->addRow(tr("Title"), title);
+    propsForm_->addRow(tr("Code name"), new QLabel(QString::fromStdString(n->symbol), propsHost_));
+    propsForm_->addRow(tr("Kind"), new QLabel(QString::fromStdString(n->kind), propsHost_));
+
+    const auto setProp = [this, guid](const std::string& key, const std::string& value, bool pinsChange) {
+        if (rgraph::Node* x = doc_->FindNode(guid)) {
+            x->props[key] = value;
+            markDirty();
+            if (pinsChange) { busy_ = true; model_->nodeChanged(guid); selectNode(QString::fromStdString(guid)); busy_ = false; refreshProperties(); }
+        }
+    };
+    if (n->kind == "flow.sequence") {
+        auto* sp = new QSpinBox(propsHost_);
+        sp->setRange(1, 16);
+        sp->setValue(std::atoi(n->Prop("count", "2").c_str()));
+        connect(sp, &QSpinBox::editingFinished, this, [setProp, sp] { setProp("count", std::to_string(sp->value()), true); });
+        propsForm_->addRow(tr("Outputs"), sp);
+    }
+    if (n->kind.rfind("lit.", 0) == 0) {
+        auto* le = new QLineEdit(QString::fromStdString(n->Prop("value")), propsHost_);
+        connect(le, &QLineEdit::editingFinished, this, [setProp, le] { setProp("value", le->text().toStdString(), false); });
+        propsForm_->addRow(tr("Value"), le);
+    }
+    // constants for the inputs nobody is wired to
+    for (const rgraph::PinInfo& p : lib_.PinsOf(*n, *doc_)) {
+        if (!p.input || p.IsExec()) continue;
+        const bool wired = std::any_of(doc_->wires.begin(), doc_->wires.end(), [&](const rgraph::Wire& w) { return w.toNode == guid && w.toPin == p.name; });
+        if (wired) continue;
+        auto* le = new QLineEdit(QString::fromStdString(n->Prop(p.name, p.defaultText)), propsHost_);
+        le->setPlaceholderText(QString::fromStdString(p.type));
+        const std::string pin = p.name;
+        connect(le, &QLineEdit::editingFinished, this, [setProp, le, pin] { setProp(pin, le->text().toStdString(), false); });
+        propsForm_->addRow(QString::fromStdString(p.name) + QStringLiteral(" (") + QString::fromStdString(p.type) + QStringLiteral(")"), le);
+    }
+}
+
+// ---- variables ---------------------------------------------------------------------------------------------------------------------------
+
+void GraphPanel::refreshVariables() {
+    const bool was = busy_;
+    busy_ = true;
+    varTable_->setRowCount(0);
+    for (const rgraph::Variable& v : doc_->variables) {
+        const int r = varTable_->rowCount();
+        varTable_->insertRow(r);
+        varTable_->setItem(r, 0, new QTableWidgetItem(QString::fromStdString(v.symbol)));
+        auto* type = new QComboBox(varTable_);
+        for (const char* t : kTypes) type->addItem(QString::fromLatin1(t));
+        type->setEditable(true);
+        type->setCurrentText(QString::fromStdString(v.type));
+        connect(type, &QComboBox::currentTextChanged, this, [this, r] { variableEdited(r, 1); });
+        varTable_->setCellWidget(r, 1, type);
+        varTable_->setItem(r, 2, new QTableWidgetItem(QString::fromStdString(v.defaultText)));
+        auto* cb = new QCheckBox(varTable_);
+        cb->setChecked(v.expose);
+        connect(cb, &QCheckBox::toggled, this, [this, r] { variableEdited(r, 3); });
+        varTable_->setCellWidget(r, 3, cb);
+    }
+    busy_ = was;
+}
+
+void GraphPanel::addVariable() {
+    rgraph::Variable v;
+    int i = static_cast<int>(doc_->variables.size()) + 1;
+    do { v.symbol = "Variable" + std::to_string(i++); } while (doc_->FindVariable(v.symbol));
+    v.type = "int32";
+    v.defaultText = "0";
+    doc_->variables.push_back(v);
+    refreshVariables();
+    refreshPalette();
+    markDirty();
+}
+
+void GraphPanel::removeVariable() { removeVariableAt(varTable_->currentRow()); }
+
+void GraphPanel::removeVariableAt(int r) {
+    if (r < 0 || static_cast<size_t>(r) >= doc_->variables.size()) return;
+    const std::string sym = doc_->variables[static_cast<size_t>(r)].symbol;
+    // nodes that use it are removed with it: a Get or Set of a variable that does not exist cannot generate code
+    std::vector<QtNodes::NodeId> gone;
+    for (const rgraph::Node& n : doc_->nodes) if ((n.kind == "var.get" || n.kind == "var.set") && n.Prop("var") == sym) gone.push_back(model_->idOf(n.guid));
+    for (QtNodes::NodeId id : gone) model_->deleteNode(id);
+    doc_->variables.erase(doc_->variables.begin() + r);
+    refreshVariables();
+    refreshPalette();
+    markDirty();
+}
+
+void GraphPanel::variableEdited(int row, int col) {
+    if (busy_ || row < 0 || static_cast<size_t>(row) >= doc_->variables.size()) return;
+    rgraph::Variable& v = doc_->variables[static_cast<size_t>(row)];
+    const std::string old = v.symbol;
+    if (col == 0) {
+        std::string s = varTable_->item(row, 0)->text().trimmed().toStdString();
+        if (s.empty() || (s != old && doc_->FindVariable(s))) return;
+        v.symbol = s;
+        for (rgraph::Node& n : doc_->nodes) if ((n.kind == "var.get" || n.kind == "var.set") && n.Prop("var") == old) { n.props["var"] = s; n.title = (n.kind == "var.get" ? "Get " : "Set ") + s; }
+    } else if (col == 1) {
+        v.type = static_cast<QComboBox*>(varTable_->cellWidget(row, 1))->currentText().trimmed().toStdString();
+    } else if (col == 2) {
+        v.defaultText = varTable_->item(row, 2)->text().toStdString();
+    } else if (col == 3) {
+        v.expose = static_cast<QCheckBox*>(varTable_->cellWidget(row, 3))->isChecked();
+    }
+    busy_ = true;
+    model_->variablesChanged();
+    busy_ = false;
+    refreshPalette();
+    markDirty();
+}
+
+// ---- files -------------------------------------------------------------------------------------------------------------------------------
+
+bool GraphPanel::openFile(const QString& path, QString* error) {
+    std::string text;
+    if (!readFile(path, text, error)) return false;
+    auto doc = std::make_unique<rgraph::Document>();
+    std::string err;
+    if (!rgraph::Document::Load(text, *doc, &err)) { if (error) *error = QString::fromStdString(err); return false; }
+    doc_ = std::move(doc);
+    path_ = path;
+    rebuildScene();
+    dirty_ = false;
+    refreshPalette();
+    refreshVariables();
+    refreshProperties();
+    regenerateNow();
+    view_->centerScene();
+    return true;
+}
+
+bool GraphPanel::saveFile(const QString& path, QString* error) {
+    regenerateNow();
+    if (doc_->name.empty() || doc_->name == "Untitled") doc_->name = QFileInfo(path).baseName().section('.', 0, 0).toStdString();
+    if (!writeFile(path, doc_->ToJson().Dump(2), error)) return false;
+    path_ = path;
+    // <name>.rgraph.json -> <name>.g.rscript next to it, only when the graph generates cleanly: a broken graph must not overwrite a good file
+    if (gen_.ok) {
+        QString base = QFileInfo(path).fileName();
+        base = base.section('.', 0, 0);
+        const QString out = QFileInfo(path).dir().filePath(base + QStringLiteral(".g.rscript"));
+        if (!writeFile(out, gen_.source, error)) return false;
+    }
+    dirty_ = false;
+    regenerateNow();
+    return true;
+}
+
+bool GraphPanel::loadApiFile(const QString& path, QString* error) {
+    std::string text;
+    if (!readFile(path, text, error)) return false;
+    std::string err;
+    if (!lib_.LoadFunctionsJson(text, &err)) { if (error) *error = QString::fromStdString(err); return false; }
+    refreshPalette();
+    regenerateNow();
+    return true;
+}
+
+bool GraphPanel::maybeSave() {
+    if (!dirty_) return true;
+    const auto r = QMessageBox::question(this, tr("Graph"), tr("Save changes to the graph?"), QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
+    if (r == QMessageBox::Cancel) return false;
+    if (r == QMessageBox::Save) saveDialog(false);
+    return !dirty_ || r == QMessageBox::Discard;
+}
+
+void GraphPanel::openDialog() {
+    if (!maybeSave()) return;
+    const QString p = QFileDialog::getOpenFileName(this, tr("Open graph"), path_, tr("Graphs (*.rgraph.json);;All files (*)"));
+    QString err;
+    if (!p.isEmpty() && !openFile(p, &err)) QMessageBox::warning(this, tr("Graph"), tr("Cannot open %1: %2").arg(p, err));
+}
+
+void GraphPanel::saveDialog(bool as) {
+    QString p = path_;
+    if (p.isEmpty() || as) {
+        p = QFileDialog::getSaveFileName(this, tr("Save graph"), p.isEmpty() ? QStringLiteral("graph.rgraph.json") : p, tr("Graphs (*.rgraph.json)"));
+        if (p.isEmpty()) return;
+        if (!p.endsWith(QStringLiteral(".rgraph.json"))) p += QStringLiteral(".rgraph.json");
+    }
+    QString err;
+    if (!saveFile(p, &err)) QMessageBox::warning(this, tr("Graph"), tr("Cannot save %1: %2").arg(p, err));
+}
+
+void GraphPanel::loadApiDialog() {
+    const QString p = QFileDialog::getOpenFileName(this, tr("Load engine API"), QString(), tr("API (*.json);;All files (*)"));
+    QString err;
+    if (!p.isEmpty() && !loadApiFile(p, &err)) QMessageBox::warning(this, tr("Graph"), tr("Cannot load %1: %2").arg(p, err));
+}
+
+// ---- scripted editing (tests and automation) -----------------------------------------------------------------------------------------
+
+QString GraphPanel::addNode(const QString& kind, const QMap<QString, QString>& props) {
+    for (rgraph::PaletteEntry e : lib_.Palette(*doc_)) {
+        if (e.kind != kind.toStdString()) continue;
+        bool match = true;
+        for (auto it = props.begin(); it != props.end(); ++it) {
+            auto f = e.props.find(it.key().toStdString());
+            if (f == e.props.end() || f->second != it.value().toStdString()) match = false;
+        }
+        if (!match) continue;
+        const QPointF c = view_->mapToScene(view_->viewport()->rect().center());
+        const QtNodes::NodeId id = model_->addPaletteNode(e, c);
+        return QString::fromStdString(model_->guidOf(id));
+    }
+    return {};
+}
+
+bool GraphPanel::connectPins(const QString& fromGuid, const QString& fromPin, const QString& toGuid, const QString& toPin) {
+    const rgraph::Node* a = doc_->FindNode(fromGuid.toStdString());
+    const rgraph::Node* b = doc_->FindNode(toGuid.toStdString());
+    if (!a || !b) return false;
+    QtNodes::ConnectionId c{model_->idOf(a->guid), QtNodes::InvalidPortIndex, model_->idOf(b->guid), QtNodes::InvalidPortIndex};
+    unsigned o = 0, i = 0;
+    for (const rgraph::PinInfo& p : lib_.PinsOf(*a, *doc_)) if (!p.input) { if (p.name == fromPin.toStdString()) c.outPortIndex = o; ++o; }
+    for (const rgraph::PinInfo& p : lib_.PinsOf(*b, *doc_)) if (p.input) { if (p.name == toPin.toStdString()) c.inPortIndex = i; ++i; }
+    if (c.outPortIndex == QtNodes::InvalidPortIndex || c.inPortIndex == QtNodes::InvalidPortIndex) return false;
+    if (!model_->connectionPossible(c)) return false;
+    model_->addConnection(c);
+    return true;
+}
+
+} // namespace native::graph

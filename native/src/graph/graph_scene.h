@@ -1,0 +1,28 @@
+// graph/graph_scene -- the QtNodes scene with the editor's right-click menu: a searchable node palette at the cursor.
+// Thread: UI thread only.
+#pragma once
+
+#include <QtNodes/internal/BasicGraphicsScene.hpp>
+
+#include <rgraph/rgraph.h>
+
+#include <functional>
+
+namespace native::graph {
+
+class RGraphModel;
+
+class GraphScene : public QtNodes::BasicGraphicsScene {
+    Q_OBJECT
+public:
+    GraphScene(RGraphModel& model, QObject* parent = nullptr);
+    /// Supplies the palette for the context menu (it changes with the variables and the loaded API).
+    std::function<std::vector<rgraph::PaletteEntry>()> paletteSource;
+    QMenu* createSceneMenu(QPointF scenePos) override;
+    QtNodes::NodeId addEntry(const rgraph::PaletteEntry& e, QPointF scenePos);
+
+private:
+    RGraphModel& model_;
+};
+
+} // namespace native::graph

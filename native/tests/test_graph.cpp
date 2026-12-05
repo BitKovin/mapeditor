@@ -1,0 +1,169 @@
+// The Graph panel: a QtNodes canvas over an rgraph document; edits generate readable .rscript (docs/VISUAL_SCRIPTING_DESIGN.md sections 7, 8, 18).
+#include <doctest.h>
+
+#include "graph/graph_panel.h"
+#include "graph/rgraph_model.h"
+
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
+
+using namespace native;
+
+namespace {
+
+QString slurp(const QString& path) {
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+}
+
+QString startGuid(graph::GraphPanel& p) {
+    for (const rgraph::Node& n : p.document().nodes) if (n.kind == "event.start") return QString::fromStdString(n.guid);
+    return {};
+}
+
+} // namespace
+
+TEST_CASE("graph: a new graph has an On Start node and generates an empty entry") {
+    graph::GraphPanel p;
+    CHECK(!startGuid(p).isEmpty());
+    p.regenerateNow();
+    CHECK(p.generated().ok);
+    CHECK(p.sourceText().contains("void OnStart()"));
+}
+
+TEST_CASE("graph: nodes added and wired through the model generate code, and it follows later edits") {
+    graph::GraphPanel p;
+    p.document().variables.push_back({"Count", "int32", "0", false});
+    const QString start = startGuid(p);
+    const QString set = p.addNode("var.set", {{"var", "Count"}});
+    REQUIRE(!set.isEmpty());
+    CHECK(p.connectPins(start, "Then", set, "In"));
+    p.document().FindNode(set.toStdString())->props["Value"] = "7";
+    p.regenerateNow();
+    CHECK(p.generated().ok);
+    CHECK(p.sourceText().contains("global int32 Count = 0;"));
+    CHECK(p.sourceText().contains("Count = 7;"));
+
+    // a data wire replaces the constant
+    const QString lit = p.addNode("lit.int32", {});
+    p.document().FindNode(lit.toStdString())->props["value"] = "42";
+    CHECK(p.connectPins(lit, "Value", set, "Value"));
+    p.regenerateNow();
+    CHECK(p.sourceText().contains("Count = 42;"));
+
+    // a second wire into the same data input replaces the first
+    const QString lit2 = p.addNode("lit.int32", {});
+    p.document().FindNode(lit2.toStdString())->props["value"] = "5";
+    CHECK(p.connectPins(lit2, "Value", set, "Value"));
+    p.regenerateNow();
+    CHECK(p.sourceText().contains("Count = 5;"));
+    CHECK(!p.sourceText().contains("Count = 42;"));
+    int into = 0;
+    for (const rgraph::Wire& w : p.document().wires) if (w.toNode == set.toStdString() && w.toPin == "Value") ++into;
+    CHECK(into == 1);
+}
+
+TEST_CASE("graph: connections the types forbid are refused") {
+    graph::GraphPanel p;
+    const QString br = p.addNode("flow.branch", {});
+    const QString str = p.addNode("lit.string", {});
+    CHECK(!p.connectPins(str, "Value", br, "Condition"));   // string -> bool
+    CHECK(!p.connectPins(startGuid(p), "Then", str, "Value"));
+    CHECK(p.connectPins(startGuid(p), "Then", br, "In"));
+}
+
+TEST_CASE("graph: errors and warnings are reported per node") {
+    graph::GraphPanel p;
+    p.document().variables.push_back({"A", "int32", "0", false});
+    const QString orphan = p.addNode("var.set", {{"var", "A"}});
+    p.regenerateNow();
+    CHECK(p.generated().ok);                 // an unconnected node only warns
+    CHECK(p.diagnosticCount() >= 1);
+    const QString start = startGuid(p);
+    const QString a = p.addNode("var.set", {{"var", "A"}});
+    const QString b = p.addNode("var.set", {{"var", "A"}});
+    CHECK(p.connectPins(start, "Then", a, "In"));
+    CHECK(p.connectPins(a, "Then", b, "In"));
+    CHECK(p.connectPins(b, "Then", a, "In"));   // a loop: the model allows the wire, the generator refuses it
+    p.regenerateNow();
+    CHECK(!p.generated().ok);
+    CHECK(QString::fromStdString(p.generated().Errors()).contains("For Range"));
+    (void)orphan;
+}
+
+TEST_CASE("graph: save writes the graph and the generated script, open restores the same graph") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString path = dir.filePath("door_logic.rgraph.json");
+    graph::GraphPanel p;
+    p.document().variables.push_back({"Opened", "bool", "false", true});
+    const QString set = p.addNode("var.set", {{"var", "Opened"}});
+    p.document().FindNode(set.toStdString())->props["Value"] = "true";
+    CHECK(p.connectPins(startGuid(p), "Then", set, "In"));
+    QString err;
+    REQUIRE_MESSAGE(p.saveFile(path, &err), err.toStdString());
+    CHECK(!p.dirty());
+    const QString gen = slurp(dir.filePath("door_logic.g.rscript"));
+    CHECK(gen.contains("[Expose] global bool Opened = false;"));
+    CHECK(gen.contains("Opened = true;"));
+
+    graph::GraphPanel q;
+    REQUIRE_MESSAGE(q.openFile(path, &err), err.toStdString());
+    CHECK(q.document().nodes.size() == p.document().nodes.size());
+    CHECK(q.document().wires.size() == p.document().wires.size());
+    CHECK(q.sourceText() == p.sourceText());
+    CHECK(!q.dirty());
+}
+
+TEST_CASE("graph: a broken graph does not overwrite the generated script") {
+    QTemporaryDir dir;
+    const QString path = dir.filePath("g.rgraph.json");
+    graph::GraphPanel p;
+    QString err;
+    REQUIRE(p.saveFile(path, &err));
+    const QString good = slurp(dir.filePath("g.g.rscript"));
+    CHECK(!good.isEmpty());
+    p.document().variables.push_back({"A", "int32", "0", false});
+    const QString a = p.addNode("var.set", {{"var", "A"}});
+    const QString b = p.addNode("var.set", {{"var", "A"}});
+    p.connectPins(startGuid(p), "Then", a, "In");
+    p.connectPins(a, "Then", b, "In");
+    p.connectPins(b, "Then", a, "In");
+    REQUIRE(p.saveFile(path, &err));
+    CHECK(slurp(dir.filePath("g.g.rscript")) == good);
+}
+
+TEST_CASE("graph: the engine API file feeds the palette and call nodes") {
+    QTemporaryDir dir;
+    QFile api(dir.filePath("api.json"));
+    REQUIRE(api.open(QIODevice::WriteOnly));
+    api.write(R"({"functions":[{"name":"Log","ret":"void","category":"Debug","params":[{"name":"text","type":"string"}]},
+                               {"name":"Door.Open","ret":"void","method":true,"params":[{"name":"door","type":"Entity<Door>"},{"name":"speed","type":"float","default":"1.0"}]}]})");
+    api.close();
+    graph::GraphPanel p;
+    QString err;
+    REQUIRE_MESSAGE(p.loadApiFile(dir.filePath("api.json"), &err), err.toStdString());
+    const QString log = p.addNode("call", {{"function", "Log"}});
+    REQUIRE(!log.isEmpty());
+    p.document().FindNode(log.toStdString())->props["text"] = "hello";
+    CHECK(p.connectPins(startGuid(p), "Then", log, "In"));
+    p.regenerateNow();
+    CHECK(p.generated().ok);
+    CHECK(p.sourceText().contains("Log(\"hello\");"));
+}
+
+TEST_CASE("graph: deleting a node removes its wires and undo-less deletes keep the document consistent") {
+    graph::GraphPanel p;
+    p.document().variables.push_back({"A", "int32", "0", false});
+    const QString a = p.addNode("var.set", {{"var", "A"}});
+    p.connectPins(startGuid(p), "Then", a, "In");
+    CHECK(p.document().wires.size() == 1);
+    // removing a variable removes the nodes that use it, with their wires
+    p.removeVariableAt(0);
+    CHECK(p.document().variables.empty());
+    CHECK(p.document().FindNode(a.toStdString()) == nullptr);
+    CHECK(p.document().wires.empty());
+    p.regenerateNow();
+    CHECK(p.generated().ok);
+}
