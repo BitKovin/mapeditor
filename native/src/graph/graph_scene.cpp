@@ -1,5 +1,6 @@
 #include "graph/graph_scene.h"
 
+#include "graph/graph_node_painter.h"
 #include "graph/palette_widget.h"
 #include "graph/rgraph_model.h"
 
@@ -8,7 +9,9 @@
 
 namespace native::graph {
 
-GraphScene::GraphScene(RGraphModel& model, QObject* parent) : QtNodes::BasicGraphicsScene(model, parent), model_(model) {}
+GraphScene::GraphScene(RGraphModel& model, QObject* parent) : QtNodes::BasicGraphicsScene(model, parent), model_(model) {
+    setNodePainter(std::make_unique<GraphNodePainter>());
+}
 
 QtNodes::NodeId GraphScene::addEntry(const rgraph::PaletteEntry& e, QPointF scenePos) {
     const QtNodes::NodeId id = model_.addPaletteNode(e, scenePos);

@@ -5,6 +5,7 @@
 #include "graph/rgraph_model.h"
 
 #include <QDir>
+#include <QImage>
 #include <QFile>
 #include <QTemporaryDir>
 
@@ -181,4 +182,21 @@ TEST_CASE("graph: an entity reference node binds in OnScriptInitialized and take
     p.regenerateNow();
     CHECK(p.sourceText().contains("void OnScriptInitialized()"));
     CHECK(p.sourceText().contains("FindEntityByLevelId<Door>(\"e_77\")"));
+}
+
+TEST_CASE("graph: the panel paints (set GRAPH_SNAPSHOT=file.png to keep the picture)") {
+    graph::GraphPanel p;
+    p.document().variables.push_back({"Count", "int32", "0", false});
+    p.resize(1100, 600);
+    const QString start = startGuid(p);
+    const QString br = p.addNode("flow.branch", {});
+    const QString set = p.addNode("var.set", {{"var", "Count"}});
+    p.connectPins(start, "Then", br, "In");
+    p.connectPins(br, "True", set, "In");
+    p.show();
+    p.regenerateNow();
+    const QImage img = p.grab().toImage();
+    CHECK(!img.isNull());
+    const QByteArray out = qgetenv("GRAPH_SNAPSHOT");
+    if (!out.isEmpty()) img.save(QString::fromLocal8Bit(out));
 }

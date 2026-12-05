@@ -138,6 +138,14 @@ void GraphPanel::buildUi() {
         if (!g.isEmpty()) selectNode(g);
     });
 
+    // a node chosen in the palette lands at the middle of the view, shifted a little each time so a row of them does not stack
+    connect(palette_, &PaletteWidget::chosen, this, [this](const rgraph::PaletteEntry& e) {
+        static int step = 0;
+        QPointF c = view_->mapToScene(view_->viewport()->rect().center());
+        c += QPointF(24 * (step % 6), 24 * (step % 6));
+        ++step;
+        model_->addPaletteNode(e, c);
+    });
     split->addWidget(palette_);
     split->addWidget(view_);
     split->addWidget(tabs_);
