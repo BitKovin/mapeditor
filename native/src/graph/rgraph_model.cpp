@@ -55,6 +55,11 @@ std::vector<rgraph::PinInfo> RGraphModel::pins(const rgraph::Node& n, bool input
     return r;
 }
 
+std::vector<rgraph::PinInfo> RGraphModel::pinsOf(NodeId id, bool input) const {
+    const rgraph::Node* n = nodeOf(id);
+    return n ? pins(*n, input) : std::vector<rgraph::PinInfo>();
+}
+
 bool RGraphModel::toWire(ConnectionId c, rgraph::Wire& w) const {
     const rgraph::Node* a = doc_.FindNode(guidOf(c.outNodeId));
     const rgraph::Node* b = doc_.FindNode(guidOf(c.inNodeId));

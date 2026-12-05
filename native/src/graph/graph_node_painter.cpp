@@ -1,157 +1,268 @@
 #include "graph/graph_node_painter.h"
 
+#include "graph/graph_layout.h"
+#include "graph/rgraph_model.h"
+
 #include <QtNodes/internal/AbstractGraphModel.hpp>
-#include <QtNodes/internal/AbstractNodeGeometry.hpp>
 #include <QtNodes/internal/BasicGraphicsScene.hpp>
+#include <QtNodes/internal/ConnectionGraphicsObject.hpp>
+#include <QtNodes/internal/ConnectionIdUtils.hpp>
+#include <QtNodes/internal/ConnectionState.hpp>
 #include <QtNodes/internal/NodeData.hpp>
 #include <QtNodes/internal/NodeGraphicsObject.hpp>
-#include <QtNodes/internal/NodeStyle.hpp>
+#include <QtNodes/internal/NodeState.hpp>
 
+#include <QFontMetricsF>
 #include <QPainter>
 #include <QPainterPath>
+
+#include <cmath>
 
 using namespace QtNodes;
 
 namespace native::graph {
 
-QColor GraphNodePainter::typeColor(const QString& type) {
-    if (type == QLatin1String("bool")) return QColor(220, 70, 70);
-    if (type.startsWith(QLatin1String("int")) || type.startsWith(QLatin1String("uint"))) return QColor(60, 200, 190);
-    if (type == QLatin1String("float") || type == QLatin1String("double")) return QColor(110, 210, 70);
-    if (type == QLatin1String("string")) return QColor(220, 90, 200);
-    if (type.startsWith(QLatin1String("Entity"))) return QColor(240, 150, 40);
-    if (type.startsWith(QLatin1String("vec")) || type.startsWith(QLatin1String("quat")) || type.startsWith(QLatin1String("mat"))) return QColor(240, 210, 60);
-    return QColor::fromHsv(static_cast<int>(qHash(type) % 360), 120, 220);   // other types: a stable colour per name
+namespace {
+
+QColor mix(const QColor& a, const QColor& b, double t) {
+    return QColor::fromRgbF(a.redF() + (b.redF() - a.redF()) * t, a.greenF() + (b.greenF() - a.greenF()) * t, a.blueF() + (b.blueF() - a.blueF()) * t);
 }
 
-QColor GraphNodePainter::headerColor(const QString& kind) {
-    if (kind.startsWith(QLatin1String("event.subscribe")) || kind.startsWith(QLatin1String("event.wait"))) return QColor(20, 110, 125);
-    if (kind.startsWith(QLatin1String("event."))) return QColor(165, 28, 28);
-    if (kind == QLatin1String("flow.call") || kind == QLatin1String("flow.return")) return QColor(35, 90, 160);
-    if (kind.startsWith(QLatin1String("flow."))) return QColor(98, 98, 104);
-    if (kind.startsWith(QLatin1String("var."))) return QColor(45, 70, 105);
-    if (kind.startsWith(QLatin1String("lit.")) || kind.startsWith(QLatin1String("math."))) return QColor(62, 110, 66);
-    if (kind == QLatin1String("entity.ref")) return QColor(165, 100, 20);
-    if (kind == QLatin1String("util.comment")) return QColor(150, 130, 40);
-    if (kind == QLatin1String("util.reroute")) return QColor(70, 70, 76);
-    return QColor(68, 120, 62);   // function calls
+void drawShadow(QPainter* p, const QRectF& box) {
+    p->save();
+    p->setPen(Qt::NoPen);
+    for (int s = 5; s >= 1; --s) {   // a few translucent layers: dark close to the node, fading out, offset downwards
+        p->setBrush(QColor(0, 0, 0, 14 + (5 - s) * 6));
+        p->drawRoundedRect(box.translated(0, 2.5).adjusted(-s * 0.6, -s * 0.3, s * 0.6, s), 2 + s * 0.6, 2 + s * 0.6);
+    }
+    p->restore();
 }
+
+void drawExecPin(QPainter* p, QPointF c, bool filled) {
+    QPainterPath tri;
+    tri.moveTo(c.x() - 4.0, c.y() - 5.5);
+    tri.lineTo(c.x() + 4.5, c.y());
+    tri.lineTo(c.x() - 4.0, c.y() + 5.5);
+    tri.closeSubpath();
+    const QColor w(240, 240, 240);
+    p->setPen(QPen(w, 1.3, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin));
+    p->setBrush(filled ? QBrush(w) : QBrush(Qt::NoBrush));
+    p->drawPath(tri);
+}
+
+void drawDataPin(QPainter* p, QPointF c, const QColor& col, bool filled) {
+    const double r = look::kPinR;
+    QPainterPath nub;   // the small arrow on the right of every data pin
+    nub.moveTo(c.x() + r - 0.6, c.y() - 2.6);
+    nub.lineTo(c.x() + r + 2.6, c.y());
+    nub.lineTo(c.x() + r - 0.6, c.y() + 2.6);
+    nub.closeSubpath();
+    p->setPen(Qt::NoPen);
+    p->setBrush(col);
+    p->drawPath(nub);
+    if (filled) {
+        p->drawEllipse(c, r, r);
+    } else {
+        p->setBrush(Qt::NoBrush);
+        p->setPen(QPen(col, 1.5));
+        p->drawEllipse(c, r - 0.75, r - 0.75);
+    }
+}
+
+void drawCheckBox(QPainter* p, const QRectF& r, bool checked) {
+    p->setPen(QPen(QColor(150, 151, 155), 1.0));
+    p->setBrush(QColor(22, 23, 25));
+    p->drawRect(r.adjusted(0.5, 0.5, -0.5, -0.5));
+    if (!checked) return;
+    QPainterPath tick;
+    tick.moveTo(r.left() + 2.8, r.center().y() + 0.2);
+    tick.lineTo(r.left() + 5.0, r.bottom() - 3.0);
+    tick.lineTo(r.right() - 2.5, r.top() + 3.0);
+    p->setPen(QPen(QColor(235, 235, 235), 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p->setBrush(Qt::NoBrush);
+    p->drawPath(tick);
+}
+
+void drawValueBox(QPainter* p, const QRectF& r, const QString& text) {
+    p->setPen(QPen(QColor(150, 151, 155), 1.0));
+    p->setBrush(QColor(22, 23, 25));
+    p->drawRect(r.adjusted(0.5, 0.5, -0.5, -0.5));
+    p->setFont(look::valueFont());
+    p->setPen(QColor(205, 206, 210));
+    const QFontMetricsF fm(look::valueFont());
+    const QString shown = fm.elidedText(text, Qt::ElideRight, r.width() - 9.0);
+    p->drawText(QPointF(r.left() + 5.0, std::round(r.center().y() + fm.capHeight() / 2.0)), shown);
+}
+
+} // namespace
 
 void GraphNodePainter::paint(QPainter* painter, NodeGraphicsObject& ngo) const {
-    drawBody(painter, ngo);
-    drawPins(painter, ngo);
-    drawTitle(painter, ngo);
-    drawEntryLabels(painter, ngo);
-    drawProcessingIndicator(painter, ngo);
-    drawResizeRect(painter, ngo);
-    drawNodeLabel(painter, ngo);
-    drawValidationIcon(painter, ngo);
-    drawProgressValue(painter, ngo);
+    auto* model = dynamic_cast<RGraphModel*>(&ngo.graphModel());
+    if (!model) return;
+    const NodeLayout L = layoutNode(*model, ngo.nodeId());
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    painter->setRenderHint(QPainter::TextAntialiasing, true);
+    drawBody(painter, ngo, L);
+    drawHeader(painter, L);
+    drawPins(painter, ngo, L);
+    drawBadges(painter, ngo, L);
+    painter->restore();
 }
 
-void GraphNodePainter::drawBody(QPainter* painter, NodeGraphicsObject& ngo) const {
-    AbstractGraphModel& model = ngo.graphModel();
-    const NodeId id = ngo.nodeId();
-    AbstractNodeGeometry& geometry = ngo.nodeScene()->nodeGeometry();
-    const QSize size = geometry.size(id);
-    const QString kind = model.nodeData(id, NodeRole::Type).toString();
-    const QRectF box(0, 0, size.width(), size.height());
-    const double r = 1.5;   // hard edges: a touch of rounding only
-    const double headerH = geometry.captionPosition(id).y() + 6.0;
-
-    QColor outline(8, 8, 10);
-    double penW = 1.0;
-    const QVariant v = model.nodeData(id, NodeRole::ValidationState);
+void GraphNodePainter::drawBody(QPainter* p, NodeGraphicsObject& ngo, const NodeLayout& L) const {
+    const QRectF box(QPointF(0, 0), L.size);
+    const double r = 1.5;   // hard edges
+    if (L.shape == NodeLayout::Shape::Knot) {
+        const QRectF pill = box.adjusted(0.5, 0.5, -0.5, -0.5);
+        p->setPen(QPen(ngo.isSelected() ? look::accent() : QColor(L.header.red(), L.header.green(), L.header.blue(), 150), ngo.isSelected() ? 1.5 : 1.0));
+        p->setBrush(look::body());
+        p->drawRoundedRect(pill, pill.height() / 2, pill.height() / 2);
+        p->setPen(Qt::NoPen);
+        p->setBrush(L.header);
+        p->drawEllipse(box.center(), 3.5, 3.5);
+        return;
+    }
+    drawShadow(p, box);
+    p->setPen(Qt::NoPen);
+    if (L.shape == NodeLayout::Shape::Note) {
+        p->setBrush(L.header);
+        p->drawRoundedRect(box, r, r);
+    } else {
+        p->setBrush(look::body());
+        p->drawRoundedRect(box, r, r);
+        QPainterPath clip;
+        clip.addRoundedRect(box, r, r);
+        p->save();
+        p->setClipPath(clip);
+        p->setBrush(L.header);
+        if (L.shape == NodeLayout::Shape::Full) p->drawRect(QRectF(0, 0, box.width(), L.headerH));
+        if (L.shape == NodeLayout::Shape::Variable) p->drawRect(QRectF(0, 0, box.width(), look::kBar));
+        p->restore();
+    }
+    // frame: selection in the editor's accent, errors red, warnings amber; otherwise none (the shadow separates the node)
+    QColor frame;
+    const QVariant v = ngo.graphModel().nodeData(ngo.nodeId(), NodeRole::ValidationState);
     if (v.canConvert<NodeValidationState>()) {
         const auto st = v.value<NodeValidationState>();
-        if (st._state == NodeValidationState::State::Error) { outline = QColor(229, 100, 94); penW = 1.5; }
-        else if (st._state == NodeValidationState::State::Warning) { outline = QColor(240, 160, 48); penW = 1.5; }
+        if (st._state == NodeValidationState::State::Error) frame = QColor(229, 72, 64);
+        else if (st._state == NodeValidationState::State::Warning) frame = QColor(240, 160, 48);
     }
-    painter->save();
-    painter->setRenderHint(QPainter::Antialiasing, true);
-    painter->setPen(Qt::NoPen);
-    painter->setBrush(QColor(30, 31, 35));                       // body: one flat surface
-    painter->drawRoundedRect(box, r, r);
-    QPainterPath clip;
-    clip.addRoundedRect(box, r, r);
-    painter->setClipPath(clip);
-    painter->setBrush(headerColor(kind));                         // header: one flat colour
-    painter->drawRect(QRectF(0, 0, size.width(), headerH));
-    painter->setClipping(false);
-    const bool selected = ngo.isSelected();
-    painter->setBrush(Qt::NoBrush);
-    painter->setPen(QPen(selected ? QColor(0x3b, 0x8e, 0xea) : outline, selected ? 1.6 : penW));   // selection uses the editor's accent colour
-    painter->drawRoundedRect(box, r, r);
-    painter->restore();
+    if (ngo.isSelected()) frame = look::accent();
+    if (frame.isValid()) {
+        p->setBrush(Qt::NoBrush);
+        p->setPen(QPen(frame, 1.5));
+        p->drawRoundedRect(box.adjusted(-1.25, -1.25, 1.25, 1.25), r + 1, r + 1);
+    }
 }
 
-void GraphNodePainter::drawTitle(QPainter* painter, NodeGraphicsObject& ngo) const {
-    AbstractGraphModel& model = ngo.graphModel();
-    const NodeId id = ngo.nodeId();
-    AbstractNodeGeometry& geometry = ngo.nodeScene()->nodeGeometry();
-    const QString kind = model.nodeData(id, NodeRole::Type).toString();
-    const QString title = model.nodeData(id, NodeRole::Caption).toString();
-    const double baseline = geometry.captionPosition(id).y();
-    painter->save();
-    painter->setRenderHint(QPainter::Antialiasing, true);
-    double x = 8.0;
-    // icon: a diamond for events, an italic f for functions
-    if (kind.startsWith(QLatin1String("event."))) {
-        QPainterPath d;
-        const double cy = baseline - 5.0;
-        d.moveTo(x + 5, cy - 5); d.lineTo(x + 10, cy); d.lineTo(x + 5, cy + 5); d.lineTo(x, cy); d.closeSubpath();
-        painter->setPen(QPen(Qt::white, 1.4));
-        painter->setBrush(Qt::NoBrush);
-        painter->drawPath(d);
-        x += 15.0;
-    } else if (kind == QLatin1String("call") || kind == QLatin1String("flow.call")) {
-        QFont f = painter->font();
+void GraphNodePainter::drawHeader(QPainter* p, const NodeLayout& L) const {
+    if (L.shape == NodeLayout::Shape::Knot) return;
+    if (L.shape == NodeLayout::Shape::Compact) {
+        QFont f = look::symbolFont();
+        if (L.symbol.size() > 2) f.setPixelSize(15);   // words (AND, OR, NOT) smaller than symbols
+        p->setFont(f);
+        p->setPen(QColor(168, 170, 176));
+        double x = L.symbolPos.x();
+        if (L.symbol.size() > 2) x += (QFontMetricsF(look::symbolFont()).horizontalAdvance(L.symbol) - QFontMetricsF(f).horizontalAdvance(L.symbol)) / 2.0;
+        p->drawText(QPointF(x, L.symbolPos.y() - (L.symbol.size() > 2 ? 1.0 : 0.0)), L.symbol);
+        return;
+    }
+    if (L.shape == NodeLayout::Shape::Variable && L.title.isEmpty()) return;   // getters: the label is the output's
+    // icon
+    const double cy = L.subtitle.isEmpty() ? L.headerH / 2.0 : 12.0;
+    if (L.icon == NodeLayout::Icon::Event) {
+        QPainterPath d;   // a diamond with an arrow inside: "this starts here"
+        const double cx = 15.0, s = 6.0;
+        d.moveTo(cx, cy - s); d.lineTo(cx + s, cy); d.lineTo(cx, cy + s); d.lineTo(cx - s, cy); d.closeSubpath();
+        p->setPen(QPen(QColor(240, 240, 240), 1.6, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin));
+        p->setBrush(Qt::NoBrush);
+        p->drawPath(d);
+        QPainterPath a;
+        a.moveTo(cx - 1.5, cy - 2.6); a.lineTo(cx + 2.4, cy); a.lineTo(cx - 1.5, cy + 2.6); a.closeSubpath();
+        p->setPen(Qt::NoPen);
+        p->setBrush(QColor(240, 240, 240));
+        p->drawPath(a);
+    } else if (L.icon == NodeLayout::Icon::Function) {
+        QFont f(QStringLiteral("Times New Roman"));
+        f.setPixelSize(16);
         f.setItalic(true);
-        painter->setFont(f);
-        painter->setPen(QColor(255, 255, 255, 170));
-        painter->drawText(QPointF(x, baseline), QStringLiteral("f"));
-        x += 11.0;
+        f.setBold(true);
+        p->setFont(f);
+        p->setPen(mix(L.header, QColor(255, 255, 255), 0.62));
+        p->drawText(QPointF(10.0, std::round(cy + 5.0)), QStringLiteral("f"));
     }
-    QFont f = painter->font();
-    f.setBold(false);
-    f.setItalic(false);
-    painter->setFont(f);
-    painter->setPen(QColor(242, 243, 245));
-    painter->drawText(QPointF(x, baseline), title);
-    painter->restore();
+    p->setFont(look::titleFont());
+    p->setPen(L.shape == NodeLayout::Shape::Variable ? QColor(196, 197, 201) : look::titleText());
+    p->drawText(L.titlePos, L.title);
+    if (!L.subtitle.isEmpty()) {
+        p->setFont(look::subtitleFont());
+        p->setPen(mix(L.header, QColor(255, 255, 255), 0.55));
+        p->drawText(L.subtitlePos, L.subtitle);
+    }
 }
 
-void GraphNodePainter::drawPins(QPainter* painter, NodeGraphicsObject& ngo) const {
+void GraphNodePainter::drawPins(QPainter* p, NodeGraphicsObject& ngo, const NodeLayout& L) const {
     AbstractGraphModel& model = ngo.graphModel();
     const NodeId id = ngo.nodeId();
-    AbstractNodeGeometry& geometry = ngo.nodeScene()->nodeGeometry();
-    const double d = 4.6;
-    painter->save();
-    painter->setRenderHint(QPainter::Antialiasing, true);
-    for (PortType type : {PortType::Out, PortType::In}) {
-        const unsigned n = model.nodeData(id, type == PortType::Out ? NodeRole::OutPortCount : NodeRole::InPortCount).toUInt();
-        for (PortIndex i = 0; i < n; ++i) {
-            const QPointF p = geometry.portPosition(id, type, i);
-            const QString t = model.portData(id, type, i, PortRole::DataType).value<NodeDataType>().id;
-            const bool connected = !model.connections(id, type, i).empty();
-            if (t == QLatin1String("exec")) {
-                QPainterPath tri;
-                tri.moveTo(p.x() - d * 0.7, p.y() - d * 0.9);
-                tri.lineTo(p.x() + d * 0.9, p.y());
-                tri.lineTo(p.x() - d * 0.7, p.y() + d * 0.9);
-                tri.closeSubpath();
-                painter->setPen(QPen(Qt::white, 1.2));
-                painter->setBrush(connected ? QBrush(Qt::white) : QBrush(QColor(30, 31, 35)));
-                painter->drawPath(tri);
-            } else {
-                const QColor c = typeColor(t);
-                painter->setPen(QPen(c, 1.3));
-                painter->setBrush(connected ? QBrush(c) : QBrush(QColor(30, 31, 35)));
-                painter->drawEllipse(p, d * 0.75, d * 0.75);
+    const ConnectionGraphicsObject* reacting = ngo.nodeState().connectionForReaction();
+    p->setFont(look::pinFont());
+    for (PortType type : {PortType::In, PortType::Out}) {
+        for (const PinSlot& s : type == PortType::In ? L.in : L.out) {
+            const bool connected = !model.connections(id, type, static_cast<PortIndex>(s.index)).empty();
+            // while a wire is dragged, pins it may connect to get a soft halo
+            if (reacting && reacting->connectionState().requiredPort() == type) {
+                const ConnectionId cid = makeCompleteConnectionId(reacting->connectionId(), id, static_cast<PortIndex>(s.index));
+                if (model.connectionPossible(cid)) {
+                    p->setPen(Qt::NoPen);
+                    p->setBrush(QColor(255, 255, 255, 46));
+                    p->drawEllipse(s.pos, 8.5, 8.5);
+                }
+            }
+            if (L.shape != NodeLayout::Shape::Knot) {
+                if (s.exec) drawExecPin(p, s.pos, connected);
+                else drawDataPin(p, s.pos, look::typeColor(s.type), connected);
+            }
+            if (s.showLabel && !s.label.isEmpty()) {
+                p->setFont(look::pinFont());
+                p->setPen(look::text());
+                p->drawText(s.labelPos, s.label);
+            }
+            const bool showValue = !s.value.isEmpty() && !s.valueBox.isNull() && (type == PortType::Out || !connected);
+            if (showValue) {
+                if (s.boolValue) drawCheckBox(p, s.valueBox, s.value == QLatin1String("true") || s.value == QLatin1String("1"));
+                else drawValueBox(p, s.valueBox, s.value);
             }
         }
     }
-    painter->restore();
+    if (reacting) ngo.nodeState().resetConnectionForReaction();
+}
+
+void GraphNodePainter::drawBadges(QPainter* p, NodeGraphicsObject& ngo, const NodeLayout& L) const {
+    double x = L.size.width() - 3.0;
+    if (L.latent) {   // a clock on the top right corner: this node waits
+        const QPointF c(x, 2.0);
+        p->setPen(QPen(QColor(20, 20, 22), 1.0));
+        p->setBrush(QColor(246, 246, 246));
+        p->drawEllipse(c, 8.0, 8.0);
+        p->setPen(QPen(QColor(24, 24, 26), 1.6, Qt::SolidLine, Qt::RoundCap));
+        p->drawLine(c, c + QPointF(0, -5.0));
+        p->drawLine(c, c + QPointF(3.6, 0));
+        x -= 20.0;
+    }
+    const QVariant v = ngo.graphModel().nodeData(ngo.nodeId(), NodeRole::ValidationState);
+    if (!v.canConvert<NodeValidationState>()) return;
+    const auto st = v.value<NodeValidationState>();
+    if (st._state == NodeValidationState::State::Valid) return;
+    const QPointF c(x, 2.0);
+    p->setPen(QPen(QColor(20, 20, 22), 1.0));
+    p->setBrush(st._state == NodeValidationState::State::Error ? QColor(229, 72, 64) : QColor(240, 160, 48));
+    p->drawEllipse(c, 8.0, 8.0);
+    QFont f = look::titleFont();
+    f.setWeight(QFont::Black);
+    p->setFont(f);
+    p->setPen(QColor(255, 255, 255));
+    p->drawText(QRectF(c.x() - 8, c.y() - 8, 16, 16), Qt::AlignCenter, QStringLiteral("!"));
 }
 
 } // namespace native::graph

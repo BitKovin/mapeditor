@@ -91,11 +91,11 @@ void GraphPanel::buildUi() {
     auto* split = new QSplitter(Qt::Horizontal, this);
     palette_ = new PaletteWidget(split);
     palette_->setMinimumWidth(160);
-    {   // the canvas uses the editor's dark surfaces (ui/theme.cpp darkTokens: bg0 for the ground, bg1/bg2 for the grid)
+    {   // canvas: the editor's neutral dark grey (between darkTokens bg1 and bg2), lighter fine grid, darker coarse grid; nodes are darker than the ground
         QtNodes::GraphicsViewStyle gv;
-        gv.BackgroundColor = QColor(0x17, 0x18, 0x1b);
-        gv.FineGridColor = QColor(0x1f, 0x20, 0x24);
-        gv.CoarseGridColor = QColor(0x0f, 0x10, 0x12);
+        gv.BackgroundColor = QColor(37, 38, 41);
+        gv.FineGridColor = QColor(43, 44, 48);
+        gv.CoarseGridColor = QColor(25, 26, 29);
         QtNodes::StyleCollection::setGraphicsViewStyle(gv);
     }
     view_ = new QtNodes::GraphicsView(split);

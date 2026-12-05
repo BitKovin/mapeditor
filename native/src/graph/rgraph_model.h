@@ -33,6 +33,9 @@ public:
     void setDiagnostics(const std::vector<rgraph::Diagnostic>& d);
 
     QtNodes::NodeId idOf(const std::string& guid) const;
+    const rgraph::Node* nodeOf(QtNodes::NodeId id) const { return doc_.FindNode(guidOf(id)); }
+    /// Pins of one direction in port order (the port index is the position in this list).
+    std::vector<rgraph::PinInfo> pinsOf(QtNodes::NodeId id, bool input) const;
     std::string guidOf(QtNodes::NodeId id) const;
 
     // ---- QtNodes::AbstractGraphModel -----------------------------------------------------------------------------------------------

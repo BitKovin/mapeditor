@@ -3,6 +3,8 @@
 
 #include "graph/graph_panel.h"
 #include "graph/graph_minimap.h"
+#include "graph/graph_layout.h"
+#include "graph/graph_scene.h"
 #include "graph/rgraph_model.h"
 
 #include <QCoreApplication>
@@ -10,7 +12,11 @@
 #include <cstdio>
 #include <QDir>
 #include <QImage>
+#include <QPainter>
+#include <QRegularExpression>
+#include <set>
 #include <QFile>
+#include <QFileInfo>
 #include <QTemporaryDir>
 
 using namespace native;
@@ -200,12 +206,12 @@ TEST_CASE("graph: the panel paints (set GRAPH_SNAPSHOT=file.png to keep the pict
     p.document().variables.push_back({"Count", "int32", "0", false});
     p.resize(1100, 600);
     const QString start = startGuid(p);
-    const QString br = p.addNode("flow.branch", {}, QPointF(-60, -120));
-    const QString set = p.addNode("var.set", {{"var", "Count"}}, QPointF(160, -140));
-    const QString delay = p.addNode("flow.delay", {}, QPointF(160, 10));
-    const QString lt = p.addNode("math.binop", {{"op", "<"}, {"type", "int32"}}, QPointF(-300, -40));
-    const QString get = p.addNode("var.get", {{"var", "Count"}}, QPointF(-480, -40));
-    const QString ev = p.addNode("event.custom", {{"params", "value:int32"}}, QPointF(-300, 120));
+    const QString br = p.addNode("flow.branch", {}, QPointF(170, 0));
+    const QString set = p.addNode("var.set", {{"var", "Count"}}, QPointF(420, -50));
+    const QString delay = p.addNode("flow.delay", {}, QPointF(420, 70));
+    const QString lt = p.addNode("math.binop", {{"op", "<"}, {"type", "int32"}}, QPointF(20, 110));
+    const QString get = p.addNode("var.get", {{"var", "Count"}}, QPointF(-120, 110));
+    const QString ev = p.addNode("event.custom", {{"params", "value:int32"}}, QPointF(60, 220));
     p.document().FindNode(start.toStdString());
     p.connectPins(start, "Then", br, "In");
     p.connectPins(br, "True", set, "In");
@@ -221,7 +227,7 @@ TEST_CASE("graph: the panel paints (set GRAPH_SNAPSHOT=file.png to keep the pict
     const QByteArray out = qgetenv("GRAPH_SNAPSHOT");
     if (!out.isEmpty()) {
         img.save(QString::fromLocal8Bit(out));
-        img.copy(210, 190, 560, 260).scaled(1120, 520, Qt::KeepAspectRatio, Qt::SmoothTransformation).save(QString::fromLocal8Bit(out) + ".zoom.png");   // the nodes, enlarged
+        img.copy(215, 150, 560, 330).scaled(1120, 660, Qt::KeepAspectRatio, Qt::SmoothTransformation).save(QString::fromLocal8Bit(out) + ".zoom.png");   // the nodes, enlarged
     }
 }
 
@@ -318,4 +324,96 @@ TEST_CASE("graph: the minimap covers all nodes") {
     CHECK(mm->sceneArea().width() > 0);
     QCoreApplication::processEvents();
     CHECK(!mm->grab().isNull());
+}
+
+TEST_CASE("graph: node gallery (set GRAPH_GALLERY=dir to render every node kind on its own)") {
+    rgraph::Document doc;
+    rgraph::Library lib;
+    auto fn = [&](const char* name, const char* ret, std::vector<rgraph::FunctionSig::Param> params, bool latent, bool pure, bool method) {
+        rgraph::FunctionSig f;
+        f.name = name; f.ret = ret; f.params = std::move(params); f.latent = latent; f.pure = pure; f.method = method;
+        lib.AddFunction(f);
+    };
+    fn("Print", "void", {{"message", "string", "\"\""}}, false, false, false);
+    fn("Door.Open", "void", {{"self", "Door", ""}, {"speed", "float", "1.0"}}, false, false, true);
+    fn("Door.IsOpen", "bool", {{"self", "Door", ""}}, false, true, true);
+    fn("Entity.MoveTo", "bool", {{"self", "Entity", ""}, {"target", "vec3", ""}, {"seconds", "float", "2.0"}}, true, false, true);
+    fn("RandomRange", "int32", {{"min", "int32", "0"}, {"max", "int32", "10"}}, false, true, false);
+    doc.variables.push_back({"Count", "int32", "0", false});
+    doc.variables.push_back({"Speed", "float", "1.0", false});
+    doc.variables.push_back({"Armed", "bool", "false", false});
+    rgraph::Node target;
+    target.guid = doc.NewGuid(); target.kind = "event.custom"; target.title = "Fire"; target.symbol = "Fire"; target.props = {{"params", "power:float"}};
+    target.x = -5000;   // the call target stays out of the pictures
+    doc.nodes.push_back(target);
+    graph::RGraphModel model(doc, lib);
+    graph::GraphScene scene(model);
+    const QByteArray outDir = qgetenv("GRAPH_GALLERY");
+    // one node per kind (math only a few operators)
+    std::vector<rgraph::PaletteEntry> entries;
+    std::set<std::string> seen;
+    for (const auto& e : lib.Palette(doc)) {
+        std::string key = e.kind;
+        if (e.kind == "math.binop") { if (e.title != "Add (int32)" && e.title != "Less (float)" && e.title != "And") continue; key += e.title; }
+        else if (e.kind == "flow.return" || e.kind == "util.reroute" || e.kind == "math.select" || e.kind == "math.neg") key += e.props.count("type") ? e.props.at("type") : "";
+        else key += e.title;
+        if (e.kind == "flow.return" && key != "flow.returnint32") continue;
+        if (e.kind == "util.reroute" && key != "util.rerouteexec" && key != "util.reroutefloat") continue;
+        if ((e.kind == "math.select" || e.kind == "math.neg") && e.props.at("type") != "int32") continue;
+        if (!seen.insert(key).second) continue;
+        entries.push_back(e);
+    }
+    const double scale = 3.0;
+    std::vector<QImage> shots;
+    for (const auto& e : entries) {
+        const QtNodes::NodeId id = model.addPaletteNode(e, QPointF(0, 0));
+        REQUIRE(id != QtNodes::InvalidNodeId);
+        QCoreApplication::processEvents();
+        const QSize sz = scene.nodeGeometry().size(id);
+        CHECK(sz.width() >= 20);
+        CHECK(sz.height() >= 12);
+        // every pin sits inside the node and no two pins of one side overlap
+        for (QtNodes::PortType t : {QtNodes::PortType::In, QtNodes::PortType::Out}) {
+            const unsigned n = model.nodeData(id, t == QtNodes::PortType::In ? QtNodes::NodeRole::InPortCount : QtNodes::NodeRole::OutPortCount).toUInt();
+            double lastY = -100;
+            for (unsigned i = 0; i < n; ++i) {
+                const QPointF pp = scene.nodeGeometry().portPosition(id, t, i);
+                CHECK_MESSAGE(QRectF(QPointF(0, 0), QSizeF(sz)).contains(pp), e.title);
+                CHECK_MESSAGE(pp.y() - lastY >= 20.0, e.title);
+                lastY = pp.y();
+                CHECK(scene.nodeGeometry().checkPortHit(id, t, pp) == i);
+            }
+        }
+        if (!outDir.isEmpty()) {
+            const QRectF src = QRectF(QPointF(0, 0), QSizeF(sz)).adjusted(-16, -16, 16, 16);
+            QImage img((src.size() * scale).toSize(), QImage::Format_ARGB32_Premultiplied);
+            img.fill(graph::look::canvas());
+            QPainter painter(&img);
+            painter.setRenderHint(QPainter::Antialiasing);
+            scene.render(&painter, QRectF(QPointF(0, 0), src.size() * scale), src);
+            painter.end();
+            QString name = QString::fromStdString(e.title).replace(QRegularExpression("[^A-Za-z0-9]+"), "_");
+            img.save(QString::fromLocal8Bit(outDir) + "/node_" + name + ".png");
+            shots.push_back(img);
+        }
+        model.deleteNode(id);
+    }
+    if (!shots.empty()) {   // contact sheet: all nodes in rows of four
+        const int cols = 4, cellW = 760, pad = 12;
+        int y = pad, rowH = 0, x = pad, col = 0;
+        std::vector<QPoint> at;
+        for (const QImage& s : shots) {
+            if (col == cols) { col = 0; x = pad; y += rowH + pad; rowH = 0; }
+            at.push_back(QPoint(x, y));
+            x += cellW;
+            rowH = std::max(rowH, s.height());
+            ++col;
+        }
+        QImage sheet(cols * cellW + pad, y + rowH + pad, QImage::Format_ARGB32_Premultiplied);
+        sheet.fill(graph::look::canvas());
+        QPainter painter(&sheet);
+        for (size_t i = 0; i < shots.size(); ++i) painter.drawImage(at[i], shots[i]);
+        painter.end();
+        sheet.save(QString::fromLocal8Bit(outDir) + "/gallery.png");
+    }
 }

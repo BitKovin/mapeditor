@@ -1,24 +1,26 @@
-// graph/graph_node_painter -- node look of the graph editor, after Unreal's Blueprints: a dark body with a coloured header bar by node kind, execution pins
-// are white arrows, data pins are circles coloured by their type (hollow while unwired, filled once wired).
+// graph/graph_node_painter -- node look of the graph editor, after the "Flat Nodes" style for Unreal Blueprints: a flat dark body, a solid header by node
+// kind (events red, actions blue, pure functions green, flow grey), white arrow execution pins, round data pins coloured by type (hollow while unwired),
+// constants of unwired inputs in small boxes, a clock on latent nodes. Positions come from graph_layout, the same source the geometry uses.
 // Thread: UI thread only.
 #pragma once
 
-#include <QtNodes/internal/DefaultNodePainter.hpp>
+#include <QtNodes/internal/AbstractNodePainter.hpp>
+
+class QPainter;
 
 namespace native::graph {
 
-class GraphNodePainter : public QtNodes::DefaultNodePainter {
+struct NodeLayout;
+
+class GraphNodePainter : public QtNodes::AbstractNodePainter {
 public:
     void paint(QPainter* painter, QtNodes::NodeGraphicsObject& ngo) const override;
-    /// The colour of a data pin or wire of this rscript type.
-    static QColor typeColor(const QString& type);
-    /// The colour of the header bar of a node of this kind (events red, functions green, flow grey, ...).
-    static QColor headerColor(const QString& kind);
 
 private:
-    void drawBody(QPainter* painter, QtNodes::NodeGraphicsObject& ngo) const;
-    void drawTitle(QPainter* painter, QtNodes::NodeGraphicsObject& ngo) const;
-    void drawPins(QPainter* painter, QtNodes::NodeGraphicsObject& ngo) const;
+    void drawBody(QPainter* p, QtNodes::NodeGraphicsObject& ngo, const NodeLayout& L) const;
+    void drawHeader(QPainter* p, const NodeLayout& L) const;
+    void drawPins(QPainter* p, QtNodes::NodeGraphicsObject& ngo, const NodeLayout& L) const;
+    void drawBadges(QPainter* p, QtNodes::NodeGraphicsObject& ngo, const NodeLayout& L) const;
 };
 
 } // namespace native::graph

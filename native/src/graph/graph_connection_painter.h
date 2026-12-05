@@ -1,5 +1,5 @@
 // graph/graph_connection_painter -- wires in the Blueprint look: execution wires are thick and white, data wires take the colour of their pin type
-// (the same colours as the pins, GraphNodePainter::typeColor).
+// (the same colours as the pins, look::typeColor).
 // Thread: UI thread only.
 #pragma once
 

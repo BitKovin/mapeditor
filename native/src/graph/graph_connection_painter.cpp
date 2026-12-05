@@ -1,6 +1,6 @@
 #include "graph/graph_connection_painter.h"
 
-#include "graph/graph_node_painter.h"
+#include "graph/graph_layout.h"
 
 #include <QtNodes/internal/AbstractGraphModel.hpp>
 #include <QtNodes/internal/ConnectionGraphicsObject.hpp>
@@ -23,7 +23,7 @@ void GraphConnectionPainter::paint(QPainter* painter, ConnectionGraphicsObject c
     const ConnectionId cid = cgo.connectionId();
     const QString type = cgo.graphModel().portData(cid.outNodeId, PortType::Out, cid.outPortIndex, PortRole::DataType).value<NodeDataType>().id;
     const bool exec = type == QLatin1String("exec");
-    const QColor base = exec ? QColor(250, 250, 250) : GraphNodePainter::typeColor(type);
+    const QColor base = exec ? QColor(240, 240, 240) : look::typeColor(type);
     const bool selected = cgo.isSelected();
     const bool hovered = state.hovered();
 
@@ -34,7 +34,7 @@ void GraphConnectionPainter::paint(QPainter* painter, ConnectionGraphicsObject c
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing, true);
     painter->setBrush(Qt::NoBrush);
-    const double w = exec ? 2.0 : 1.5;
+    const double w = exec ? 2.6 : 2.0;
     QPen pen(selected || hovered ? base.lighter(145) : base, selected ? w + 0.8 : w);
     pen.setCapStyle(Qt::FlatCap);
     painter->setPen(pen);

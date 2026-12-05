@@ -63,13 +63,13 @@ void GraphMiniMap::paintEvent(QPaintEvent*) {
     auto map = [&](const QRectF& r) { return QRectF((r.left() - area.left()) * s + off.x(), (r.top() - area.top()) * s + off.y(), r.width() * s, r.height() * s); };
     if (view_->scene()) {
         g.setPen(Qt::NoPen);
-        g.setBrush(QColor(120, 150, 200));
+        g.setBrush(QColor(128, 131, 140));
         for (QGraphicsItem* it : view_->scene()->items()) {
-            if (dynamic_cast<QtNodes::NodeGraphicsObject*>(it)) g.drawRect(map(it->sceneBoundingRect()));
+            if (dynamic_cast<QtNodes::NodeGraphicsObject*>(it)) g.drawRect(map(it->sceneBoundingRect().adjusted(14, 14, -14, -14)));   // without the shadow margin of the geometry
         }
     }
     g.setBrush(Qt::NoBrush);
-    g.setPen(QPen(QColor(255, 210, 90), 1.5));
+    g.setPen(QPen(QColor(0x3b, 0x8e, 0xea), 1.5));   // the editor accent
     g.drawRect(map(view_->mapToScene(view_->viewport()->rect()).boundingRect()));
 }
 
