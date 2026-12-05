@@ -69,6 +69,7 @@ void MainWindow::createToolDocks() {
         levelId = QString::fromStdString(document_->entities[static_cast<size_t>(i)]->typed.id);
         return true;
     };
+    graphPanel_->placeInLevel = [this](const std::vector<std::pair<std::string, std::string>>& kv) { return placeEntity("logic_graph", kv); };
     graphDock_ = make("Graph", "graphDock", graphPanel_);
     adjustPanel_ = new AdjustPanel(*this);
     adjustDock_ = make("Adjust", "adjustDock", adjustPanel_);

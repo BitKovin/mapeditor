@@ -499,3 +499,26 @@ TEST_CASE("graph: collapsed subgraphs show boundary wires as pins and generate t
     CHECK(model.allConnectionIds(model.idOf(g(branch))).size() == 2);
     CHECK(rgraph::Generate(doc, lib).source == before.source);
 }
+
+TEST_CASE("graph: Place in level hands the host the logic_graph keyvalues") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    graph::GraphPanel p;
+    p.document().variables.push_back({"Speed", "float", "2.5", true});
+    p.document().variables.push_back({"Hidden", "int32", "7", false});
+    p.addNode(QStringLiteral("event.start"));
+    p.regenerateNow();
+    QString err;
+    CHECK_FALSE(p.placeInLevelNow(&err));   // no level attached
+    std::vector<std::pair<std::string, std::string>> got;
+    p.placeInLevel = [&got](const std::vector<std::pair<std::string, std::string>>& kv) { got = kv; return true; };
+    CHECK_FALSE(p.placeInLevelNow(&err));   // not saved yet: the entity names the script file
+    const QString path = dir.filePath(QStringLiteral("door_logic.rgraph.json"));
+    REQUIRE(p.saveFile(path, &err));
+    CHECK(p.placeInLevelNow(&err));
+    REQUIRE(got.size() == 2);
+    CHECK(got[0].first == "script");
+    CHECK(got[0].second == "door_logic.g.rscript");
+    CHECK(got[1].first == "var_Speed");
+    CHECK(got[1].second == "2.5");   // only exposed variables travel
+}

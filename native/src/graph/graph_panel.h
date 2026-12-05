@@ -42,6 +42,12 @@ public:
     bool loadApiFile(const QString& path, QString* error = nullptr);
     /// Set by the host: the level id of the entity selected in the 3D view (false = nothing usable selected). The pipette of Entity Reference nodes.
     std::function<bool(QString& levelId)> pickEntity;
+    /// Set by the host: puts a logic_graph entity into the level with these keyvalues ("script" and one "var_<symbol>" per exposed variable).
+    std::function<bool(const std::vector<std::pair<std::string, std::string>>& keyvalues)> placeInLevel;
+    /// The keyvalues of the logic_graph entity for this graph: the generated script's file name and the exposed variables with their defaults.
+    std::vector<std::pair<std::string, std::string>> levelKeyvalues() const;
+    /// Saves, then asks the host to place the entity. False when the graph has errors or no host is attached.
+    bool placeInLevelNow(QString* error = nullptr);
     QString filePath() const { return path_; }
     bool dirty() const { return dirty_; }
 

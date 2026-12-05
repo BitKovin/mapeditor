@@ -85,6 +85,10 @@ void GraphPanel::buildUi() {
     button(tr("Save"), [this] { saveDialog(false); });
     button(tr("Save As..."), [this] { saveDialog(true); });
     button(tr("Load API..."), [this] { loadApiDialog(); });
+    button(tr("Place in level"), [this] {
+        QString err;
+        if (!placeInLevelNow(&err)) status_->setText(err.isEmpty() ? tr("Could not place the entity") : err);
+    })->setToolTip(tr("Save the graph and put a logic_graph entity that runs it into the level"));
     button(tr("Group"), [this] { groupSelection(); })->setToolTip(tr("Collapse the selected nodes into one Subgraph node"));
     button(tr("Ungroup"), [this] { ungroupSelection(); })->setToolTip(tr("Expand the selected Subgraph node"));
     status_ = new QLabel(this);
@@ -580,6 +584,27 @@ bool GraphPanel::saveFile(const QString& path, QString* error) {
     }
     dirty_ = false;
     regenerateNow();
+    return true;
+}
+
+std::vector<std::pair<std::string, std::string>> GraphPanel::levelKeyvalues() const {
+    std::vector<std::pair<std::string, std::string>> kv;
+    const QFileInfo fi(path_);
+    // the generated script sits beside the graph file (<name>.g.rscript); the game reads it from its data folder by this name
+    kv.emplace_back("script", (fi.completeBaseName().section(QLatin1Char('.'), 0, 0) + QStringLiteral(".g.rscript")).toStdString());
+    for (const rgraph::Variable& v : doc_->variables)
+        if (v.expose && !v.defaultText.empty()) kv.emplace_back("var_" + v.symbol, v.defaultText);
+    return kv;
+}
+
+bool GraphPanel::placeInLevelNow(QString* error) {
+    const auto fail = [error](const QString& m) { if (error) *error = m; return false; };
+    if (!placeInLevel) return fail(tr("No level is open"));
+    if (path_.isEmpty()) return fail(tr("Save the graph first (the entity names the script file)"));
+    QString saveErr;
+    if (!saveFile(path_, &saveErr)) return fail(saveErr.isEmpty() ? tr("Save failed") : saveErr);
+    if (!placeInLevel(levelKeyvalues())) return fail(tr("The level refused the entity"));
+    if (error) *error = tr("logic_graph placed: copy %1 to the game data").arg(QString::fromStdString(levelKeyvalues().front().second));
     return true;
 }
 
