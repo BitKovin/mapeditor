@@ -30,6 +30,11 @@ public:
     /// Comment boxes: grows or shrinks the box by a drag delta (stored in the node's w/h properties).
     void resizeBox(QtNodes::NodeId id, QPointF delta);
     QtNodes::NodeFlags nodeFlags(QtNodes::NodeId id) const override;
+    /// Collapses nodes into one Subgraph node (editor-only grouping: the nodes stay in the document and generate as before). Boundary wires
+    /// show as pins of the new node. Returns the new node, or InvalidNodeId when fewer than one node was given.
+    QtNodes::NodeId collapse(const std::vector<std::string>& guids);
+    /// The visible node standing for `guid`: the collapsed subgraph that holds it, or the node itself.
+    std::string visibleOf(const std::string& guid) const;
     /// Types of a variable changed or one was removed: refresh the nodes that use it.
     void variablesChanged();
     /// Diagnostics of the last generation, shown as a badge on the nodes.
@@ -67,6 +72,12 @@ private:
     bool toConnection(const rgraph::Wire& w, QtNodes::ConnectionId& c) const;
     QtNodes::NodeId registerNode(const rgraph::Node& n, QtNodes::NodeId wanted);
     void dropDeadWires(const std::string& guid);
+    struct Proxy { std::string member; rgraph::PinInfo pin; };
+    std::vector<Proxy> proxies(const rgraph::Node& subgraph, bool input) const;   // boundary pins of a collapsed subgraph, fixed at collapse time
+    void rebuildOwners();
+    void showCollapsed(QtNodes::NodeId subgraph, const std::vector<std::string>& members);   // swaps the members for the subgraph node in the scene
+    void removeSubgraph(QtNodes::NodeId subgraph);                                           // the opposite: ungroup, wires are kept
+    std::unordered_map<std::string, std::string> owner_;   // member guid -> collapsed subgraph guid (outermost)
 
     rgraph::Document& doc_;
     const rgraph::Library& lib_;

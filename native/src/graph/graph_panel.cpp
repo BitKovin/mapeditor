@@ -84,6 +84,8 @@ void GraphPanel::buildUi() {
     button(tr("Save"), [this] { saveDialog(false); });
     button(tr("Save As..."), [this] { saveDialog(true); });
     button(tr("Load API..."), [this] { loadApiDialog(); });
+    button(tr("Group"), [this] { groupSelection(); })->setToolTip(tr("Collapse the selected nodes into one Subgraph node"));
+    button(tr("Ungroup"), [this] { ungroupSelection(); })->setToolTip(tr("Expand the selected Subgraph node"));
     status_ = new QLabel(this);
     bar->addWidget(status_, 1);
     root->addLayout(bar);
@@ -242,6 +244,40 @@ void GraphPanel::regenerateNow() {
 
 int GraphPanel::diagnosticCount() const { return static_cast<int>(gen_.diagnostics.size()); }
 QString GraphPanel::sourceText() const { return QString::fromStdString(gen_.source); }
+
+std::vector<std::string> GraphPanel::selectedGuids() const {
+    std::vector<std::string> r;
+    if (!scene_) return r;
+    for (QGraphicsItem* it : scene_->selectedItems())
+        if (auto* n = qgraphicsitem_cast<QtNodes::NodeGraphicsObject*>(it)) r.push_back(model_->guidOf(n->nodeId()));
+    return r;
+}
+
+bool GraphPanel::groupSelection() {
+    const auto sel = selectedGuids();
+    if (sel.empty()) return false;
+    busy_ = true;
+    const QtNodes::NodeId id = model_->collapse(sel);
+    busy_ = false;
+    if (id == QtNodes::InvalidNodeId) return false;
+    markDirty();
+    selectNode(QString::fromStdString(model_->guidOf(id)));
+    return true;
+}
+
+bool GraphPanel::ungroupSelection() {
+    bool any = false;
+    for (const std::string& g : selectedGuids()) {
+        const rgraph::Node* n = doc_->FindNode(g);
+        if (!n || n->kind != "util.subgraph") continue;
+        busy_ = true;
+        model_->deleteNode(model_->idOf(g));
+        busy_ = false;
+        any = true;
+    }
+    if (any) markDirty();
+    return any;
+}
 
 std::string GraphPanel::selectedGuid() const {
     if (!scene_) return {};

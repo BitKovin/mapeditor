@@ -72,6 +72,7 @@ QColor headerColor(const std::string& k, bool pure) {
     if (k == "event.subscribe" || k == "event.wait" || k == "flow.call") return QColor(63, 103, 131);
     if (k == "flow.return") return QColor(104, 60, 140);
     if (k == "util.comment") return QColor(64, 66, 70);
+    if (k == "util.subgraph") return QColor(84, 80, 112);
     return QColor(118, 118, 120);   // flow control and everything else
 }
 
@@ -258,6 +259,13 @@ NodeLayout layoutNode(const RGraphModel& model, NodeId id) {
                 L.subtitle = QStringLiteral("Target is ") + q(fname.substr(0, dot));
             }
             L.title = t;
+        }
+        if (k == "util.subgraph") {   // a group: its pins are the wires that cross its border
+            int count = 0;
+            const std::string list = n->Prop("members");
+            for (size_t i = 0; i < list.size(); ++i) if (list[i] == ';') ++count;
+            L.subtitle = QStringLiteral("%1 nodes").arg(list.empty() ? 0 : count + 1);
+            for (PinSlot& s : L.in) { s.value.clear(); s.boolValue = false; }
         }
         L.headerH = L.subtitle.isEmpty() ? look::kHeader : look::kHeader2;
     }

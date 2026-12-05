@@ -449,3 +449,53 @@ TEST_CASE("graph: comment boxes are resizable backdrops") {
     const QtNodes::NodeId sid = model.addPaletteNode(s, QPointF(0, 0));
     CHECK(model.nodeFlags(sid) == QtNodes::NodeFlags(QtNodes::NodeFlag::NoFlags));
 }
+
+TEST_CASE("graph: collapsed subgraphs show boundary wires as pins and generate the same code") {
+    rgraph::Document doc;
+    rgraph::Library lib;
+    doc.variables.push_back({"N", "int32", "0", false});
+    graph::RGraphModel model(doc, lib);
+    graph::GraphScene scene(model);
+    auto add = [&](const char* kind, std::map<std::string, std::string> props = {}) {
+        rgraph::PaletteEntry e;
+        for (const auto& pe : lib.Palette(doc)) if (pe.kind == kind && (props.empty() || pe.props == props)) { e = pe; break; }
+        REQUIRE(e.kind == kind);
+        return model.addPaletteNode(e, QPointF(0, 0));
+    };
+    const auto start = add("event.start");
+    const auto branch = add("flow.branch");
+    const auto set = add("var.set", {{"var", "N"}});
+    REQUIRE(start != QtNodes::InvalidNodeId);
+    const auto g = [&](QtNodes::NodeId id) { return model.guidOf(id); };
+    doc.wires.push_back({g(start), "Then", g(branch), "In"});
+    doc.wires.push_back({g(branch), "True", g(set), "In"});
+    const auto before = rgraph::Generate(doc, lib);
+    REQUIRE_MESSAGE(before.ok, before.Errors());
+    const size_t visibleBefore = model.allNodeIds().size();
+    const size_t wiresBefore = doc.wires.size();
+
+    const QtNodes::NodeId sg = model.collapse({g(branch), g(set)});
+    REQUIRE(sg != QtNodes::InvalidNodeId);
+    CHECK(model.allNodeIds().size() == visibleBefore - 2 + 1);
+    CHECK(model.pinsOf(sg, true).size() == 1);    // the wire from On Start enters at Branch.In
+    CHECK(model.pinsOf(sg, false).size() == 0);
+    CHECK(model.allConnectionIds(sg).size() == 1);
+    CHECK(doc.wires.size() == wiresBefore);       // the document is untouched
+    const auto during = rgraph::Generate(doc, lib);
+    CHECK(during.source == before.source);        // generation ignores the grouping
+    CHECK(during.diagnostics.size() == before.diagnostics.size());
+    // the scene drew one node and one wire
+    int nodes = 0;
+    for (QGraphicsItem* it : scene.items()) if (qgraphicsitem_cast<QtNodes::NodeGraphicsObject*>(it)) ++nodes;
+    CHECK(nodes == int(visibleBefore - 1));
+    // the layout reserves no value boxes and fits its pins
+    const auto L = graph::layoutNode(model, sg);
+    CHECK(L.subtitle == "2 nodes");
+
+    // ungroup: members come back with their wires
+    model.deleteNode(sg);
+    CHECK(model.allNodeIds().size() == visibleBefore);
+    CHECK(doc.wires.size() == wiresBefore);
+    CHECK(model.allConnectionIds(model.idOf(g(branch))).size() == 2);
+    CHECK(rgraph::Generate(doc, lib).source == before.source);
+}

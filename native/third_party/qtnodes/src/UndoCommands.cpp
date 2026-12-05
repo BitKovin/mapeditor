@@ -276,8 +276,10 @@ DeleteCommand::DeleteCommand(BasicGraphicsScene *scene)
         if (!inserted.second)
             return;
 
-        for (auto const &cid : graphModel.allConnectionIds(node->nodeId())) {
-            connJsonArray.append(toJson(cid));
+        if (!(graphModel.nodeFlags(node->nodeId()) & NodeFlag::Container)) {
+            for (auto const &cid : graphModel.allConnectionIds(node->nodeId())) {
+                connJsonArray.append(toJson(cid));
+            }
         }
 
         nodesJsonArray.append(saveNodeWithId(graphModel, node->nodeId()));

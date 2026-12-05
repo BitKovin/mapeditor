@@ -31,6 +31,49 @@ NodeDataType dataTypeOf(const std::string& t) { return NodeDataType{QString::fro
 RGraphModel::RGraphModel(rgraph::Document& doc, const rgraph::Library& lib, QObject* parent) : AbstractGraphModel(), doc_(doc), lib_(lib) {
     setParent(parent);
     for (const rgraph::Node& n : doc_.nodes) registerNode(n, InvalidNodeId);
+    rebuildOwners();
+}
+
+namespace {
+std::vector<std::string> splitList(const std::string& s, char sep) {
+    std::vector<std::string> r;
+    size_t i = 0;
+    while (i <= s.size()) {
+        const size_t j = s.find(sep, i);
+        const std::string part = s.substr(i, j == std::string::npos ? std::string::npos : j - i);
+        if (!part.empty()) r.push_back(part);
+        if (j == std::string::npos) break;
+        i = j + 1;
+    }
+    return r;
+}
+} // namespace
+
+void RGraphModel::rebuildOwners() {
+    owner_.clear();
+    std::vector<const rgraph::Node*> subs;
+    for (const rgraph::Node& n : doc_.nodes) if (n.kind == "util.subgraph") subs.push_back(&n);
+    std::stable_sort(subs.begin(), subs.end(), [](const rgraph::Node* a, const rgraph::Node* b) { return a->Prop("members").size() > b->Prop("members").size(); });
+    for (const rgraph::Node* s : subs)
+        for (const std::string& m : splitList(s->Prop("members"), ';'))
+            if (m != s->guid && !owner_.count(m) && !owner_.count(s->guid)) owner_[m] = s->guid;   // the outermost group wins
+}
+
+std::string RGraphModel::visibleOf(const std::string& guid) const {
+    auto it = owner_.find(guid);
+    return it == owner_.end() ? guid : it->second;
+}
+
+std::vector<RGraphModel::Proxy> RGraphModel::proxies(const rgraph::Node& s, bool input) const {
+    std::vector<Proxy> r;
+    for (const std::string& e : splitList(s.Prop("pins"), ';')) {
+        const auto f = splitList(e, '|');
+        if (f.size() != 3 || (f[0] == "i") != input) continue;
+        const rgraph::Node* m = doc_.FindNode(f[1]);
+        if (!m) continue;
+        for (const rgraph::PinInfo& p : pins(*m, input)) if (p.name == f[2]) { r.push_back({f[1], p}); break; }
+    }
+    return r;
 }
 
 NodeId RGraphModel::registerNode(const rgraph::Node& n, NodeId wanted) {
@@ -52,6 +95,10 @@ std::string RGraphModel::guidOf(NodeId id) const {
 
 std::vector<rgraph::PinInfo> RGraphModel::pins(const rgraph::Node& n, bool input) const {
     std::vector<rgraph::PinInfo> r;
+    if (n.kind == "util.subgraph") {
+        for (const Proxy& p : proxies(n, input)) r.push_back(p.pin);
+        return r;
+    }
     for (const rgraph::PinInfo& p : lib_.PinsOf(n, doc_)) if (p.input == input) r.push_back(p);
     return r;
 }
@@ -65,37 +112,61 @@ bool RGraphModel::toWire(ConnectionId c, rgraph::Wire& w) const {
     const rgraph::Node* a = doc_.FindNode(guidOf(c.outNodeId));
     const rgraph::Node* b = doc_.FindNode(guidOf(c.inNodeId));
     if (!a || !b) return false;
-    const auto outs = pins(*a, false), ins = pins(*b, true);
-    if (c.outPortIndex >= outs.size() || c.inPortIndex >= ins.size()) return false;
-    w = {a->guid, outs[c.outPortIndex].name, b->guid, ins[c.inPortIndex].name};
-    return true;
+    // a subgraph's pins stand for pins of its members
+    auto end = [&](const rgraph::Node* n, bool input, PortIndex index, std::string& node, std::string& pin) {
+        if (n->kind == "util.subgraph") {
+            const auto px = proxies(*n, input);
+            if (index >= px.size()) return false;
+            node = px[index].member;
+            pin = px[index].pin.name;
+            return true;
+        }
+        const auto list = pins(*n, input);
+        if (index >= list.size()) return false;
+        node = n->guid;
+        pin = list[index].name;
+        return true;
+    };
+    return end(a, false, c.outPortIndex, w.fromNode, w.fromPin) && end(b, true, c.inPortIndex, w.toNode, w.toPin);
 }
 
 bool RGraphModel::toConnection(const rgraph::Wire& w, ConnectionId& c) const {
     const rgraph::Node* a = doc_.FindNode(w.fromNode);
     const rgraph::Node* b = doc_.FindNode(w.toNode);
     if (!a || !b) return false;
-    const auto outs = pins(*a, false), ins = pins(*b, true);
-    auto fo = std::find_if(outs.begin(), outs.end(), [&](const rgraph::PinInfo& p) { return p.name == w.fromPin; });
-    auto fi = std::find_if(ins.begin(), ins.end(), [&](const rgraph::PinInfo& p) { return p.name == w.toPin; });
-    if (fo == outs.end() || fi == ins.end()) return false;
-    c = {idOf(a->guid), static_cast<PortIndex>(fo - outs.begin()), idOf(b->guid), static_cast<PortIndex>(fi - ins.begin())};
+    const std::string va = visibleOf(w.fromNode), vb = visibleOf(w.toNode);
+    if (va == vb && va != w.fromNode) return false;   // inside a collapsed subgraph
+    auto index = [&](const rgraph::Node* n, const std::string& visible, bool input, const std::string& pin, PortIndex& out) {
+        if (visible != n->guid) {   // hidden member: the subgraph's boundary pin
+            const rgraph::Node* s = doc_.FindNode(visible);
+            if (!s) return false;
+            const auto px = proxies(*s, input);
+            for (size_t i = 0; i < px.size(); ++i) if (px[i].member == n->guid && px[i].pin.name == pin) { out = static_cast<PortIndex>(i); return true; }
+            return false;
+        }
+        const auto list = pins(*n, input);
+        auto it = std::find_if(list.begin(), list.end(), [&](const rgraph::PinInfo& p) { return p.name == pin; });
+        if (it == list.end()) return false;
+        out = static_cast<PortIndex>(it - list.begin());
+        return true;
+    };
+    PortIndex po = 0, pi = 0;
+    if (!index(a, va, false, w.fromPin, po) || !index(b, vb, true, w.toPin, pi)) return false;
+    c = {idOf(va), po, idOf(vb), pi};
     return true;
 }
 
 std::unordered_set<NodeId> RGraphModel::allNodeIds() const {
     std::unordered_set<NodeId> s;
-    for (const auto& kv : ids_) s.insert(kv.first);
+    for (const auto& kv : ids_) if (!owner_.count(kv.second)) s.insert(kv.first);
     return s;
 }
 
 std::unordered_set<ConnectionId> RGraphModel::allConnectionIds(NodeId nodeId) const {
     std::unordered_set<ConnectionId> s;
-    const std::string g = guidOf(nodeId);
     for (const rgraph::Wire& w : doc_.wires) {
-        if (w.fromNode != g && w.toNode != g) continue;
         ConnectionId c;
-        if (toConnection(w, c)) s.insert(c);
+        if (toConnection(w, c) && (c.outNodeId == nodeId || c.inNodeId == nodeId)) s.insert(c);
     }
     return s;
 }
@@ -159,8 +230,11 @@ void RGraphModel::addConnection(ConnectionId c) {
     const rgraph::Node* a = doc_.FindNode(w.fromNode);
     const rgraph::Node* b = doc_.FindNode(w.toNode);
     const auto outs = pins(*a, false), ins = pins(*b, true);
-    const bool execOut = outs[c.outPortIndex].IsExec();
-    const bool dataIn = !ins[c.inPortIndex].IsExec();
+    const auto po = std::find_if(outs.begin(), outs.end(), [&](const rgraph::PinInfo& p) { return p.name == w.fromPin; });
+    const auto pi = std::find_if(ins.begin(), ins.end(), [&](const rgraph::PinInfo& p) { return p.name == w.toPin; });
+    if (po == outs.end() || pi == ins.end()) return;
+    const bool execOut = po->IsExec();
+    const bool dataIn = !pi->IsExec();
     std::vector<rgraph::Wire> old;
     for (const rgraph::Wire& x : doc_.wires) {
         if ((execOut && x.fromNode == w.fromNode && x.fromPin == w.fromPin) || (dataIn && x.toNode == w.toNode && x.toPin == w.toPin)) old.push_back(x);
@@ -188,6 +262,7 @@ bool RGraphModel::deleteConnection(ConnectionId c) {
 bool RGraphModel::deleteNode(NodeId id) {
     const std::string g = guidOf(id);
     if (g.empty()) return false;
+    if (const rgraph::Node* sg = doc_.FindNode(g); sg && sg->kind == "util.subgraph") { removeSubgraph(id); return true; }
     for (const ConnectionId& c : allConnectionIds(id)) deleteConnection(c);
     doc_.nodes.erase(std::remove_if(doc_.nodes.begin(), doc_.nodes.end(), [&](const rgraph::Node& n) { return n.guid == g; }), doc_.nodes.end());
     ids_.erase(id);
@@ -298,6 +373,8 @@ void RGraphModel::loadNode(const QJsonObject& o) {
     n.y = o["position"]["y"].toDouble();
     const QJsonObject props = o["props"].toObject();
     for (auto it = props.begin(); it != props.end(); ++it) n.props[it.key().toStdString()] = it.value().toString().toStdString();
+    const bool subgraph = n.kind == "util.subgraph";
+    if (subgraph && (n.guid.empty() || doc_.FindNode(n.guid))) return;   // a pasted copy of a group would share its members
     // pasted copies get their own identity: guid and symbol are unique per document
     if (n.guid.empty() || doc_.FindNode(n.guid)) {
         n.guid = doc_.NewGuid();
@@ -305,6 +382,7 @@ void RGraphModel::loadNode(const QJsonObject& o) {
     }
     doc_.nodes.push_back(n);
     const NodeId id = registerNode(n, o.contains("id") ? static_cast<NodeId>(o["id"].toInt()) : InvalidNodeId);
+    if (subgraph) { showCollapsed(id, splitList(n.Prop("members"), ';')); return; }   // undo of an ungroup
     Q_EMIT nodeCreated(id);
 }
 
@@ -315,6 +393,7 @@ void RGraphModel::reset() {
     diag_.clear();
     next_ = 0;
     for (const rgraph::Node& n : doc_.nodes) registerNode(n, InvalidNodeId);
+    rebuildOwners();
     Q_EMIT modelReset();
 }
 
@@ -370,6 +449,7 @@ void RGraphModel::setDiagnostics(const std::vector<rgraph::Diagnostic>& d) {
 QtNodes::NodeFlags RGraphModel::nodeFlags(NodeId id) const {
     const rgraph::Node* n = doc_.FindNode(guidOf(id));
     if (n && n->kind == "util.comment") return QtNodes::NodeFlags(QtNodes::NodeFlag::Resizable | QtNodes::NodeFlag::Backdrop);
+    if (n && n->kind == "util.subgraph") return QtNodes::NodeFlags(QtNodes::NodeFlag::Container);
     return QtNodes::NodeFlags(QtNodes::NodeFlag::NoFlags);
 }
 
@@ -382,6 +462,96 @@ void RGraphModel::resizeBox(NodeId id, QPointF delta) {
     n->props["w"] = std::to_string(int(std::lround(w)));
     n->props["h"] = std::to_string(int(std::lround(h)));
     Q_EMIT nodePositionUpdated(id);   // marks the document dirty
+}
+
+void RGraphModel::showCollapsed(NodeId sg, const std::vector<std::string>& members) {
+    std::unordered_set<ConnectionId> old;
+    std::vector<NodeId> hide;
+    for (const std::string& g : members) {
+        const NodeId id = idOf(g);
+        if (id == InvalidNodeId || owner_.count(g)) continue;   // already hidden
+        hide.push_back(id);
+        for (const ConnectionId& c : allConnectionIds(id)) old.insert(c);
+    }
+    rebuildOwners();
+    for (const ConnectionId& c : old) Q_EMIT connectionDeleted(c);
+    for (NodeId id : hide) Q_EMIT nodeDeleted(id);
+    Q_EMIT nodeCreated(sg);
+    std::unordered_set<ConnectionId> fresh;
+    for (const rgraph::Wire& w : doc_.wires) {
+        ConnectionId c;
+        if (toConnection(w, c) && (c.outNodeId == sg || c.inNodeId == sg)) fresh.insert(c);
+    }
+    for (const ConnectionId& c : fresh) Q_EMIT connectionCreated(c);
+}
+
+void RGraphModel::removeSubgraph(NodeId sg) {
+    const std::string g = guidOf(sg);
+    std::vector<std::string> held;
+    for (const auto& kv : owner_) if (kv.second == g) held.push_back(kv.first);
+    const auto gone = allConnectionIds(sg);
+    for (const ConnectionId& c : gone) Q_EMIT connectionDeleted(c);
+    doc_.nodes.erase(std::remove_if(doc_.nodes.begin(), doc_.nodes.end(), [&](const rgraph::Node& n) { return n.guid == g; }), doc_.nodes.end());
+    ids_.erase(sg);
+    guids_.erase(g);
+    sizes_.erase(sg);
+    rebuildOwners();
+    Q_EMIT nodeDeleted(sg);
+    std::unordered_set<NodeId> shown;
+    for (const std::string& m : held) {
+        if (owner_.count(m)) continue;   // still inside a larger group
+        const NodeId id = idOf(m);
+        if (id == InvalidNodeId) continue;
+        shown.insert(id);
+        Q_EMIT nodeCreated(id);
+    }
+    std::unordered_set<ConnectionId> fresh;
+    for (const rgraph::Wire& w : doc_.wires) {
+        ConnectionId c;
+        if (toConnection(w, c) && (shown.count(c.outNodeId) || shown.count(c.inNodeId))) fresh.insert(c);
+    }
+    for (const ConnectionId& c : fresh) Q_EMIT connectionCreated(c);
+}
+
+NodeId RGraphModel::collapse(const std::vector<std::string>& guids) {
+    std::vector<std::string> members;
+    auto add = [&](const std::string& g) { if (std::find(members.begin(), members.end(), g) == members.end()) members.push_back(g); };
+    for (const std::string& g : guids) {
+        const rgraph::Node* n = doc_.FindNode(g);
+        if (!n || owner_.count(g)) continue;
+        add(g);
+        if (n->kind == "util.subgraph") for (const std::string& m : splitList(n->Prop("members"), ';')) add(m);   // groups nest
+    }
+    if (members.empty()) return InvalidNodeId;
+    const auto in = [&](const std::string& g) { return std::find(members.begin(), members.end(), g) != members.end(); };
+    std::string pinList;
+    std::vector<std::string> seen;
+    double sx = 0, sy = 0;
+    int count = 0;
+    for (const std::string& g : members) if (const rgraph::Node* n = doc_.FindNode(g)) { sx += n->x; sy += n->y; ++count; }
+    for (const rgraph::Wire& w : doc_.wires) {
+        const bool a = in(w.fromNode), b = in(w.toNode);
+        if (a == b) continue;
+        const std::string key = (a ? "o|" + w.fromNode + "|" + w.fromPin : "i|" + w.toNode + "|" + w.toPin);
+        if (std::find(seen.begin(), seen.end(), key) != seen.end()) continue;
+        seen.push_back(key);
+        pinList += (pinList.empty() ? "" : ";") + key;
+    }
+    rgraph::Node s;
+    s.guid = doc_.NewGuid();
+    s.kind = "util.subgraph";
+    s.title = "Subgraph";
+    s.symbol = doc_.UniqueSymbol("Subgraph");
+    s.x = count ? sx / count : 0;
+    s.y = count ? sy / count : 0;
+    std::string list;
+    for (const std::string& g : members) list += (list.empty() ? "" : ";") + g;
+    s.props["members"] = list;
+    s.props["pins"] = pinList;
+    doc_.nodes.push_back(s);
+    const NodeId id = registerNode(s, InvalidNodeId);
+    showCollapsed(id, members);
+    return id;
 }
 
 } // namespace native::graph

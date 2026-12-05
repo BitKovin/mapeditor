@@ -49,7 +49,8 @@ enum NodeFlag {
     NoFlags = 0x0,   ///< Default NodeFlag
     Resizable = 0x1, ///< Lets the node be resizable
     Locked = 0x2,
-    Backdrop = 0x4 ///< Drawn behind other nodes (comment boxes); never raised on hover
+    Backdrop = 0x4, ///< Drawn behind other nodes (comment boxes); never raised on hover
+    Container = 0x8 ///< Stands for other nodes (collapsed subgraph): deleting it keeps the wires it shows
 };
 
 Q_DECLARE_FLAGS(NodeFlags, NodeFlag)

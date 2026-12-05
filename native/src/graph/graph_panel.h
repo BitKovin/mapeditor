@@ -54,6 +54,9 @@ public:
     QString addNode(const QString& kind, const QMap<QString, QString>& props = {}, QPointF offset = QPointF());
     bool connectPins(const QString& fromGuid, const QString& fromPin, const QString& toGuid, const QString& toPin);
     void selectNode(const QString& guid);
+    /// Collapses the selected nodes into one Subgraph node / expands the selected Subgraph nodes (editor-only grouping).
+    bool groupSelection();
+    bool ungroupSelection();
     /// The "not available here" quick-fix: stores output `pin` of node `guid` in a new variable; returns its name ("" = not possible).
     QString promoteToVariable(const QString& guid, const QString& pin);
     void addNodeUndoable(const rgraph::PaletteEntry& e);   // what the palette does
@@ -83,6 +86,7 @@ private:
     void removeVariable();
     void variableEdited(int row, int col);
     std::string selectedGuid() const;
+    std::vector<std::string> selectedGuids() const;
 
     rgraph::Library lib_;
     std::unique_ptr<rgraph::Document> doc_;
