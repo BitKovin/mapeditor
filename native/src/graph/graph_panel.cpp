@@ -289,6 +289,13 @@ void GraphPanel::refreshProperties() {
         if (rgraph::Node* x = doc_->FindNode(guid)) {
             x->props[key] = value;
             markDirty();
+            if (key == "params") {   // Call nodes take their inputs from the event's parameters
+                std::vector<std::string> calls;
+                for (const rgraph::Node& m : doc_->nodes) if (m.kind == "flow.call") calls.push_back(m.guid);
+                busy_ = true;
+                for (const std::string& g : calls) model_->nodeChanged(g);
+                busy_ = false;
+            }
             if (pinsChange) { busy_ = true; model_->nodeChanged(guid); selectNode(QString::fromStdString(guid)); busy_ = false; refreshProperties(); }
         }
     };
@@ -328,6 +335,25 @@ void GraphPanel::refreshProperties() {
             else status_->setText(tr("Select one entity in the 3D view first."));
         });
         propsForm_->addRow(pick);
+    }
+    {   // text properties of the event, call, loop and utility nodes
+        struct Field { const char* key; const char* label; bool pins; };
+        std::vector<Field> fields;
+        const std::string& k = n->kind;
+        if (k == "event.custom") fields = {{"params", "Parameters (name:type; ...)", true}};
+        else if (k == "event.subscribe") fields = {{"class", "Class", true}, {"event", "Event", false}, {"handler", "Handler (Custom Event name)", false}};
+        else if (k == "event.wait") fields = {{"class", "Class", true}, {"event", "Event", false}};
+        else if (k == "flow.call") fields = {{"target", "Custom Event name", true}};
+        else if (k == "flow.forEach") fields = {{"elem", "Element type", true}};
+        else if (k == "util.reroute") fields = {{"type", "Type (exec, int32, ...)", true}};
+        else if (k == "util.comment") fields = {{"text", "Text", false}};
+        for (const Field& f : fields) {
+            auto* le = new QLineEdit(QString::fromStdString(n->Prop(f.key)), propsHost_);
+            const std::string key = f.key;
+            const bool pins = f.pins;
+            connect(le, &QLineEdit::editingFinished, this, [setProp, le, key, pins] { setProp(key, le->text().trimmed().toStdString(), pins); });
+            propsForm_->addRow(tr(f.label), le);
+        }
     }
     // constants for the inputs nobody is wired to
     for (const rgraph::PinInfo& p : lib_.PinsOf(*n, *doc_)) {

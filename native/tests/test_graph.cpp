@@ -268,3 +268,13 @@ TEST_CASE("graph: reroute and event nodes come from the palette") {
     CHECK(!sub.isEmpty());
     CHECK(!w.isEmpty());
 }
+
+TEST_CASE("graph: custom event with a parameter is offered as a call node") {
+    graph::GraphPanel p;
+    const QString ev = p.addNode("event.custom", {{"params", "value:int32"}});
+    REQUIRE(!ev.isEmpty());
+    const rgraph::Node* n = p.document().FindNode(ev.toStdString());
+    REQUIRE(n != nullptr);
+    const QString call = p.addNode("flow.call", {{"target", QString::fromStdString(n->symbol)}});
+    CHECK(!call.isEmpty());
+}
