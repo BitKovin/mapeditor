@@ -46,6 +46,9 @@ public:
     std::function<bool(const std::vector<std::pair<std::string, std::string>>& keyvalues)> placeInLevel;
     /// The keyvalues of the logic_graph entity for this graph: the generated script's file name and the exposed variables with their defaults.
     std::vector<std::pair<std::string, std::string>> levelKeyvalues() const;
+    /// Writes the generated script to <gameRoot>/scripts/<name>.g.rscript, where the logic_graph entity finds it ("scripts/<name>.g.rscript").
+    /// True when there is nothing to publish (no saved graph) or it was written; false when the graph has errors or the write failed.
+    bool publishScript(const QString& gameRoot, QString* error = nullptr);
     /// Saves, then asks the host to place the entity. False when the graph has errors or no host is attached.
     bool placeInLevelNow(QString* error = nullptr);
     QString filePath() const { return path_; }

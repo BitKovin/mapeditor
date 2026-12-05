@@ -590,8 +590,8 @@ bool GraphPanel::saveFile(const QString& path, QString* error) {
 std::vector<std::pair<std::string, std::string>> GraphPanel::levelKeyvalues() const {
     std::vector<std::pair<std::string, std::string>> kv;
     const QFileInfo fi(path_);
-    // the generated script sits beside the graph file (<name>.g.rscript); the game reads it from its data folder by this name
-    kv.emplace_back("script", (fi.completeBaseName().section(QLatin1Char('.'), 0, 0) + QStringLiteral(".g.rscript")).toStdString());
+    // the generated script is published to <game>/scripts/<name>.g.rscript (publishScript); the game reads it by that path
+    kv.emplace_back("script", (QStringLiteral("scripts/") + fi.completeBaseName().section(QLatin1Char('.'), 0, 0) + QStringLiteral(".g.rscript")).toStdString());
     for (const rgraph::Variable& v : doc_->variables)
         if (v.expose && !v.defaultText.empty()) kv.emplace_back("var_" + v.symbol, v.defaultText);
     return kv;
@@ -604,8 +604,18 @@ bool GraphPanel::placeInLevelNow(QString* error) {
     QString saveErr;
     if (!saveFile(path_, &saveErr)) return fail(saveErr.isEmpty() ? tr("Save failed") : saveErr);
     if (!placeInLevel(levelKeyvalues())) return fail(tr("The level refused the entity"));
-    if (error) *error = tr("logic_graph placed: copy %1 to the game data").arg(QString::fromStdString(levelKeyvalues().front().second));
+    if (error) *error = tr("logic_graph placed (script %1)").arg(QString::fromStdString(levelKeyvalues().front().second));
     return true;
+}
+
+bool GraphPanel::publishScript(const QString& gameRoot, QString* error) {
+    if (path_.isEmpty() || gameRoot.isEmpty()) return true;
+    regenerateNow();
+    if (!gen_.ok) { if (error) *error = tr("the graph has errors: the script was not published"); return false; }
+    const QString name = QFileInfo(path_).completeBaseName().section(QLatin1Char('.'), 0, 0);
+    QDir dir(gameRoot);
+    if (!dir.mkpath(QStringLiteral("scripts"))) { if (error) *error = tr("cannot create %1/scripts").arg(gameRoot); return false; }
+    return writeFile(dir.filePath(QStringLiteral("scripts/") + name + QStringLiteral(".g.rscript")), gen_.source, error);
 }
 
 bool GraphPanel::loadApiFile(const QString& path, QString* error) {

@@ -518,7 +518,11 @@ TEST_CASE("graph: Place in level hands the host the logic_graph keyvalues") {
     CHECK(p.placeInLevelNow(&err));
     REQUIRE(got.size() == 2);
     CHECK(got[0].first == "script");
-    CHECK(got[0].second == "door_logic.g.rscript");
+    CHECK(got[0].second == "scripts/door_logic.g.rscript");
+    QTemporaryDir game;
+    REQUIRE(game.isValid());
+    CHECK(p.publishScript(game.path(), &err));
+    CHECK(QFileInfo::exists(game.filePath(QStringLiteral("scripts/door_logic.g.rscript"))));
     CHECK(got[1].first == "var_Speed");
     CHECK(got[1].second == "2.5");   // only exposed variables travel
 }

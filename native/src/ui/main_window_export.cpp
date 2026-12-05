@@ -1,6 +1,7 @@
 // ui/main_window_export -- File > Export, Play map and Import Quake Map (T9.3). The export itself is exporting/export_job (the Core's exporter on its own thread);
 // this file is the dialogs, the status bar progress, starting the game and replacing the map by an imported one.
 // Thread: UI thread. Spec: 08_MILESTONES.md T9.3, 06_LIGHTING.md section 13.
+#include "graph/graph_panel.h"
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QProcess>
@@ -176,6 +177,10 @@ void MainWindow::playMap() {
     } catch (const std::exception& e) {
         reportError(QStringLiteral("game_profile.json: ") + QString::fromUtf8(e.what()));
         return;
+    }
+    if (graphPanel_) {   // the level's graph script goes into the game data before the game starts
+        QString err;
+        if (!graphPanel_->publishScript(qs(assetsRoot_), &err) && !err.isEmpty()) statusBar()->showMessage(err, 6000);
     }
     const fs::path map(document_->path);
     std::string base = map.filename().string();
