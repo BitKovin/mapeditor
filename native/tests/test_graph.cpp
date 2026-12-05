@@ -88,9 +88,16 @@ TEST_CASE("graph: errors and warnings are reported per node") {
     CHECK(p.connectPins(a, "Then", b, "In"));
     CHECK(p.connectPins(b, "Then", a, "In"));   // a loop: the model allows the wire, the generator refuses it
     p.regenerateNow();
+    CHECK_MESSAGE(p.generated().ok, p.generated().Errors() << p.document().Save());   // a wire back is a loop now
+    CHECK(p.sourceText().contains("while (true)"));
+    bool warned = false;
+    for (const auto& d : p.generated().diagnostics) if (d.message.find("never waits") != std::string::npos) warned = true;
+    CHECK(warned);
+    // an unknown variable on a node is an error on that node
+    p.document().FindNode(orphan.toStdString())->props["var"] = "Missing";
+    p.regenerateNow();
     CHECK(!p.generated().ok);
-    CHECK(QString::fromStdString(p.generated().Errors()).contains("For Range"));
-    (void)orphan;
+    CHECK(QString::fromStdString(p.generated().Errors()).contains(orphan.toStdString().c_str()));
 }
 
 TEST_CASE("graph: save writes the graph and the generated script, open restores the same graph") {
@@ -130,7 +137,7 @@ TEST_CASE("graph: a broken graph does not overwrite the generated script") {
     const QString b = p.addNode("var.set", {{"var", "A"}});
     p.connectPins(startGuid(p), "Then", a, "In");
     p.connectPins(a, "Then", b, "In");
-    p.connectPins(b, "Then", a, "In");
+    p.document().FindNode(b.toStdString())->props["var"] = "Missing";
     REQUIRE(p.saveFile(path, &err));
     CHECK(slurp(dir.filePath("g.g.rscript")) == good);
 }
