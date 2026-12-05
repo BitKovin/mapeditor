@@ -289,7 +289,7 @@ void GraphPanel::refreshProperties() {
         if (rgraph::Node* x = doc_->FindNode(guid)) {
             x->props[key] = value;
             markDirty();
-            if (key == "params") {   // Call nodes take their inputs from the event's parameters
+            if (key == "params" || key == "returns") {   // Call nodes take their inputs from the event's parameters
                 std::vector<std::string> calls;
                 for (const rgraph::Node& m : doc_->nodes) if (m.kind == "flow.call") calls.push_back(m.guid);
                 busy_ = true;
@@ -340,11 +340,12 @@ void GraphPanel::refreshProperties() {
         struct Field { const char* key; const char* label; bool pins; };
         std::vector<Field> fields;
         const std::string& k = n->kind;
-        if (k == "event.custom") fields = {{"params", "Parameters (name:type; ...)", true}};
+        if (k == "event.custom") fields = {{"params", "Parameters (name:type; ...)", true}, {"returns", "Returns (type, empty = none)", true}};
         else if (k == "event.subscribe") fields = {{"class", "Class", true}, {"event", "Event", false}, {"handler", "Handler (Custom Event name)", false}};
         else if (k == "event.wait") fields = {{"class", "Class", true}, {"event", "Event", false}};
         else if (k == "flow.call") fields = {{"target", "Custom Event name", true}};
         else if (k == "flow.forEach") fields = {{"elem", "Element type", true}};
+        else if (k == "flow.return") fields = {{"type", "Type (void, int32, ...)", true}};
         else if (k == "util.reroute") fields = {{"type", "Type (exec, int32, ...)", true}};
         else if (k == "util.comment") fields = {{"text", "Text", false}};
         for (const Field& f : fields) {

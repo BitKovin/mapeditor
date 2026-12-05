@@ -278,3 +278,15 @@ TEST_CASE("graph: custom event with a parameter is offered as a call node") {
     const QString call = p.addNode("flow.call", {{"target", QString::fromStdString(n->symbol)}});
     CHECK(!call.isEmpty());
 }
+
+TEST_CASE("graph: a function with a Return node generates and compiles") {
+    graph::GraphPanel p;
+    const QString ev = p.addNode("event.custom", {{"params", "value:int32"}, {"returns", "int32"}});
+    const QString ret = p.addNode("flow.return", {{"type", "int32"}});
+    REQUIRE(!ev.isEmpty());
+    REQUIRE(!ret.isEmpty());
+    CHECK(p.connectPins(ev, "Then", ret, "In"));
+    CHECK(p.connectPins(ev, "value", ret, "Value"));
+    p.regenerateNow();
+    CHECK_MESSAGE(p.generated().ok, p.generated().Errors());
+}
