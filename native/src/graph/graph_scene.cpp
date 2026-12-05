@@ -4,6 +4,8 @@
 #include "graph/palette_widget.h"
 #include "graph/rgraph_model.h"
 
+#include <QtNodes/internal/UndoCommands.hpp>
+
 #include <QMenu>
 #include <QWidgetAction>
 
@@ -14,8 +16,9 @@ GraphScene::GraphScene(RGraphModel& model, QObject* parent) : QtNodes::BasicGrap
 }
 
 QtNodes::NodeId GraphScene::addEntry(const rgraph::PaletteEntry& e, QPointF scenePos) {
-    const QtNodes::NodeId id = model_.addPaletteNode(e, scenePos);
-    return id;
+    // through the scene's undo stack: Ctrl+Z removes the node again
+    undoStack().push(new QtNodes::CreateCommand(this, RGraphModel::encodeEntry(e), scenePos));
+    return QtNodes::InvalidNodeId;
 }
 
 QMenu* GraphScene::createSceneMenu(QPointF scenePos) {

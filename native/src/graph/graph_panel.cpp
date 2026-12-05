@@ -144,7 +144,7 @@ void GraphPanel::buildUi() {
         QPointF c = view_->mapToScene(view_->viewport()->rect().center());
         c += QPointF(24 * (step % 6), 24 * (step % 6));
         ++step;
-        model_->addPaletteNode(e, c);
+        scene_->addEntry(e, c);
     });
     split->addWidget(palette_);
     split->addWidget(view_);
@@ -362,6 +362,12 @@ void GraphPanel::addVariable() {
     refreshPalette();
     markDirty();
 }
+
+void GraphPanel::addNodeUndoable(const rgraph::PaletteEntry& e) {
+    scene_->addEntry(e, view_->mapToScene(view_->viewport()->rect().center()));
+}
+void GraphPanel::undo() { scene_->undoStack().undo(); }
+void GraphPanel::redo() { scene_->undoStack().redo(); }
 
 void GraphPanel::removeVariable() { removeVariableAt(varTable_->currentRow()); }
 

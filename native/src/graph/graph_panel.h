@@ -53,6 +53,9 @@ public:
     QString addNode(const QString& kind, const QMap<QString, QString>& props = {});
     bool connectPins(const QString& fromGuid, const QString& fromPin, const QString& toGuid, const QString& toPin);
     void selectNode(const QString& guid);
+    void addNodeUndoable(const rgraph::PaletteEntry& e);   // what the palette does
+    void undo();
+    void redo();
     void removeVariableAt(int row);   // also removes the nodes that use it
     QString sourceText() const;
     int diagnosticCount() const;

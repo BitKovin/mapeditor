@@ -4,6 +4,9 @@
 #include <QtNodes/internal/NodeDelegateModel.hpp>
 #include <QtNodes/internal/NodeStyle.hpp>
 
+#include <QJsonDocument>
+#include <QJsonObject>
+
 #include <algorithm>
 
 using namespace QtNodes;
@@ -105,7 +108,26 @@ bool RGraphModel::connectionExists(ConnectionId c) const {
     return std::find(doc_.wires.begin(), doc_.wires.end(), w) != doc_.wires.end();
 }
 
-NodeId RGraphModel::addNode(QString) { return InvalidNodeId; }   // the scene menu uses addPaletteNode
+QString RGraphModel::encodeEntry(const rgraph::PaletteEntry& e) {
+    QJsonObject o;
+    o["kind"] = QString::fromStdString(e.kind);
+    o["title"] = QString::fromStdString(e.title);
+    QJsonObject props;
+    for (const auto& kv : e.props) props[QString::fromStdString(kv.first)] = QString::fromStdString(kv.second);
+    o["props"] = props;
+    return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+}
+
+NodeId RGraphModel::addNode(QString nodeType) {
+    const QJsonObject o = QJsonDocument::fromJson(nodeType.toUtf8()).object();
+    if (o["kind"].toString().isEmpty()) return InvalidNodeId;
+    rgraph::PaletteEntry e;
+    e.kind = o["kind"].toString().toStdString();
+    e.title = o["title"].toString().toStdString();
+    const QJsonObject props = o["props"].toObject();
+    for (auto it = props.begin(); it != props.end(); ++it) e.props[it.key().toStdString()] = it.value().toString().toStdString();
+    return addPaletteNode(e, QPointF());
+}
 
 NodeId RGraphModel::addPaletteNode(const rgraph::PaletteEntry& entry, QPointF pos) {
     rgraph::Node n = lib_.MakeNode(entry, doc_);

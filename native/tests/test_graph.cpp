@@ -207,3 +207,18 @@ TEST_CASE("graph: the panel paints (set GRAPH_SNAPSHOT=file.png to keep the pict
     const QByteArray out = qgetenv("GRAPH_SNAPSHOT");
     if (!out.isEmpty()) img.save(QString::fromLocal8Bit(out));
 }
+
+TEST_CASE("graph: a node added from the palette can be undone and redone") {
+    graph::GraphPanel p;
+    const size_t before = p.document().nodes.size();
+    rgraph::PaletteEntry e;
+    for (const auto& x : p.library().Palette(p.document())) if (x.kind == "flow.branch") e = x;
+    REQUIRE(!e.kind.empty());
+    // the scene is reached through the panel's public scripted API: use the same path as the palette
+    p.addNodeUndoable(e);
+    CHECK(p.document().nodes.size() == before + 1);
+    p.undo();
+    CHECK(p.document().nodes.size() == before);
+    p.redo();
+    CHECK(p.document().nodes.size() == before + 1);
+}

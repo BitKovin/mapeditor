@@ -20,6 +20,8 @@ public:
     const rgraph::Library& library() const { return lib_; }
 
     // ---- editor side -------------------------------------------------------------------------------------------------------------
+    /// A palette entry as the text QtNodes passes to addNode (so its CreateCommand can put the creation on the undo stack).
+    static QString encodeEntry(const rgraph::PaletteEntry& e);
     QtNodes::NodeId addPaletteNode(const rgraph::PaletteEntry& entry, QPointF pos);
     /// Replaces the whole document (new / open); emits modelReset.
     void reset();
