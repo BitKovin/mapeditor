@@ -285,12 +285,21 @@ void GraphPanel::refreshProperties() {
             if (pinsChange) { busy_ = true; model_->nodeChanged(guid); selectNode(QString::fromStdString(guid)); busy_ = false; refreshProperties(); }
         }
     };
-    if (n->kind == "flow.sequence") {
+    if (n->kind == "flow.sequence" || n->kind == "flow.switch") {
         auto* sp = new QSpinBox(propsHost_);
         sp->setRange(1, 16);
         sp->setValue(std::atoi(n->Prop("count", "2").c_str()));
         connect(sp, &QSpinBox::editingFinished, this, [setProp, sp] { setProp("count", std::to_string(sp->value()), true); });
-        propsForm_->addRow(tr("Outputs"), sp);
+        propsForm_->addRow(tr(n->kind == "flow.switch" ? "Cases" : "Outputs"), sp);
+    }
+    if (n->kind == "flow.switch") {
+        const int count = std::max(1, std::min(16, std::atoi(n->Prop("count", "2").c_str())));
+        for (int i = 0; i < count; ++i) {
+            const std::string key = "case" + std::to_string(i);
+            auto* le = new QLineEdit(QString::fromStdString(n->Prop(key)), propsHost_);
+            connect(le, &QLineEdit::editingFinished, this, [setProp, le, key] { setProp(key, le->text().toStdString(), false); });
+            propsForm_->addRow(tr("Case %1").arg(i), le);
+        }
     }
     if (n->kind.rfind("lit.", 0) == 0) {
         auto* le = new QLineEdit(QString::fromStdString(n->Prop("value")), propsHost_);
