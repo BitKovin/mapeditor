@@ -285,7 +285,7 @@ void GraphPanel::refreshProperties() {
             if (pinsChange) { busy_ = true; model_->nodeChanged(guid); selectNode(QString::fromStdString(guid)); busy_ = false; refreshProperties(); }
         }
     };
-    if (n->kind == "flow.sequence" || n->kind == "flow.switch") {
+    if (n->kind == "flow.sequence" || n->kind == "flow.switch" || (n->kind == "flow.parallel" && n->Prop("mode") != "branch")) {
         auto* sp = new QSpinBox(propsHost_);
         sp->setRange(1, 16);
         sp->setValue(std::atoi(n->Prop("count", "2").c_str()));
