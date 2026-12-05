@@ -403,6 +403,15 @@ void GraphPanel::refreshProperties() {
             propsForm_->addRow(tr(f.label), le);
         }
     }
+    if (n->kind == "event.custom" || n->kind == "event.start") {   // re-entry policy (design 7.5)
+        auto* re = new QComboBox(propsHost_);
+        const std::pair<const char*, const char*> opts[] = {{"concurrent", "Run each firing independently"}, {"ignore", "Ignore while running"}, {"queue", "Queue (one after another)"}, {"restart", "Restart (not available yet)"}};
+        for (const auto& o : opts) re->addItem(tr(o.second), QString::fromLatin1(o.first));
+        const int at = re->findData(QString::fromStdString(n->Prop("reentry", "concurrent")));
+        re->setCurrentIndex(at < 0 ? 0 : at);
+        connect(re, &QComboBox::activated, this, [setProp, re] { setProp("reentry", re->currentData().toString().toStdString(), false); });
+        propsForm_->addRow(tr("When fired again"), re);
+    }
     // constants for the inputs nobody is wired to
     for (const rgraph::PinInfo& p : lib_.PinsOf(*n, *doc_)) {
         if (!p.input || p.IsExec()) continue;
