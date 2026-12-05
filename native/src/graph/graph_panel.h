@@ -53,6 +53,8 @@ public:
     QString addNode(const QString& kind, const QMap<QString, QString>& props = {});
     bool connectPins(const QString& fromGuid, const QString& fromPin, const QString& toGuid, const QString& toPin);
     void selectNode(const QString& guid);
+    /// The "not available here" quick-fix: stores output `pin` of node `guid` in a new variable; returns its name ("" = not possible).
+    QString promoteToVariable(const QString& guid, const QString& pin);
     void addNodeUndoable(const rgraph::PaletteEntry& e);   // what the palette does
     void undo();
     void redo();

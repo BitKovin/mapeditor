@@ -222,3 +222,28 @@ TEST_CASE("graph: a node added from the palette can be undone and redone") {
     p.redo();
     CHECK(p.document().nodes.size() == before + 1);
 }
+
+TEST_CASE("graph: promote to variable fixes a value that is read where it is not available") {
+    graph::GraphPanel p;
+    rgraph::FunctionSig f;
+    f.name = "Make";
+    f.ret = "int32";
+    p.library().AddFunction(f);
+    p.document().variables.push_back({"A", "int32", "0", false});
+    const QString br = p.addNode("flow.branch", {});
+    const QString mk = p.addNode("call", {{"function", "Make"}});
+    const QString set = p.addNode("var.set", {{"var", "A"}});
+    p.connectPins(startGuid(p), "Then", br, "In");
+    p.connectPins(br, "True", mk, "In");
+    p.connectPins(mk, "Then", set, "In");
+    p.connectPins(mk, "Result", set, "Value");
+    p.connectPins(br, "False", set, "In");
+    p.regenerateNow();
+    CHECK(!p.generated().ok);
+    QString fixNode, fixPin;
+    for (const auto& d : p.generated().diagnostics) if (!d.fixNode.empty()) { fixNode = QString::fromStdString(d.fixNode); fixPin = QString::fromStdString(d.fixPin); }
+    REQUIRE(!fixNode.isEmpty());
+    const QString sym = p.promoteToVariable(fixNode, fixPin);
+    CHECK(!sym.isEmpty());
+    CHECK_MESSAGE(p.generated().ok, p.generated().Errors());
+}

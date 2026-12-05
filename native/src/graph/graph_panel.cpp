@@ -134,6 +134,8 @@ void GraphPanel::buildUi() {
         if (!g.empty()) { busy_ = true; selectNode(QString::fromStdString(g)); busy_ = false; }
     });
     connect(diagList_, &QListWidget::itemActivated, this, [this](QListWidgetItem* it) {
+        const QString fixNode = it->data(Qt::UserRole + 1).toString();
+        if (!fixNode.isEmpty()) { promoteToVariable(fixNode, it->data(Qt::UserRole + 2).toString()); return; }
         const QString g = it->data(Qt::UserRole).toString();
         if (!g.isEmpty()) selectNode(g);
     });
@@ -211,6 +213,11 @@ void GraphPanel::regenerateNow() {
         if (const rgraph::Node* n = doc_->FindNode(d.nodeGuid)) where = QString::fromStdString(n->title.empty() ? n->symbol : n->title) + QStringLiteral(": ");
         auto* it = new QListWidgetItem((err ? QStringLiteral("error: ") : QStringLiteral("warning: ")) + where + QString::fromStdString(d.message), diagList_);
         it->setData(Qt::UserRole, QString::fromStdString(d.nodeGuid));
+        if (!d.fixNode.empty()) {
+            it->setData(Qt::UserRole + 1, QString::fromStdString(d.fixNode));
+            it->setData(Qt::UserRole + 2, QString::fromStdString(d.fixPin));
+            it->setText(it->text() + tr("   [double-click: promote to variable]"));
+        }
         it->setForeground(err ? QColor(220, 90, 90) : QColor(210, 170, 60));
     }
     status_->setText(QStringLiteral("%1%2   %3")
@@ -370,6 +377,19 @@ void GraphPanel::addVariable() {
     refreshVariables();
     refreshPalette();
     markDirty();
+}
+
+QString GraphPanel::promoteToVariable(const QString& guid, const QString& pin) {
+    const std::string sym = rgraph::PromoteToVariable(*doc_, lib_, guid.toStdString(), pin.toStdString());
+    if (sym.empty()) return {};
+    busy_ = true;
+    model_->reset();   // the scene is rebuilt from the document
+    busy_ = false;
+    refreshVariables();
+    refreshPalette();
+    markDirty();
+    regenerateNow();
+    return QString::fromStdString(sym);
 }
 
 void GraphPanel::addNodeUndoable(const rgraph::PaletteEntry& e) {
