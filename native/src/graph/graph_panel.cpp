@@ -405,7 +405,7 @@ void GraphPanel::refreshProperties() {
     }
     if (n->kind == "event.custom" || n->kind == "event.start") {   // re-entry policy (design 7.5)
         auto* re = new QComboBox(propsHost_);
-        const std::pair<const char*, const char*> opts[] = {{"concurrent", "Run each firing independently"}, {"ignore", "Ignore while running"}, {"queue", "Queue (one after another)"}, {"restart", "Restart (not available yet)"}};
+        const std::pair<const char*, const char*> opts[] = {{"concurrent", "Run each firing independently"}, {"ignore", "Ignore while running"}, {"queue", "Queue (one after another)"}, {"restart", "Restart (cancel the running one)"}};
         for (const auto& o : opts) re->addItem(tr(o.second), QString::fromLatin1(o.first));
         const int at = re->findData(QString::fromStdString(n->Prop("reentry", "concurrent")));
         re->setCurrentIndex(at < 0 ? 0 : at);
