@@ -4,6 +4,7 @@
 // Thread: UI thread only.
 #pragma once
 
+#include <map>
 #include <QPointF>
 #include <QString>
 #include <QWidget>
@@ -53,6 +54,9 @@ public:
     /// Returns the number loaded, -1 when the file cannot be read.
     int loadFaultsFile(const QString& path, QString* error = nullptr);
     void clearFaults();
+    /// Reads a <script>.trace.json the game wrote ({"<node guid>": run count}) and lists how often each node ran. Returns the node count, -1 on error.
+    int loadTraceFile(const QString& path, QString* error = nullptr);
+    int traceCount() const { return static_cast<int>(trace_.size()); }
     int faultCount() const { return static_cast<int>(faults_.size()); }
     /// Set by the host: the game (assets) folder, where the Load faults button looks for scripts/<name>.g.rscript.faults.json.
     std::function<QString()> gameRoot;
@@ -121,6 +125,7 @@ private:
 
     rgraph::GenerateResult gen_;
     std::vector<rgraph::Diagnostic> faults_;   // runtime faults of the last run, kept across regeneration
+    std::map<std::string, unsigned long long> trace_;   // node guid -> times it ran in the last traced run
     QString path_;
     bool dirty_ = false;
     bool busy_ = false;   // programmatic changes (no feedback loops between selection, source view and forms)

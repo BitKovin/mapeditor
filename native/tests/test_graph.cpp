@@ -549,3 +549,22 @@ TEST_CASE("graph: runtime faults from the game show up as errors on their nodes"
     CHECK(p.diagnosticCount() == before);
     CHECK(p.loadFaultsFile(dir.filePath(QStringLiteral("missing.json")), &err) == -1);
 }
+
+TEST_CASE("graph: an execution trace from the game lists how often nodes ran") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    graph::GraphPanel p;
+    const QString start = p.addNode(QStringLiteral("event.start"));
+    REQUIRE_FALSE(start.isEmpty());
+    p.regenerateNow();
+    const int before = p.diagnosticCount();
+    QFile f(dir.filePath(QStringLiteral("g.g.rscript.trace.json")));
+    REQUIRE(f.open(QIODevice::WriteOnly));
+    f.write(QByteArray("{\"") + start.toUtf8() + "\":3,\"gone\":9}");
+    f.close();
+    QString err;
+    CHECK(p.loadTraceFile(f.fileName(), &err) == 1);   // the deleted node is skipped
+    CHECK(p.traceCount() == 1);
+    CHECK(p.diagnosticCount() == before);              // a trace is not a diagnostic
+    CHECK(p.loadTraceFile(dir.filePath(QStringLiteral("missing.json")), &err) == -1);
+}

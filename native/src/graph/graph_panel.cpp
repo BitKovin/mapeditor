@@ -103,6 +103,16 @@ void GraphPanel::buildUi() {
         const int n = loadFaultsFile(p, &err);
         status_->setText(n < 0 ? err : (n == 0 ? tr("no runtime faults") : tr("%1 runtime fault(s) shown on the nodes").arg(n)));
     })->setToolTip(tr("Show the faults the game reported while running this graph's script"));
+    button(tr("Load trace"), [this] {
+        QString p;
+        if (gameRoot && !path_.isEmpty())
+            p = QDir(gameRoot()).filePath(QStringLiteral("scripts/") + QFileInfo(path_).completeBaseName().section(QLatin1Char('.'), 0, 0) + QStringLiteral(".g.rscript.trace.json"));
+        if (p.isEmpty() || !QFileInfo::exists(p)) p = QFileDialog::getOpenFileName(this, tr("Execution trace"), p, tr("Traces (*.trace.json);;All files (*)"));
+        if (p.isEmpty()) return;
+        QString err;
+        const int n = loadTraceFile(p, &err);
+        status_->setText(n < 0 ? err : tr("%1 node(s) ran; the list shows how often").arg(n));
+    })->setToolTip(tr("Show how often each node ran in the last Play (the published script counts them)"));
     button(tr("Group"), [this] { groupSelection(); })->setToolTip(tr("Collapse the selected nodes into one Subgraph node"));
     button(tr("Ungroup"), [this] { ungroupSelection(); })->setToolTip(tr("Expand the selected Subgraph node"));
     status_ = new QLabel(this);
@@ -253,6 +263,13 @@ void GraphPanel::regenerateNow() {
             it->setText(it->text() + tr("   [double-click: promote to variable]"));
         }
         it->setForeground(err ? QColor(220, 90, 90) : QColor(210, 170, 60));
+    }
+    for (const auto& kv : trace_) {   // execution trace: one grey-green line per node that ran (not a diagnostic: no badge)
+        const rgraph::Node* n = doc_->FindNode(kv.first);
+        if (!n) continue;
+        auto* it = new QListWidgetItem(tr("ran %1x: %2").arg(kv.second).arg(QString::fromStdString(n->title.empty() ? n->symbol : n->title)), diagList_);
+        it->setData(Qt::UserRole, QString::fromStdString(kv.first));
+        it->setForeground(QColor(110, 190, 140));
     }
     status_->setText(QStringLiteral("%1%2   %3")
                          .arg(path_.isEmpty() ? tr("(unsaved)") : QFileInfo(path_).fileName(), dirty_ ? QStringLiteral(" *") : QString(),
@@ -644,6 +661,20 @@ int GraphPanel::loadFaultsFile(const QString& path, QString* error) {
     return static_cast<int>(faults_.size());
 }
 
+int GraphPanel::loadTraceFile(const QString& path, QString* error) {
+    std::string text;
+    if (!readFile(path, text, error)) return -1;
+    QJsonParseError pe;
+    const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(text), &pe);
+    if (!doc.isObject()) { if (error) *error = tr("not a trace file: %1").arg(pe.errorString()); return -1; }
+    trace_.clear();
+    const QJsonObject o = doc.object();
+    for (auto it = o.begin(); it != o.end(); ++it)
+        if (doc_->FindNode(it.key().toStdString())) trace_[it.key().toStdString()] = static_cast<unsigned long long>(it.value().toDouble());   // a node deleted since the run is skipped
+    regenerateNow();
+    return static_cast<int>(trace_.size());
+}
+
 void GraphPanel::clearFaults() {
     faults_.clear();
     regenerateNow();
@@ -656,7 +687,7 @@ bool GraphPanel::publishScript(const QString& root, QString* error) {
     const QString name = QFileInfo(path_).completeBaseName().section(QLatin1Char('.'), 0, 0);
     QDir dir(root);
     if (!dir.mkpath(QStringLiteral("scripts"))) { if (error) *error = tr("cannot create %1/scripts").arg(root); return false; }
-    return writeFile(dir.filePath(QStringLiteral("scripts/") + name + QStringLiteral(".g.rscript")), gen_.source, error);
+    return writeFile(dir.filePath(QStringLiteral("scripts/") + name + QStringLiteral(".g.rscript")), rgraph::Generate(*doc_, lib_, true).source, error);
 }
 
 bool GraphPanel::loadApiFile(const QString& path, QString* error) {
