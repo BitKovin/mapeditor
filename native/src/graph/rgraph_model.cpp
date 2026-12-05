@@ -207,6 +207,8 @@ QVariant RGraphModel::nodeData(NodeId id, NodeRole role) const {
         s.GradientColor1 = base;
         s.GradientColor2 = base.darker(120);
         s.GradientColor3 = base.darker(140);
+        s.FontColor = QColor(232, 232, 236);          // pin labels: the painter draws the body and the title itself
+        s.FontColorFaded = QColor(140, 142, 150);
         return s.toJson().toVariantMap();
     }
     case NodeRole::InternalData: return QJsonObject();

@@ -5,6 +5,8 @@
 #include "graph/rgraph_model.h"
 
 #include <QtNodes/internal/GraphicsView.hpp>
+#include <QtNodes/internal/GraphicsViewStyle.hpp>
+#include <QtNodes/internal/StyleCollection.hpp>
 #include "graph/graph_minimap.h"
 #include <QtNodes/internal/NodeGraphicsObject.hpp>
 
@@ -90,6 +92,13 @@ void GraphPanel::buildUi() {
     palette_ = new PaletteWidget(split);
     palette_->setMinimumWidth(160);
     view_ = new QtNodes::GraphicsView(split);
+    {   // the canvas uses the editor's dark surfaces (ui/theme.cpp darkTokens: bg0 for the ground, bg1/bg2 for the grid)
+        QtNodes::GraphicsViewStyle gv;
+        gv.BackgroundColor = QColor(0x17, 0x18, 0x1b);
+        gv.FineGridColor = QColor(0x1f, 0x20, 0x24);
+        gv.CoarseGridColor = QColor(0x0f, 0x10, 0x12);
+        QtNodes::StyleCollection::setGraphicsViewStyle(gv);
+    }
     new GraphMiniMap(view_);
     tabs_ = new QTabWidget(split);
     tabs_->setMinimumWidth(240);
@@ -546,7 +555,7 @@ void GraphPanel::loadApiDialog() {
 
 // ---- scripted editing (tests and automation) -----------------------------------------------------------------------------------------
 
-QString GraphPanel::addNode(const QString& kind, const QMap<QString, QString>& props) {
+QString GraphPanel::addNode(const QString& kind, const QMap<QString, QString>& props, QPointF offset) {
     for (rgraph::PaletteEntry e : lib_.Palette(*doc_)) {
         if (e.kind != kind.toStdString()) continue;
         bool match = true;
@@ -555,7 +564,7 @@ QString GraphPanel::addNode(const QString& kind, const QMap<QString, QString>& p
             if (f == e.props.end() || f->second != it.value().toStdString()) match = false;
         }
         if (!match) continue;
-        const QPointF c = view_->mapToScene(view_->viewport()->rect().center());
+        const QPointF c = view_->mapToScene(view_->viewport()->rect().center()) + offset;
         const QtNodes::NodeId id = model_->addPaletteNode(e, c);
         return QString::fromStdString(model_->guidOf(id));
     }

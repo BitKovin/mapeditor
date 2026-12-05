@@ -4,6 +4,7 @@
 // Thread: UI thread only.
 #pragma once
 
+#include <QPointF>
 #include <QString>
 #include <QWidget>
 
@@ -50,7 +51,7 @@ public:
     /// Runs the generator now (otherwise it runs shortly after the last edit).
     void regenerateNow();
     /// Adds a node from the library at the middle of the view; returns its guid ("" when the kind is unknown).
-    QString addNode(const QString& kind, const QMap<QString, QString>& props = {});
+    QString addNode(const QString& kind, const QMap<QString, QString>& props = {}, QPointF offset = QPointF());
     bool connectPins(const QString& fromGuid, const QString& fromPin, const QString& toGuid, const QString& toPin);
     void selectNode(const QString& guid);
     /// The "not available here" quick-fix: stores output `pin` of node `guid` in a new variable; returns its name ("" = not possible).
