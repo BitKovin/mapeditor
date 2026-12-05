@@ -91,7 +91,6 @@ void GraphPanel::buildUi() {
     auto* split = new QSplitter(Qt::Horizontal, this);
     palette_ = new PaletteWidget(split);
     palette_->setMinimumWidth(160);
-    view_ = new QtNodes::GraphicsView(split);
     {   // the canvas uses the editor's dark surfaces (ui/theme.cpp darkTokens: bg0 for the ground, bg1/bg2 for the grid)
         QtNodes::GraphicsViewStyle gv;
         gv.BackgroundColor = QColor(0x17, 0x18, 0x1b);
@@ -99,6 +98,7 @@ void GraphPanel::buildUi() {
         gv.CoarseGridColor = QColor(0x0f, 0x10, 0x12);
         QtNodes::StyleCollection::setGraphicsViewStyle(gv);
     }
+    view_ = new QtNodes::GraphicsView(split);
     new GraphMiniMap(view_);
     tabs_ = new QTabWidget(split);
     tabs_->setMinimumWidth(240);
