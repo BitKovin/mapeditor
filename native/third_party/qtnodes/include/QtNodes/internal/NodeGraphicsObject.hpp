@@ -51,6 +51,9 @@ public:
 
     QRectF boundingRect() const override;
 
+    /// Backdrop nodes (comment boxes) are grabbed by their title bar and resize grip only.
+    QPainterPath shape() const override;
+
     void setGeometryChanged();
 
     /// Visits all attached connections and corrects

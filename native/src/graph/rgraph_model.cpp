@@ -8,6 +8,7 @@
 #include <QJsonObject>
 
 #include <algorithm>
+#include <cmath>
 
 using namespace QtNodes;
 
@@ -364,6 +365,23 @@ void RGraphModel::setDiagnostics(const std::vector<rgraph::Diagnostic>& d) {
     for (const auto& kv : diag_) touched.insert(kv.first);
     diag_ = std::move(next);
     for (const std::string& g : touched) { const NodeId id = idOf(g); if (id != InvalidNodeId) Q_EMIT nodeUpdated(id); }
+}
+
+QtNodes::NodeFlags RGraphModel::nodeFlags(NodeId id) const {
+    const rgraph::Node* n = doc_.FindNode(guidOf(id));
+    if (n && n->kind == "util.comment") return QtNodes::NodeFlags(QtNodes::NodeFlag::Resizable | QtNodes::NodeFlag::Backdrop);
+    return QtNodes::NodeFlags(QtNodes::NodeFlag::NoFlags);
+}
+
+void RGraphModel::resizeBox(NodeId id, QPointF delta) {
+    rgraph::Node* n = doc_.FindNode(guidOf(id));
+    if (!n || n->kind != "util.comment") return;
+    const auto num = [&](const char* key, double def) { try { return std::stod(n->Prop(key, "")); } catch (...) { return def; } };
+    const double w = std::max(120.0, num("w", 260) + delta.x());
+    const double h = std::max(48.0, num("h", 140) + delta.y());
+    n->props["w"] = std::to_string(int(std::lround(w)));
+    n->props["h"] = std::to_string(int(std::lround(h)));
+    Q_EMIT nodePositionUpdated(id);   // marks the document dirty
 }
 
 } // namespace native::graph

@@ -27,6 +27,9 @@ public:
     void reset();
     /// A node's props changed outside the scene (properties form): pins may have changed, wires to pins that are gone are dropped.
     void nodeChanged(const std::string& guid);
+    /// Comment boxes: grows or shrinks the box by a drag delta (stored in the node's w/h properties).
+    void resizeBox(QtNodes::NodeId id, QPointF delta);
+    QtNodes::NodeFlags nodeFlags(QtNodes::NodeId id) const override;
     /// Types of a variable changed or one was removed: refresh the nodes that use it.
     void variablesChanged();
     /// Diagnostics of the last generation, shown as a badge on the nodes.

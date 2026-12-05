@@ -87,6 +87,7 @@ public:
     QPointF widgetPosition(QtNodes::NodeId id) const override;
     QtNodes::PortIndex checkPortHit(QtNodes::NodeId id, QtNodes::PortType type, QPointF nodePoint) const override;
     QRect resizeHandleRect(QtNodes::NodeId id) const override;
+    void resizeBy(QtNodes::NodeId id, QPointF delta) const override;
     int getPortSpacing() override { return static_cast<int>(look::kRow); }
 
 private:

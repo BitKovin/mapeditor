@@ -358,7 +358,7 @@ void GraphPanel::refreshProperties() {
         else if (k == "flow.forEach") fields = {{"elem", "Element type", true}};
         else if (k == "flow.return") fields = {{"type", "Type (void, int32, ...)", true}};
         else if (k == "util.reroute") fields = {{"type", "Type (exec, int32, ...)", true}};
-        else if (k == "util.comment") fields = {{"text", "Text", false}};
+        else if (k == "util.comment") fields = {{"text", "Text", false}, {"w", "Width", false}, {"h", "Height", false}};
         for (const Field& f : fields) {
             auto* le = new QLineEdit(QString::fromStdString(n->Prop(f.key)), propsHost_);
             const std::string key = f.key;

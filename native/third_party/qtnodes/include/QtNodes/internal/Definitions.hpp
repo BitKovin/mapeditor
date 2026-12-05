@@ -48,7 +48,8 @@ Q_ENUM_NS(NodeRole)
 enum NodeFlag {
     NoFlags = 0x0,   ///< Default NodeFlag
     Resizable = 0x1, ///< Lets the node be resizable
-    Locked = 0x2
+    Locked = 0x2,
+    Backdrop = 0x4 ///< Drawn behind other nodes (comment boxes); never raised on hover
 };
 
 Q_DECLARE_FLAGS(NodeFlags, NodeFlag)

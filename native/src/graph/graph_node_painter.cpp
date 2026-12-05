@@ -123,11 +123,23 @@ void GraphNodePainter::drawBody(QPainter* p, NodeGraphicsObject& ngo, const Node
         p->drawEllipse(box.center(), 3.5, 3.5);
         return;
     }
-    drawShadow(p, box);
+    if (L.shape != NodeLayout::Shape::Note) drawShadow(p, box);
     p->setPen(Qt::NoPen);
-    if (L.shape == NodeLayout::Shape::Note) {
-        p->setBrush(L.header);
+    if (L.shape == NodeLayout::Shape::Note) {   // comment box: tinted backdrop, solid title bar, grip in the corner
+        const QColor c = L.header;
+        p->setBrush(QColor(c.red(), c.green(), c.blue(), 46));
         p->drawRoundedRect(box, r, r);
+        p->setBrush(QColor(c.red(), c.green(), c.blue(), 215));
+        p->drawRoundedRect(QRectF(0, 0, box.width(), L.headerH), r, r);
+        p->setPen(QPen(QColor(c.red(), c.green(), c.blue(), 140), 1));
+        p->setBrush(Qt::NoBrush);
+        p->drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), r, r);
+        p->setPen(QPen(QColor(200, 200, 205, 150), 1));
+        for (int i = 0; i < 3; ++i) {
+            const double o = 4 + i * 4;
+            p->drawLine(QPointF(box.width() - 2, box.height() - o), QPointF(box.width() - o, box.height() - 2));
+        }
+        p->setPen(Qt::NoPen);
     } else {
         p->setBrush(look::body());
         p->drawRoundedRect(box, r, r);

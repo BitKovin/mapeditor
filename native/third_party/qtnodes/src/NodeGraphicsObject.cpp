@@ -57,7 +57,7 @@ NodeGraphicsObject::NodeGraphicsObject(BasicGraphicsScene &scene, NodeId nodeId)
 
     setAcceptHoverEvents(true);
 
-    setZValue(0);
+    setZValue((_graphModel.nodeFlags(_nodeId) & NodeFlag::Backdrop) ? -2.0 : 0);
 
     embedQWidget();
 
@@ -320,6 +320,13 @@ void NodeGraphicsObject::mouseMoveEvent(QGraphicsSceneMouseEvent *event)
             updateGroupGeometry();
 
             event->accept();
+        } else {
+            prepareGeometryChange();
+            nodeScene()->nodeGeometry().resizeBy(_nodeId, event->pos() - event->lastPos());
+            update();
+            moveConnections();
+            updateGroupGeometry();
+            event->accept();
         }
     } else {
         if (event->lastPos() != event->pos()) {
@@ -384,8 +391,28 @@ void NodeGraphicsObject::mouseReleaseEvent(QGraphicsSceneMouseEvent *event)
     nodeScene()->nodeClicked(_nodeId);
 }
 
+QPainterPath NodeGraphicsObject::shape() const
+{
+    if (_graphModel.nodeFlags(_nodeId) & NodeFlag::Backdrop) {
+        AbstractNodeGeometry &geometry = nodeScene()->nodeGeometry();
+        QPainterPath path;
+        path.addRect(geometry.captionRect(_nodeId));
+        path.addRect(QRectF(geometry.resizeHandleRect(_nodeId)));
+        return path;
+    }
+    QPainterPath path;
+    path.addRect(boundingRect());
+    return path;
+}
+
 void NodeGraphicsObject::hoverEnterEvent(QGraphicsSceneHoverEvent *event)
 {
+    if (_graphModel.nodeFlags(_nodeId) & NodeFlag::Backdrop) {
+        _nodeState.setHovered(true);
+        update();
+        event->accept();
+        return;
+    }
     // bring all the colliding nodes to background
     // Only raised items change. Check the z value before the collision test.
     // A collision test with a connection builds its stroke, and connections are not raised.
@@ -418,7 +445,8 @@ void NodeGraphicsObject::hoverLeaveEvent(QGraphicsSceneHoverEvent *event)
 {
     _nodeState.setHovered(false);
 
-    setZValue(0.0);
+    if (!(_graphModel.nodeFlags(_nodeId) & NodeFlag::Backdrop))
+        setZValue(0.0);
 
     update();
 

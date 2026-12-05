@@ -76,6 +76,9 @@ public:
 
     virtual QRect resizeHandleRect(NodeId const nodeId) const = 0;
 
+    /// Resizes a node that has no embedded widget by a drag delta (comment boxes).
+    virtual void resizeBy(NodeId const, QPointF const) const {}
+
     virtual int getPortSpacing() = 0;
 
 protected:

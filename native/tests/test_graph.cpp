@@ -417,3 +417,35 @@ TEST_CASE("graph: node gallery (set GRAPH_GALLERY=dir to render every node kind 
         sheet.save(QString::fromLocal8Bit(outDir) + "/gallery.png");
     }
 }
+
+TEST_CASE("graph: comment boxes are resizable backdrops") {
+    rgraph::Document doc;
+    rgraph::Library lib;
+    graph::RGraphModel model(doc, lib);
+    graph::GraphScene scene(model);
+    rgraph::PaletteEntry e;
+    for (const auto& pe : lib.Palette(doc)) if (pe.kind == "util.comment") e = pe;
+    REQUIRE(e.kind == "util.comment");
+    const QtNodes::NodeId id = model.addPaletteNode(e, QPointF(0, 0));
+    CHECK((model.nodeFlags(id) & QtNodes::NodeFlag::Backdrop));
+    CHECK((model.nodeFlags(id) & QtNodes::NodeFlag::Resizable));
+    auto& geo = scene.nodeGeometry();
+    const QSize before = geo.size(id);
+    CHECK(before.width() >= 120);
+    CHECK(before.height() > 60);
+    geo.resizeBy(id, QPointF(100, 60));
+    CHECK(geo.size(id) == before + QSize(100, 60));
+    geo.resizeBy(id, QPointF(-5000, -5000));   // clamps to a minimum
+    CHECK(geo.size(id) == QSize(120, 48));
+    const QRect h = geo.resizeHandleRect(id);
+    CHECK(h.right() <= geo.size(id).width());
+    CHECK(h.bottom() <= geo.size(id).height());
+    // the box survives save and load
+    const auto json = model.saveNode(id);
+    CHECK(json["props"].toObject()["w"].toString() == "120");
+    // regular nodes are neither
+    rgraph::PaletteEntry s;
+    for (const auto& pe : lib.Palette(doc)) if (pe.kind == "event.start") s = pe;
+    const QtNodes::NodeId sid = model.addPaletteNode(s, QPointF(0, 0));
+    CHECK(model.nodeFlags(sid) == QtNodes::NodeFlags(QtNodes::NodeFlag::NoFlags));
+}

@@ -176,9 +176,10 @@ NodeLayout layoutNode(const RGraphModel& model, NodeId id) {
         L.shape = NodeLayout::Shape::Note;
         L.title = q(n->Prop("text", "Comment"));
         L.header = headerColor(k, false);
-        L.size = QSizeF(even(std::max(100.0, m.title.horizontalAdvance(L.title) + 24.0)), 30);
-        L.headerH = L.size.height();
-        L.titlePos = QPointF(12, std::round(15 + m.title.capHeight() / 2));
+        const auto num = [&](const char* key, double def) { try { return std::stod(n->Prop(key, "")); } catch (...) { return def; } };
+        L.size = QSizeF(std::max(120.0, num("w", 260)), std::max(48.0, num("h", 140)));
+        L.headerH = look::kHeader;
+        L.titlePos = QPointF(10, std::round(look::kHeader / 2 + m.title.capHeight() / 2));
         return L;
     }
 
@@ -315,7 +316,13 @@ QRectF GraphNodeGeometry::captionRect(NodeId id) const {
 QPointF GraphNodeGeometry::labelPosition(NodeId) const { return {}; }
 QRectF GraphNodeGeometry::labelRect(NodeId) const { return {}; }
 QPointF GraphNodeGeometry::widgetPosition(NodeId) const { return {}; }
-QRect GraphNodeGeometry::resizeHandleRect(NodeId) const { return {}; }
+QRect GraphNodeGeometry::resizeHandleRect(NodeId id) const {
+    const NodeLayout L = layoutNode(model_, id);
+    if (L.shape != NodeLayout::Shape::Note) return {};
+    return QRect(int(L.size.width()) - 16, int(L.size.height()) - 16, 16, 16);
+}
+
+void GraphNodeGeometry::resizeBy(NodeId id, QPointF delta) const { model_.resizeBox(id, delta); }
 
 PortIndex GraphNodeGeometry::checkPortHit(NodeId id, PortType type, QPointF p) const {
     const NodeLayout L = layoutNode(model_, id);
