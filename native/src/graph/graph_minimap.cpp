@@ -3,6 +3,7 @@
 #include <QtNodes/internal/NodeGraphicsObject.hpp>
 
 #include <QEvent>
+#include <QGridLayout>
 #include <QGraphicsItem>
 #include <QGraphicsScene>
 #include <QGraphicsView>
@@ -12,22 +13,26 @@
 
 namespace native::graph {
 
-GraphMiniMap::GraphMiniMap(QGraphicsView* view) : QWidget(view->viewport()), view_(view) {
+GraphMiniMap::GraphMiniMap(QGraphicsView* view) : QWidget(view), view_(view) {
     setFixedSize(190, 130);
     setCursor(Qt::PointingHandCursor);
     setToolTip(tr("Overview: click or drag to move the canvas"));
-    view_->viewport()->installEventFilter(this);
+    view_->installEventFilter(this);   // keep the map in the bottom-right corner whatever the canvas size
+    place();
     timer_ = new QTimer(this);
     timer_->setInterval(200);
-    connect(timer_, &QTimer::timeout, this, [this] { if (isVisible()) update(); });
+    connect(timer_, &QTimer::timeout, this, [this] { if (isVisible()) { place(); update(); } });
     timer_->start();
-    place();
 }
 
-void GraphMiniMap::place() { move(view_->viewport()->width() - width() - 8, view_->viewport()->height() - height() - 8); raise(); }
+void GraphMiniMap::place() {
+    const QPoint want(view_->width() - width() - 12, view_->height() - height() - 12);
+    if (pos() != want) move(want);
+    raise();
+}
 
 bool GraphMiniMap::eventFilter(QObject* watched, QEvent* e) {
-    if (watched == view_->viewport() && e->type() == QEvent::Resize) place();
+    if (watched == view_ && (e->type() == QEvent::Resize || e->type() == QEvent::Show || e->type() == QEvent::LayoutRequest)) place();
     return QWidget::eventFilter(watched, e);
 }
 

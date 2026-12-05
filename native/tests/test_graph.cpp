@@ -5,6 +5,9 @@
 #include "graph/graph_minimap.h"
 #include "graph/rgraph_model.h"
 
+#include <QCoreApplication>
+#include <QDebug>
+#include <cstdio>
 #include <QDir>
 #include <QImage>
 #include <QFile>
@@ -203,6 +206,7 @@ TEST_CASE("graph: the panel paints (set GRAPH_SNAPSHOT=file.png to keep the pict
     p.connectPins(br, "True", set, "In");
     p.show();
     p.regenerateNow();
+    QCoreApplication::processEvents();
     const QImage img = p.grab().toImage();
     CHECK(!img.isNull());
     const QByteArray out = qgetenv("GRAPH_SNAPSHOT");
@@ -300,5 +304,6 @@ TEST_CASE("graph: the minimap covers all nodes") {
     auto* mm = p.findChild<graph::GraphMiniMap*>();
     REQUIRE(mm != nullptr);
     CHECK(mm->sceneArea().width() > 0);
+    QCoreApplication::processEvents();
     CHECK(!mm->grab().isNull());
 }
