@@ -34,17 +34,9 @@ void GraphConnectionPainter::paint(QPainter* painter, ConnectionGraphicsObject c
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing, true);
     painter->setBrush(Qt::NoBrush);
-    const double w = exec ? 2.6 : 2.0;
-    if (selected || hovered) {
-        QColor halo = selected ? QColor(255, 190, 70) : QColor(255, 255, 255);
-        halo.setAlpha(selected ? 110 : 60);
-        QPen hp(halo, w + 5.0);
-        hp.setCapStyle(Qt::RoundCap);
-        painter->setPen(hp);
-        painter->drawPath(path);
-    }
-    QPen pen(selected ? base.lighter(125) : base, w);
-    pen.setCapStyle(Qt::RoundCap);
+    const double w = exec ? 2.0 : 1.5;
+    QPen pen(selected || hovered ? base.lighter(145) : base, selected ? w + 0.8 : w);
+    pen.setCapStyle(Qt::FlatCap);
     painter->setPen(pen);
     painter->drawPath(path);
     painter->restore();

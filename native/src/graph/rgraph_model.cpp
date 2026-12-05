@@ -261,9 +261,7 @@ QVariant RGraphModel::portData(NodeId id, PortType type, PortIndex index, PortRo
     }
     case PortRole::CaptionVisible: return true;
     case PortRole::Caption: {
-        QString name = QString::fromStdString(p.name);
-        if (!p.IsExec()) name += QStringLiteral(" : ") + QString::fromStdString(p.type);
-        return p.IsExec() ? QStringLiteral("▶ ") + name : name;
+        return QString::fromStdString(p.name);   // the pin's colour says the type
     }
     default: return {};
     }

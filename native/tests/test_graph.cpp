@@ -219,7 +219,10 @@ TEST_CASE("graph: the panel paints (set GRAPH_SNAPSHOT=file.png to keep the pict
     const QImage img = p.grab().toImage();
     CHECK(!img.isNull());
     const QByteArray out = qgetenv("GRAPH_SNAPSHOT");
-    if (!out.isEmpty()) img.save(QString::fromLocal8Bit(out));
+    if (!out.isEmpty()) {
+        img.save(QString::fromLocal8Bit(out));
+        img.copy(210, 190, 560, 260).scaled(1120, 520, Qt::KeepAspectRatio, Qt::SmoothTransformation).save(QString::fromLocal8Bit(out) + ".zoom.png");   // the nodes, enlarged
+    }
 }
 
 TEST_CASE("graph: a node added from the palette can be undone and redone") {
