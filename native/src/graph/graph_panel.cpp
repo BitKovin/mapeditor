@@ -389,7 +389,7 @@ void GraphPanel::refreshProperties() {
         const std::string& k = n->kind;
         if (k == "event.custom") fields = {{"params", "Parameters (name:type; ...)", true}, {"returns", "Returns (type, empty = none)", true}};
         else if (k == "event.subscribe") fields = {{"class", "Class", true}, {"event", "Event", false}, {"handler", "Handler (Custom Event name)", false}};
-        else if (k == "event.wait") fields = {{"class", "Class", true}, {"event", "Event", false}};
+        else if (k == "event.wait") fields = {{"class", "Class", true}, {"event", "Event", true}};
         else if (k == "flow.call") fields = {{"target", "Custom Event name", true}};
         else if (k == "flow.forEach") fields = {{"elem", "Element type", true}};
         else if (k == "flow.return") fields = {{"type", "Type (void, int32, ...)", true}};
