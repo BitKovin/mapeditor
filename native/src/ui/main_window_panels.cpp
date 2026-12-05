@@ -74,6 +74,7 @@ void MainWindow::createToolDocks() {
         if (!graphPanel_->publishScript(QString::fromStdString(assetsRoot_), &err) && !err.isEmpty()) statusBar()->showMessage(err, 6000);
         return placeEntity("logic_graph", kv);
     };
+    graphPanel_->gameRoot = [this] { return QString::fromStdString(assetsRoot_); };
     graphDock_ = make("Graph", "graphDock", graphPanel_);
     adjustPanel_ = new AdjustPanel(*this);
     adjustDock_ = make("Adjust", "adjustDock", adjustPanel_);

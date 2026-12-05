@@ -48,7 +48,14 @@ public:
     std::vector<std::pair<std::string, std::string>> levelKeyvalues() const;
     /// Writes the generated script to <gameRoot>/scripts/<name>.g.rscript, where the logic_graph entity finds it ("scripts/<name>.g.rscript").
     /// True when there is nothing to publish (no saved graph) or it was written; false when the graph has errors or the write failed.
-    bool publishScript(const QString& gameRoot, QString* error = nullptr);
+    bool publishScript(const QString& root, QString* error = nullptr);
+    /// Runtime faults reported by the running game (<script>.faults.json, written by the logic_graph entity): shown as errors on the nodes.
+    /// Returns the number loaded, -1 when the file cannot be read.
+    int loadFaultsFile(const QString& path, QString* error = nullptr);
+    void clearFaults();
+    int faultCount() const { return static_cast<int>(faults_.size()); }
+    /// Set by the host: the game (assets) folder, where the Load faults button looks for scripts/<name>.g.rscript.faults.json.
+    std::function<QString()> gameRoot;
     /// Saves, then asks the host to place the entity. False when the graph has errors or no host is attached.
     bool placeInLevelNow(QString* error = nullptr);
     QString filePath() const { return path_; }
@@ -113,6 +120,7 @@ private:
     QTimer* regenTimer_ = nullptr;
 
     rgraph::GenerateResult gen_;
+    std::vector<rgraph::Diagnostic> faults_;   // runtime faults of the last run, kept across regeneration
     QString path_;
     bool dirty_ = false;
     bool busy_ = false;   // programmatic changes (no feedback loops between selection, source view and forms)

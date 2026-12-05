@@ -526,3 +526,26 @@ TEST_CASE("graph: Place in level hands the host the logic_graph keyvalues") {
     CHECK(got[1].first == "var_Speed");
     CHECK(got[1].second == "2.5");   // only exposed variables travel
 }
+
+TEST_CASE("graph: runtime faults from the game show up as errors on their nodes") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    graph::GraphPanel p;
+    const QString start = p.addNode(QStringLiteral("event.start"));
+    REQUIRE_FALSE(start.isEmpty());
+    p.regenerateNow();
+    const int before = p.diagnosticCount();
+    QFile f(dir.filePath(QStringLiteral("g.g.rscript.faults.json")));
+    REQUIRE(f.open(QIODevice::WriteOnly));
+    f.write(QByteArray("[{\"node\":\"") + start.toUtf8() + "\",\"line\":7,\"message\":\"division by zero\"},{\"node\":\"gone\",\"line\":9,\"message\":\"x\"}]");
+    f.close();
+    QString err;
+    CHECK(p.loadFaultsFile(f.fileName(), &err) == 2);
+    CHECK(p.faultCount() == 2);
+    p.regenerateNow();   // the faults survive regeneration
+    CHECK(p.faultCount() == 2);
+    p.clearFaults();
+    CHECK(p.faultCount() == 0);
+    CHECK(p.diagnosticCount() == before);
+    CHECK(p.loadFaultsFile(dir.filePath(QStringLiteral("missing.json")), &err) == -1);
+}

@@ -14,6 +14,10 @@
 #include <QUuid>
 #include <algorithm>
 #include <QComboBox>
+#include <QJsonParseError>
+#include <QJsonObject>
+#include <QJsonDocument>
+#include <QJsonArray>
 #include <QCompleter>
 #include <QCheckBox>
 #include <QDir>
@@ -89,6 +93,16 @@ void GraphPanel::buildUi() {
         QString err;
         if (!placeInLevelNow(&err)) status_->setText(err.isEmpty() ? tr("Could not place the entity") : err);
     })->setToolTip(tr("Save the graph and put a logic_graph entity that runs it into the level"));
+    button(tr("Load faults"), [this] {
+        QString p;
+        if (gameRoot && !path_.isEmpty())
+            p = QDir(gameRoot()).filePath(QStringLiteral("scripts/") + QFileInfo(path_).completeBaseName().section(QLatin1Char('.'), 0, 0) + QStringLiteral(".g.rscript.faults.json"));
+        if (p.isEmpty() || !QFileInfo::exists(p)) p = QFileDialog::getOpenFileName(this, tr("Runtime faults"), p, tr("Faults (*.faults.json);;All files (*)"));
+        if (p.isEmpty()) return;
+        QString err;
+        const int n = loadFaultsFile(p, &err);
+        status_->setText(n < 0 ? err : (n == 0 ? tr("no runtime faults") : tr("%1 runtime fault(s) shown on the nodes").arg(n)));
+    })->setToolTip(tr("Show the faults the game reported while running this graph's script"));
     button(tr("Group"), [this] { groupSelection(); })->setToolTip(tr("Collapse the selected nodes into one Subgraph node"));
     button(tr("Ungroup"), [this] { ungroupSelection(); })->setToolTip(tr("Expand the selected Subgraph node"));
     status_ = new QLabel(this);
@@ -225,7 +239,9 @@ void GraphPanel::regenerateNow() {
     gen_ = rgraph::Generate(*doc_, lib_);
     source_->setPlainText(QString::fromStdString(gen_.source));
     diagList_->clear();
-    for (const rgraph::Diagnostic& d : gen_.diagnostics) {
+    std::vector<rgraph::Diagnostic> shown = gen_.diagnostics;
+    shown.insert(shown.end(), faults_.begin(), faults_.end());
+    for (const rgraph::Diagnostic& d : shown) {
         const bool err = d.severity == rgraph::Diagnostic::Severity::Error;
         QString where;
         if (const rgraph::Node* n = doc_->FindNode(d.nodeGuid)) where = QString::fromStdString(n->title.empty() ? n->symbol : n->title) + QStringLiteral(": ");
@@ -242,7 +258,7 @@ void GraphPanel::regenerateNow() {
                          .arg(path_.isEmpty() ? tr("(unsaved)") : QFileInfo(path_).fileName(), dirty_ ? QStringLiteral(" *") : QString(),
                               gen_.ok ? tr("%1 warning(s)").arg(diagnosticCount()) : tr("errors: %1").arg(diagnosticCount())));
     busy_ = true;
-    model_->setDiagnostics(gen_.diagnostics);
+    model_->setDiagnostics(shown);
     busy_ = false;
     tabs_->setTabText(2, gen_.ok ? tr("Source") : tr("Source (!)"));
 }
@@ -608,13 +624,38 @@ bool GraphPanel::placeInLevelNow(QString* error) {
     return true;
 }
 
-bool GraphPanel::publishScript(const QString& gameRoot, QString* error) {
-    if (path_.isEmpty() || gameRoot.isEmpty()) return true;
+int GraphPanel::loadFaultsFile(const QString& path, QString* error) {
+    std::string text;
+    if (!readFile(path, text, error)) return -1;
+    QJsonParseError pe;
+    const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(text), &pe);
+    if (!doc.isArray()) { if (error) *error = tr("not a faults file: %1").arg(pe.errorString()); return -1; }
+    faults_.clear();
+    for (const QJsonValue& v : doc.array()) {
+        const QJsonObject o = v.toObject();
+        rgraph::Diagnostic d;
+        d.severity = rgraph::Diagnostic::Severity::Error;
+        d.nodeGuid = o.value(QStringLiteral("node")).toString().toStdString();
+        if (!d.nodeGuid.empty() && !doc_->FindNode(d.nodeGuid)) d.nodeGuid.clear();   // a node deleted since the run
+        d.message = (tr("at run time (line %1): ").arg(o.value(QStringLiteral("line")).toInt()) + o.value(QStringLiteral("message")).toString()).toStdString();
+        faults_.push_back(std::move(d));
+    }
+    regenerateNow();
+    return static_cast<int>(faults_.size());
+}
+
+void GraphPanel::clearFaults() {
+    faults_.clear();
+    regenerateNow();
+}
+
+bool GraphPanel::publishScript(const QString& root, QString* error) {
+    if (path_.isEmpty() || root.isEmpty()) return true;
     regenerateNow();
     if (!gen_.ok) { if (error) *error = tr("the graph has errors: the script was not published"); return false; }
     const QString name = QFileInfo(path_).completeBaseName().section(QLatin1Char('.'), 0, 0);
-    QDir dir(gameRoot);
-    if (!dir.mkpath(QStringLiteral("scripts"))) { if (error) *error = tr("cannot create %1/scripts").arg(gameRoot); return false; }
+    QDir dir(root);
+    if (!dir.mkpath(QStringLiteral("scripts"))) { if (error) *error = tr("cannot create %1/scripts").arg(root); return false; }
     return writeFile(dir.filePath(QStringLiteral("scripts/") + name + QStringLiteral(".g.rscript")), gen_.source, error);
 }
 
