@@ -14,6 +14,7 @@
 #include <QUuid>
 #include <algorithm>
 #include <QComboBox>
+#include <QCompleter>
 #include <QCheckBox>
 #include <QDir>
 #include <QFile>
@@ -411,6 +412,21 @@ void GraphPanel::refreshProperties() {
             const std::string key = f.key;
             const bool pins = f.pins;
             connect(le, &QLineEdit::editingFinished, this, [setProp, le, key, pins] { setProp(key, le->text().trimmed().toStdString(), pins); });
+            if ((k == "event.subscribe" || k == "event.wait") && (key == "event" || key == "class")) {   // suggestions from the loaded engine API
+                QStringList words;
+                const std::string cls = n->Prop("class", "Entity");
+                for (const rgraph::EventSig& e : lib_.Events()) {
+                    const QString w = QString::fromStdString(key == "event" ? e.name : e.cls);
+                    if ((key == "class" || e.cls == cls) && !words.contains(w)) words << w;
+                }
+                if (!words.isEmpty()) {
+                    auto* comp = new QCompleter(words, le);
+                    comp->setCaseSensitivity(Qt::CaseInsensitive);
+                    comp->setCompletionMode(QCompleter::UnfilteredPopupCompletion);
+                    le->setCompleter(comp);
+                    le->setPlaceholderText(tr("type or pick: %1").arg(words.join(QStringLiteral(", "))));
+                }
+            }
             propsForm_->addRow(tr(f.label), le);
         }
     }
