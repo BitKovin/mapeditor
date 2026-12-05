@@ -5,6 +5,7 @@
 #include "graph/rgraph_model.h"
 
 #include <QtNodes/internal/GraphicsView.hpp>
+#include "graph/graph_minimap.h"
 #include <QtNodes/internal/NodeGraphicsObject.hpp>
 
 #include <QApplication>
@@ -89,6 +90,7 @@ void GraphPanel::buildUi() {
     palette_ = new PaletteWidget(split);
     palette_->setMinimumWidth(160);
     view_ = new QtNodes::GraphicsView(split);
+    new GraphMiniMap(view_);
     tabs_ = new QTabWidget(split);
     tabs_->setMinimumWidth(240);
 

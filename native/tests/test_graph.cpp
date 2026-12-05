@@ -2,6 +2,7 @@
 #include <doctest.h>
 
 #include "graph/graph_panel.h"
+#include "graph/graph_minimap.h"
 #include "graph/rgraph_model.h"
 
 #include <QDir>
@@ -289,4 +290,15 @@ TEST_CASE("graph: a function with a Return node generates and compiles") {
     CHECK(p.connectPins(ev, "value", ret, "Value"));
     p.regenerateNow();
     CHECK_MESSAGE(p.generated().ok, p.generated().Errors());
+}
+
+TEST_CASE("graph: the minimap covers all nodes") {
+    graph::GraphPanel p;
+    p.show();
+    const QString a = p.addNode("event.start", {});
+    CHECK(!a.isEmpty());
+    auto* mm = p.findChild<graph::GraphMiniMap*>();
+    REQUIRE(mm != nullptr);
+    CHECK(mm->sceneArea().width() > 0);
+    CHECK(!mm->grab().isNull());
 }
