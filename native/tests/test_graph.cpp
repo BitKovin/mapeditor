@@ -256,3 +256,15 @@ TEST_CASE("graph: comment nodes have no pins and do not affect generated code") 
     CHECK(p.generated().ok);
     CHECK(p.generated().diagnostics.empty());
 }
+
+TEST_CASE("graph: reroute and event nodes come from the palette") {
+    graph::GraphPanel p;
+    const QString s = p.addNode("event.start", {});
+    const QString r = p.addNode("util.reroute", {{"type", "exec"}});
+    const QString sub = p.addNode("event.subscribe", {{"class", "Entity"}, {"event", "OnEvent"}, {"handler", ""}, {"once", "0"}});
+    const QString w = p.addNode("event.wait", {{"class", "Entity"}, {"event", "OnEvent"}});
+    CHECK(!s.isEmpty());
+    CHECK(!r.isEmpty());
+    CHECK(!sub.isEmpty());
+    CHECK(!w.isEmpty());
+}
