@@ -278,6 +278,19 @@ void NodeGraphicsObject::mousePressEvent(QGraphicsSceneMouseEvent *event)
         _nodeState.setResizing(hit);
     }
 
+    // Grabbing a backdrop (comment box) by its title takes the nodes inside it along.
+    if ((_graphModel.nodeFlags(_nodeId) & NodeFlag::Backdrop) && !_nodeState.resizing()
+        && !isSelected() && !event->modifiers().testFlag(Qt::ControlModifier)) {
+        scene()->clearSelection();
+        setSelected(true);
+        QRectF const area = mapRectToScene(QRectF(QPointF(0, 0), QSizeF(nodeScene()->nodeGeometry().size(_nodeId))));
+        for (QGraphicsItem *item : scene()->items(area.adjusted(-14, -14, 14, 14), Qt::ContainsItemShape)) {
+            auto *other = qgraphicsitem_cast<NodeGraphicsObject *>(item);
+            if (other && other != this && !(_graphModel.nodeFlags(other->nodeId()) & NodeFlag::Backdrop))
+                other->setSelected(true);
+        }
+    }
+
     QGraphicsObject::mousePressEvent(event);
 
     if (isSelected()) {
