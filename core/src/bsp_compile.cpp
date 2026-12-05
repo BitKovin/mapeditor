@@ -1509,6 +1509,7 @@ BspOutput compileBsp(const BspInput& in, const ProgressFn& progress) {
             if (k != "classname" && k != "model" && (world || (k != "origin" && k != "angles" && !(k == "angle" && turned)))) keys.push_back(k);
         std::sort(keys.begin(), keys.end());
         for (const auto& k : keys) kv(k, e.keyvalues.at(k));
+        if (!e.id.empty()) kv("levelId", e.id);   // the id graphs refer to (Entity Reference nodes); the engine registers the entity under it
         if (model > 0) kv("model", "*" + std::to_string(model));
         // Point AND brush entities: origin and angles in the engine's own space (metres, Y up; pitch yaw roll in degrees) = the editor's (REQUIREMENTS
         // §26 F5, §34 B1). A brush entity's model stays in world space; its origin is the pivot it turns about (a rotating door), its angles how it faces.
