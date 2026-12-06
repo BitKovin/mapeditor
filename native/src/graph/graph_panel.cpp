@@ -4,6 +4,7 @@
 #include "graph/palette_widget.h"
 #include "graph/rgraph_model.h"
 
+#include <cmath>
 #include <QtNodes/internal/GraphicsView.hpp>
 #include <QtNodes/internal/GraphicsViewStyle.hpp>
 #include <QtNodes/internal/StyleCollection.hpp>
@@ -182,14 +183,8 @@ void GraphPanel::buildUi() {
         if (!g.isEmpty()) selectNode(g);
     });
 
-    // a node chosen in the palette lands at the middle of the view, shifted a little each time so a row of them does not stack
-    connect(palette_, &PaletteWidget::chosen, this, [this](const rgraph::PaletteEntry& e) {
-        static int step = 0;
-        QPointF c = view_->mapToScene(view_->viewport()->rect().center());
-        c += QPointF(24 * (step % 6), 24 * (step % 6));
-        ++step;
-        scene_->addEntry(e, c);
-    });
+    // a node chosen in the palette lands at the middle of the view, nudged away from any node already there
+    connect(palette_, &PaletteWidget::chosen, this, [this](const rgraph::PaletteEntry& e) { addNodeUndoable(e); });
     split->addWidget(palette_);
     split->addWidget(view_);
     split->addWidget(tabs_);
@@ -540,7 +535,14 @@ QString GraphPanel::promoteToVariable(const QString& guid, const QString& pin) {
 }
 
 void GraphPanel::addNodeUndoable(const rgraph::PaletteEntry& e) {
-    scene_->addEntry(e, view_->mapToScene(view_->viewport()->rect().center()));
+    // the middle of the view, moved aside (one node width) while another node already sits there (otherwise a new node hides the one under it)
+    QPointF pos = view_->mapToScene(view_->viewport()->rect().center());
+    for (bool moved = true; moved;) {
+        moved = false;
+        for (const rgraph::Node& n : doc_->nodes)
+            if (std::abs(n.x - pos.x()) < 150 && std::abs(n.y - pos.y()) < 60) { pos += QPointF(180, 30); moved = true; break; }
+    }
+    scene_->addEntry(e, pos);
 }
 void GraphPanel::undo() { scene_->undoStack().undo(); }
 void GraphPanel::redo() { scene_->undoStack().redo(); }

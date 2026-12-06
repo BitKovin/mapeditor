@@ -8,6 +8,9 @@
 #include "graph/rgraph_model.h"
 
 #include <QCoreApplication>
+#include <QGraphicsView>
+#include <QTest>
+#include <QTreeWidget>
 #include <QDebug>
 #include <cstdio>
 #include <QDir>
@@ -620,4 +623,70 @@ TEST_CASE("graph: end to end with the game - trace") {
     CHECK(p.loadFaultsFile(QDir(QString::fromUtf8(game)).filePath("scripts/e2e.g.rscript.faults.json"), &err) == 1);
     CHECK(p.faultCount() == 1);
     CHECK(p.faultNodeGuid(0) == faultNode);
+}
+
+// Real mouse input on a shown panel: double-click a palette entry, drag a wire from an output port to an input port.
+TEST_CASE("graph: the mouse adds a node from the palette and drags a wire between two pins") {
+    graph::GraphPanel p;
+    p.resize(1100, 700);
+    p.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&p));
+    const QString start = p.addNode("event.start");
+    REQUIRE(!start.isEmpty());
+    // palette: expand the tree and double-click "Branch"
+    auto* tree = p.findChild<QTreeWidget*>();
+    REQUIRE(tree);
+    tree->expandAll();
+    QCoreApplication::processEvents();
+    const auto found = tree->findItems(QStringLiteral("Branch"), Qt::MatchContains | Qt::MatchRecursive);
+    REQUIRE(!found.isEmpty());
+    const size_t nodesBefore = p.document().nodes.size();
+    tree->scrollToItem(found.first());
+    QCoreApplication::processEvents();
+    const QPoint at = tree->visualItemRect(found.first()).center();
+    INFO("item ", found.first()->text(0).toStdString(), " at ", at.x(), ",", at.y(), " viewport ", tree->viewport()->width(), "x", tree->viewport()->height());
+    QTest::mouseClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, at);
+    QTest::mouseDClick(tree->viewport(), Qt::LeftButton, Qt::NoModifier, at);
+    QCoreApplication::processEvents();
+    CHECK(p.document().nodes.size() == nodesBefore + 1);
+    // the wire: from On Start's exec output to the new Branch's exec input, both located through the node geometry
+    auto* view = p.findChild<QGraphicsView*>();
+    REQUIRE(view);
+    auto* scene = dynamic_cast<graph::GraphScene*>(view->scene());
+    REQUIRE(scene);
+    view->fitInView(scene->itemsBoundingRect().adjusted(-60, -60, 60, 60), Qt::KeepAspectRatio);
+    QCoreApplication::processEvents();
+    const rgraph::Document& doc = p.document();
+    const rgraph::Node* branch = nullptr;
+    for (const rgraph::Node& n : doc.nodes) if (n.kind == "flow.branch") branch = &n;
+    REQUIRE(branch);
+    auto& model = scene->graphModel();
+    QtNodes::NodeId startId = QtNodes::InvalidNodeId, branchId = QtNodes::InvalidNodeId;
+    auto* rg = dynamic_cast<graph::RGraphModel*>(&model);
+    REQUIRE(rg);
+    startId = rg->idOf(start.toStdString());
+    branchId = rg->idOf(branch->guid);
+    REQUIRE(startId != QtNodes::InvalidNodeId);
+    REQUIRE(branchId != QtNodes::InvalidNodeId);
+    view->fitInView(scene->itemsBoundingRect().adjusted(-60, -60, 60, 60), Qt::KeepAspectRatio);
+    QCoreApplication::processEvents();
+    const auto portPoint = [&](QtNodes::NodeId id, QtNodes::PortType t, QtNodes::PortIndex i) {
+        const QPointF pos = model.nodeData(id, QtNodes::NodeRole::Position).toPointF();
+        return view->mapFromScene(pos + scene->nodeGeometry().portPosition(id, t, i));
+    };
+    CHECK((std::abs(doc.FindNode(start.toStdString())->x - branch->x) >= 30 || std::abs(doc.FindNode(start.toStdString())->y - branch->y) >= 30));   // the new node does not sit on On Start
+    const QPoint from = portPoint(startId, QtNodes::PortType::Out, 0);
+    const QPoint to = portPoint(branchId, QtNodes::PortType::In, 0);
+    INFO("from ", from.x(), ",", from.y(), " to ", to.x(), ",", to.y(), " viewport ", view->viewport()->width(), "x", view->viewport()->height(), " items ", scene->items().size());
+    QTest::mouseMove(view->viewport(), from);
+    QCoreApplication::processEvents();
+    QTest::mousePress(view->viewport(), Qt::LeftButton, Qt::NoModifier, from);
+    QCoreApplication::processEvents();
+    for (int i = 1; i <= 8; ++i)
+    { QTest::mouseMove(view->viewport(), from + (to - from) * i / 8); QCoreApplication::processEvents(); }
+    QTest::mouseRelease(view->viewport(), Qt::LeftButton, Qt::NoModifier, to);
+    QCoreApplication::processEvents();
+    CHECK(p.document().wires.size() == 1);
+    p.regenerateNow();
+    CHECK(p.generated().ok);
 }
