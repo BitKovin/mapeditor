@@ -75,6 +75,7 @@ void MainWindow::createToolDocks() {
         return placeEntity("logic_graph", kv);
     };
     graphPanel_->gameRoot = [this] { return QString::fromStdString(assetsRoot_); };
+    graphPanel_->refreshApi();   // GameData/script_api.json, when the game has written it
     graphDock_ = make("Graph", "graphDock", graphPanel_);
     adjustPanel_ = new AdjustPanel(*this);
     adjustDock_ = make("Adjust", "adjustDock", adjustPanel_);

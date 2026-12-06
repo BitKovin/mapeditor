@@ -690,3 +690,25 @@ TEST_CASE("graph: the mouse adds a node from the palette and drags a wire betwee
     p.regenerateNow();
     CHECK(p.generated().ok);
 }
+
+TEST_CASE("graph: the panel loads GameData/script_api.json by itself and reloads it when the game rewrites it") {
+    QTemporaryDir game;
+    REQUIRE(game.isValid());
+    const auto write = [&](const char* body) {
+        QFile f(game.filePath("script_api.json"));
+        REQUIRE(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(body);
+        f.close();
+    };
+    graph::GraphPanel p;
+    CHECK_FALSE(p.refreshApi());   // no game folder known
+    p.gameRoot = [&game] { return game.path(); };
+    CHECK_FALSE(p.refreshApi());   // the game has not written the file yet
+    write(R"({"functions":[{"name":"Alpha","ret":"void","category":"Debug","params":[]}]})");
+    CHECK(p.refreshApi());
+    CHECK_FALSE(p.refreshApi());   // unchanged: nothing to do
+    CHECK(!p.addNode("call", {{"function", "Alpha"}}).isEmpty());
+    write(R"({"functions":[{"name":"Alpha","ret":"void","category":"Debug","params":[]},{"name":"Beta","ret":"void","category":"Debug","params":[]}]})");
+    CHECK(p.refreshApi());          // outdated: loaded again
+    CHECK(!p.addNode("call", {{"function", "Beta"}}).isEmpty());
+}

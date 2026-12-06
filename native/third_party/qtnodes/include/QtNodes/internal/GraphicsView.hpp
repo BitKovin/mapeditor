@@ -85,6 +85,7 @@ protected:
     void mousePressEvent(QMouseEvent *event) override;
 
     void mouseMoveEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
 
     void drawBackground(QPainter *painter, const QRectF &r) override;
 
@@ -106,6 +107,12 @@ private:
     QAction *_groupSelectionAction = nullptr;
 
     QPointF _clickPos;
+    // Unreal Blueprint controls: the right (or middle) button pans, a right click without a drag opens the menu
+    bool _panning = false;
+    bool _panMoved = false;
+    bool _suppressMenu = false;   // the system sends the context menu after the release: not after a pan
+    QPoint _panLast;
+    QPoint _panStart;
     ScaleRange _scaleRange;
 
     QLineEdit *_labelEdit = nullptr;

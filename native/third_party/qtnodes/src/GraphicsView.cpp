@@ -240,6 +240,10 @@ void GraphicsView::centerScene()
 
 void GraphicsView::contextMenuEvent(QContextMenuEvent *event)
 {
+    if (_suppressMenu) {
+        _suppressMenu = false;
+        return;
+    }
     QGraphicsView::contextMenuEvent(event);
     QMenu *menu = nullptr;
     const QPointF scenePos = mapToScene(event->pos());
@@ -522,11 +526,18 @@ void GraphicsView::keyReleaseEvent(QKeyEvent *event)
 
 void GraphicsView::mousePressEvent(QMouseEvent *event)
 {
-    // The view may miss the Shift release, for example when another widget has the focus.
-    // The modifiers of the press are always right.
-    bool const shift = (event->modifiers() & Qt::ShiftModifier) != 0;
-    setDragMode(shift ? QGraphicsView::RubberBandDrag : QGraphicsView::ScrollHandDrag);
-
+    // Blueprint style: the right or middle button pans the view (a right click that does not move still opens the menu),
+    // the left button on empty space drags a selection rectangle.
+    if (event->button() == Qt::RightButton || event->button() == Qt::MiddleButton) {
+        _panning = true;
+        _suppressMenu = false;
+        _panMoved = false;
+        _panLast = _panStart = event->pos();
+        setCursor(Qt::ClosedHandCursor);
+        event->accept();
+        return;
+    }
+    setDragMode(QGraphicsView::RubberBandDrag);
     QGraphicsView::mousePressEvent(event);
     if (event->button() == Qt::LeftButton) {
         _clickPos = mapToScene(event->pos());
@@ -535,18 +546,30 @@ void GraphicsView::mousePressEvent(QMouseEvent *event)
 
 void GraphicsView::mouseMoveEvent(QMouseEvent *event)
 {
-    QGraphicsView::mouseMoveEvent(event);
-
-    if (!scene())
-        return;
-
-    if (scene()->mouseGrabberItem() == nullptr && event->buttons() == Qt::LeftButton) {
-        // Make sure shift is not being pressed
-        if ((event->modifiers() & Qt::ShiftModifier) == 0) {
-            QPointF difference = _clickPos - mapToScene(event->pos());
+    if (_panning) {
+        if ((event->pos() - _panStart).manhattanLength() > 4)
+            _panMoved = true;
+        if (_panMoved && scene()) {
+            const QPointF difference = mapToScene(_panLast) - mapToScene(event->pos());
             setSceneRect(sceneRect().translated(difference.x(), difference.y()));
         }
+        _panLast = event->pos();
+        event->accept();
+        return;
     }
+    QGraphicsView::mouseMoveEvent(event);
+}
+
+void GraphicsView::mouseReleaseEvent(QMouseEvent *event)
+{
+    if (_panning && (event->button() == Qt::RightButton || event->button() == Qt::MiddleButton)) {
+        _panning = false;
+        unsetCursor();
+        _suppressMenu = _panMoved;
+        event->accept();
+        return;
+    }
+    QGraphicsView::mouseReleaseEvent(event);
 }
 
 void GraphicsView::drawBackground(QPainter *painter, const QRectF &r)

@@ -41,6 +41,8 @@ public:
     bool openFile(const QString& path, QString* error = nullptr);
     bool saveFile(const QString& path, QString* error = nullptr);   // also writes the generated .g.rscript beside it
     bool loadApiFile(const QString& path, QString* error = nullptr);
+    /// Loads <gameRoot>/script_api.json (written by the game when the registered API changed) if it is new or changed since the last load. True when it loaded.
+    bool refreshApi();
     /// Set by the host: the level id of the entity selected in the 3D view (false = nothing usable selected). The pipette of Entity Reference nodes.
     std::function<bool(QString& levelId)> pickEntity;
     /// Set by the host: puts a logic_graph entity into the level with these keyvalues ("script" and one "var_<symbol>" per exposed variable).
@@ -102,7 +104,6 @@ private:
     bool maybeSave();
     void openDialog();
     void saveDialog(bool as);
-    void loadApiDialog();
     void addVariable();
     void removeVariable();
     void variableEdited(int row, int col);
@@ -123,6 +124,8 @@ private:
     QListWidget* diagList_ = nullptr;
     QLabel* status_ = nullptr;
     QTimer* regenTimer_ = nullptr;
+    QTimer* apiTimer_ = nullptr;
+    qint64 apiStamp_ = -1;   // modification time (ms) and size of the API file last loaded
 
     rgraph::GenerateResult gen_;
     std::vector<rgraph::Diagnostic> faults_;   // runtime faults of the last run, kept across regeneration

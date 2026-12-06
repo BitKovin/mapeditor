@@ -89,7 +89,6 @@ void GraphPanel::buildUi() {
     button(tr("Open..."), [this] { openDialog(); });
     button(tr("Save"), [this] { saveDialog(false); });
     button(tr("Save As..."), [this] { saveDialog(true); });
-    button(tr("Load API..."), [this] { loadApiDialog(); });
     button(tr("Place in level"), [this] {
         QString err;
         if (!placeInLevelNow(&err)) status_->setText(err.isEmpty() ? tr("Could not place the entity") : err);
@@ -196,6 +195,11 @@ void GraphPanel::buildUi() {
     regenTimer_->setSingleShot(true);
     regenTimer_->setInterval(120);
     connect(regenTimer_, &QTimer::timeout, this, [this] { regenerateNow(); });
+    // the game rewrites GameData/script_api.json when its API changed: picked up while the panel is open
+    apiTimer_ = new QTimer(this);
+    apiTimer_->setInterval(2000);
+    connect(apiTimer_, &QTimer::timeout, this, [this] { if (isVisible()) refreshApi(); });
+    apiTimer_->start();
 }
 
 void GraphPanel::rebuildScene() {
@@ -692,6 +696,18 @@ bool GraphPanel::publishScript(const QString& root, QString* error) {
     return writeFile(dir.filePath(QStringLiteral("scripts/") + name + QStringLiteral(".g.rscript")), rgraph::Generate(*doc_, lib_, true).source, error);
 }
 
+bool GraphPanel::refreshApi() {
+    if (!gameRoot) return false;
+    const QFileInfo fi(QDir(gameRoot()).filePath(QStringLiteral("script_api.json")));
+    if (!fi.exists()) return false;
+    const qint64 stamp = fi.lastModified().toMSecsSinceEpoch() ^ (fi.size() << 1);
+    if (stamp == apiStamp_) return false;
+    QString err;
+    if (!loadApiFile(fi.absoluteFilePath(), &err)) { status_->setText(tr("Cannot read the script API: %1").arg(err)); return false; }
+    apiStamp_ = stamp;
+    return true;
+}
+
 bool GraphPanel::loadApiFile(const QString& path, QString* error) {
     std::string text;
     if (!readFile(path, text, error)) return false;
@@ -726,12 +742,6 @@ void GraphPanel::saveDialog(bool as) {
     }
     QString err;
     if (!saveFile(p, &err)) QMessageBox::warning(this, tr("Graph"), tr("Cannot save %1: %2").arg(p, err));
-}
-
-void GraphPanel::loadApiDialog() {
-    const QString p = QFileDialog::getOpenFileName(this, tr("Load engine API"), QString(), tr("API (*.json);;All files (*)"));
-    QString err;
-    if (!p.isEmpty() && !loadApiFile(p, &err)) QMessageBox::warning(this, tr("Graph"), tr("Cannot load %1: %2").arg(p, err));
 }
 
 // ---- scripted editing (tests and automation) -----------------------------------------------------------------------------------------
