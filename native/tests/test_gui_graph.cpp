@@ -2,6 +2,7 @@
 #include <doctest.h>
 
 #include <DockWidget.h>
+#include <FloatingDockContainer.h>
 
 #include <QImage>
 #include <QTemporaryDir>
@@ -31,6 +32,7 @@ TEST_CASE("Graph dock lives in the main window and edits a graph" * doctest::tes
     window.graphDock()->toggleView(true);
     window.graphDock()->raise();
     pumpFor(200);
+    CHECK(window.graphDock()->isFloating());   // opened from the narrow right column: it floats as a large window
     graph::GraphPanel& panel = *window.graphPanel();
     const QString start = panel.addNode("event.start");
     const QString branch = panel.addNode("flow.branch");
@@ -42,6 +44,7 @@ TEST_CASE("Graph dock lives in the main window and edits a graph" * doctest::tes
     pumpFor(300);
     const QImage shot = panel.grab().toImage();
     REQUIRE(!shot.isNull());
+    if (const QByteArray out = qgetenv("GRAPH_DOCK_SHOT"); !out.isEmpty()) { window.grab().save(QString::fromUtf8(out)); if (auto* box = window.graphDock()->floatingDockContainer()) box->grab().save(QString::fromUtf8(out) + ".float.png"); shot.save(QString::fromUtf8(out) + ".panel.png"); }
     // the canvas follows the editor: a dark area dominates the picture, no white page
     int dark = 0, total = 0;
     for (int y = 0; y < shot.height(); y += 8)

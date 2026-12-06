@@ -95,6 +95,14 @@ void MainWindow::layoutToolDocks(ads::CDockAreaWidget* statsArea) {
     dockManager_->addDockWidget(ads::CenterDockWidgetArea, historyDock_, detailsArea);
     dockManager_->addDockWidget(ads::CenterDockWidgetArea, messagesDock_, detailsArea);
     dockManager_->addDockWidget(ads::CenterDockWidgetArea, graphDock_, detailsArea);
+    // A graph needs room: the right-hand column is a narrow strip, so opening the Graph dock there floats it as a large window instead
+    // (a dock the user already made wide, or put in a floating window, stays as it is).
+    QObject::connect(graphDock_, &ads::CDockWidget::visibilityChanged, graphDock_, [this](bool open) {
+        auto* area = graphDock_->dockAreaWidget();
+        if (!open || graphDock_->isFloating() || (area && area->width() >= 700)) return;
+        graphDock_->setFloating();
+        if (auto* box = graphDock_->floatingDockContainer()) box->resize(1100, 720);
+    });
     dockManager_->addDockWidget(ads::CenterDockWidgetArea, adjustDock_, detailsArea);
     dockManager_->addDockWidget(ads::CenterDockWidgetArea, lightingDock_, detailsArea);
     dockManager_->addDockWidget(ads::CenterDockWidgetArea, toolOptionsDock_, detailsArea);
