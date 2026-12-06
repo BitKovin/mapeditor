@@ -174,7 +174,7 @@ Static model baked into the level (worldspawn). The triangles of the .obj in mod
         <string key="classname" name="Classname" value="logic_once">The classname of the entity.</string>
     </point>
     <point name="logic_graph" color="0.3 0.7 1" box="-8 -8 -8 8 8 8">
-        <string key="script" name="Script" value="">Generated graph script (the .g.rscript the Graph panel saves), path inside the game data.</string>
+        <string key="graph" name="Graph" value="">The graph file (.rgraph.json) the node editor saved, path inside the game data. The game runs the script compiled beside it.</string>
         <string key="targetname" name="Name" />
         <string key="classname" name="Classname" value="logic_graph">The classname of the entity.</string>
     </point>

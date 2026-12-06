@@ -626,11 +626,22 @@ bool GraphPanel::saveFile(const QString& path, QString* error) {
     return true;
 }
 
+// The graph file's path inside the game folder (the folder the level editor and the game share): where it already lives, or scripts/<name>.rgraph.json
+// (publishScript copies it there). The entity names this file; the game derives the compiled script from it (<name>.g.rscript beside it).
+QString GraphPanel::graphPathIn(const QString& root) const {
+    const QFileInfo fi(path_);
+    if (!root.isEmpty() && !path_.isEmpty()) {
+        const QString rel = QDir(root).relativeFilePath(fi.absoluteFilePath());
+        if (!rel.startsWith(QStringLiteral("..")) && !QDir::isAbsolutePath(rel)) return rel;
+    }
+    return QStringLiteral("scripts/") + fi.fileName();
+}
+
+QString GraphPanel::graphPathInGame() const { return graphPathIn(gameRoot ? gameRoot() : QString()); }
+
 std::vector<std::pair<std::string, std::string>> GraphPanel::levelKeyvalues() const {
     std::vector<std::pair<std::string, std::string>> kv;
-    const QFileInfo fi(path_);
-    // the generated script is published to <game>/scripts/<name>.g.rscript (publishScript); the game reads it by that path
-    kv.emplace_back("script", (QStringLiteral("scripts/") + fi.completeBaseName().section(QLatin1Char('.'), 0, 0) + QStringLiteral(".g.rscript")).toStdString());
+    kv.emplace_back("graph", graphPathInGame().toStdString());
     for (const rgraph::Variable& v : doc_->variables)
         if (v.expose && !v.defaultText.empty()) kv.emplace_back("var_" + v.symbol, v.defaultText);
     return kv;
@@ -639,11 +650,11 @@ std::vector<std::pair<std::string, std::string>> GraphPanel::levelKeyvalues() co
 bool GraphPanel::placeInLevelNow(QString* error) {
     const auto fail = [error](const QString& m) { if (error) *error = m; return false; };
     if (!placeInLevel) return fail(tr("No level is open"));
-    if (path_.isEmpty()) return fail(tr("Save the graph first (the entity names the script file)"));
+    if (path_.isEmpty()) return fail(tr("Save the graph first (the entity names the graph file)"));
     QString saveErr;
     if (!saveFile(path_, &saveErr)) return fail(saveErr.isEmpty() ? tr("Save failed") : saveErr);
     if (!placeInLevel(levelKeyvalues())) return fail(tr("The level refused the entity"));
-    if (error) *error = tr("logic_graph placed (script %1)").arg(QString::fromStdString(levelKeyvalues().front().second));
+    if (error) *error = tr("logic_graph placed (graph %1)").arg(QString::fromStdString(levelKeyvalues().front().second));
     return true;
 }
 
@@ -690,10 +701,19 @@ bool GraphPanel::publishScript(const QString& root, QString* error) {
     if (path_.isEmpty() || root.isEmpty()) return true;
     regenerateNow();
     if (!gen_.ok) { if (error) *error = tr("the graph has errors: the script was not published"); return false; }
-    const QString name = QFileInfo(path_).completeBaseName().section(QLatin1Char('.'), 0, 0);
-    QDir dir(root);
-    if (!dir.mkpath(QStringLiteral("scripts"))) { if (error) *error = tr("cannot create %1/scripts").arg(root); return false; }
-    return writeFile(dir.filePath(QStringLiteral("scripts/") + name + QStringLiteral(".g.rscript")), rgraph::Generate(*doc_, lib_, true).source, error);
+    // the graph file lives in the game folder (copied there when it was saved elsewhere); the compiled, traced script goes beside it
+    const QDir dir(root);
+    const QString rel = graphPathIn(root);
+    const QString graphDest = dir.filePath(rel);
+    if (QFileInfo(graphDest).absoluteFilePath() != QFileInfo(path_).absoluteFilePath()) {
+        if (!dir.mkpath(QFileInfo(rel).path())) { if (error) *error = tr("cannot create the folder of %1").arg(graphDest); return false; }
+        QFile::remove(graphDest);
+        if (!QFile::copy(path_, graphDest)) { if (error) *error = tr("cannot copy the graph to %1").arg(graphDest); return false; }
+    }
+    QString compiled = graphDest;
+    if (compiled.endsWith(QStringLiteral(".rgraph.json"))) compiled.chop(12);
+    else compiled = QFileInfo(compiled).path() + QLatin1Char('/') + QFileInfo(compiled).completeBaseName();
+    return writeFile(compiled + QStringLiteral(".g.rscript"), rgraph::Generate(*doc_, lib_, true).source, error);
 }
 
 bool GraphPanel::refreshApi() {

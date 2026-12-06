@@ -520,12 +520,13 @@ TEST_CASE("graph: Place in level hands the host the logic_graph keyvalues") {
     REQUIRE(p.saveFile(path, &err));
     CHECK(p.placeInLevelNow(&err));
     REQUIRE(got.size() == 2);
-    CHECK(got[0].first == "script");
-    CHECK(got[0].second == "scripts/door_logic.g.rscript");
+    CHECK(got[0].first == "graph");
+    CHECK(got[0].second == "scripts/door_logic.rgraph.json");   // the entity names the graph file, never the compiled script
     QTemporaryDir game;
     REQUIRE(game.isValid());
     CHECK(p.publishScript(game.path(), &err));
     CHECK(QFileInfo::exists(game.filePath(QStringLiteral("scripts/door_logic.g.rscript"))));
+    CHECK(QFileInfo::exists(game.filePath(QStringLiteral("scripts/door_logic.rgraph.json"))));   // a graph saved elsewhere is copied into the game folder
     CHECK(got[1].first == "var_Speed");
     CHECK(got[1].second == "2.5");   // only exposed variables travel
 }
@@ -711,4 +712,24 @@ TEST_CASE("graph: the panel loads GameData/script_api.json by itself and reloads
     write(R"({"functions":[{"name":"Alpha","ret":"void","category":"Debug","params":[]},{"name":"Beta","ret":"void","category":"Debug","params":[]}]})");
     CHECK(p.refreshApi());          // outdated: loaded again
     CHECK(!p.addNode("call", {{"function", "Beta"}}).isEmpty());
+}
+
+TEST_CASE("graph: a graph that already lives in the game folder keeps its place; the entity names that file") {
+    QTemporaryDir game;
+    REQUIRE(game.isValid());
+    QDir(game.path()).mkpath(QStringLiteral("scripts/level"));
+    graph::GraphPanel p;
+    p.gameRoot = [&game] { return game.path(); };
+    p.addNode(QStringLiteral("event.start"));
+    p.regenerateNow();
+    QString err;
+    const QString path = game.filePath(QStringLiteral("scripts/level/test_graph.rgraph.json"));
+    REQUIRE_MESSAGE(p.saveFile(path, &err), err.toStdString());
+    const auto kv = p.levelKeyvalues();
+    REQUIRE(!kv.empty());
+    CHECK(kv.front().first == "graph");
+    CHECK(kv.front().second == "scripts/level/test_graph.rgraph.json");
+    CHECK(p.publishScript(game.path(), &err));
+    CHECK(QFileInfo::exists(game.filePath(QStringLiteral("scripts/level/test_graph.g.rscript"))));   // beside the graph
+    CHECK_FALSE(QFileInfo::exists(game.filePath(QStringLiteral("scripts/test_graph.g.rscript"))));   // not in a flat scripts/ folder
 }
