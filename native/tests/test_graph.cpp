@@ -568,3 +568,39 @@ TEST_CASE("graph: an execution trace from the game lists how often nodes ran") {
     CHECK(p.diagnosticCount() == before);              // a trace is not a diagnostic
     CHECK(p.loadTraceFile(dir.filePath(QStringLiteral("missing.json")), &err) == -1);
 }
+
+// Manual end-to-end loop with the real game (skipped unless the variables are set):
+//   GRAPH_E2E_WORK=<dir> GRAPH_E2E_PUBLISH=<GameData>   builds a graph and publishes its traced script to <GameData>/scripts/e2e.g.rscript
+//   (the game runs a level whose logic_graph entity names that script), then
+//   GRAPH_E2E_WORK=<dir> GRAPH_E2E_CHECK=<GameData>     loads the graph and the trace file the game wrote.
+TEST_CASE("graph: end to end with the game - publish") {
+    const QByteArray work = qgetenv("GRAPH_E2E_WORK"), game = qgetenv("GRAPH_E2E_PUBLISH");
+    if (work.isEmpty() || game.isEmpty()) return;
+    graph::GraphPanel p;
+    p.document().variables.push_back({"A", "int32", "0", false});
+    p.document().variables.push_back({"B", "int32", "0", false});
+    const QString start = startGuid(p);
+    const QString a = p.addNode("var.set", {{"var", "A"}});
+    const QString b = p.addNode("var.set", {{"var", "B"}});
+    REQUIRE(p.connectPins(start, "Then", a, "In"));
+    REQUIRE(p.connectPins(a, "Then", b, "In"));
+    p.document().FindNode(a.toStdString())->props["Value"] = "7";
+    p.document().FindNode(b.toStdString())->props["Value"] = "8";
+    QString err;
+    REQUIRE_MESSAGE(p.saveFile(QDir(work).filePath("e2e.rgraph.json"), &err), err.toStdString());
+    REQUIRE_MESSAGE(p.publishScript(QString::fromUtf8(game), &err), err.toStdString());
+    CHECK(p.generated().ok);
+}
+
+TEST_CASE("graph: end to end with the game - trace") {
+    const QByteArray work = qgetenv("GRAPH_E2E_WORK"), game = qgetenv("GRAPH_E2E_CHECK");
+    if (work.isEmpty() || game.isEmpty()) return;
+    graph::GraphPanel p;
+    QString err;
+    REQUIRE_MESSAGE(p.openFile(QDir(work).filePath("e2e.rgraph.json"), &err), err.toStdString());
+    p.gameRoot = [game] { return QString::fromUtf8(game); };
+    const int n = p.loadTraceFile(QDir(QString::fromUtf8(game)).filePath("scripts/e2e.g.rscript.trace.json"), &err);
+    INFO(err.toStdString());
+    CHECK(n == 2);   // the two Set nodes ran (an event node has no statement of its own)
+    CHECK(p.traceCount() == 2);
+}
