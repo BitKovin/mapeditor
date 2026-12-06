@@ -58,6 +58,7 @@ public:
     int loadTraceFile(const QString& path, QString* error = nullptr);
     int traceCount() const { return static_cast<int>(trace_.size()); }
     int faultCount() const { return static_cast<int>(faults_.size()); }
+    QString faultNodeGuid(int i) const { return QString::fromStdString(faults_.at(static_cast<size_t>(i)).nodeGuid); }
     /// Set by the host: the game (assets) folder, where the Load faults button looks for scripts/<name>.g.rscript.faults.json.
     std::function<QString()> gameRoot;
     /// Saves, then asks the host to place the entity. False when the graph has errors or no host is attached.

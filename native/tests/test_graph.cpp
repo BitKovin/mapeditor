@@ -579,11 +579,21 @@ TEST_CASE("graph: end to end with the game - publish") {
     graph::GraphPanel p;
     p.document().variables.push_back({"A", "int32", "0", false});
     p.document().variables.push_back({"B", "int32", "0", false});
+    p.document().variables.push_back({"C", "int32", "0", false});
+    p.document().variables.push_back({"Zero", "int32", "0", false});
     const QString start = startGuid(p);
     const QString a = p.addNode("var.set", {{"var", "A"}});
     const QString b = p.addNode("var.set", {{"var", "B"}});
     REQUIRE(p.connectPins(start, "Then", a, "In"));
     REQUIRE(p.connectPins(a, "Then", b, "In"));
+    const QString c = p.addNode("var.set", {{"var", "C"}});   // C = 1 / Zero faults at run time
+    const QString div = p.addNode("math.binop", {{"op", "/"}, {"type", "int32"}});
+    const QString zero = p.addNode("var.get", {{"var", "Zero"}});
+    REQUIRE(p.connectPins(b, "Then", c, "In"));
+    REQUIRE(p.connectPins(div, "Result", c, "Value"));
+    REQUIRE(p.connectPins(zero, "Value", div, "B"));
+    p.document().FindNode(div.toStdString())->props["A"] = "1";
+    { QFile f(QDir(work).filePath("e2e.faultnode")); if (f.open(QIODevice::WriteOnly)) f.write(c.toUtf8()); }
     p.document().FindNode(a.toStdString())->props["Value"] = "7";
     p.document().FindNode(b.toStdString())->props["Value"] = "8";
     QString err;
@@ -601,6 +611,13 @@ TEST_CASE("graph: end to end with the game - trace") {
     p.gameRoot = [game] { return QString::fromUtf8(game); };
     const int n = p.loadTraceFile(QDir(QString::fromUtf8(game)).filePath("scripts/e2e.g.rscript.trace.json"), &err);
     INFO(err.toStdString());
-    CHECK(n == 2);   // the two Set nodes ran (an event node has no statement of its own)
-    CHECK(p.traceCount() == 2);
+    CHECK(n == 3);   // the three Set nodes ran (an event node has no statement of its own)
+    CHECK(p.traceCount() == 3);
+    // the fault of the divide by zero is on the Set node that stores it
+    QFile fn(QDir(work).filePath("e2e.faultnode"));
+    REQUIRE(fn.open(QIODevice::ReadOnly));
+    const QString faultNode = QString::fromUtf8(fn.readAll());
+    CHECK(p.loadFaultsFile(QDir(QString::fromUtf8(game)).filePath("scripts/e2e.g.rscript.faults.json"), &err) == 1);
+    CHECK(p.faultCount() == 1);
+    CHECK(p.faultNodeGuid(0) == faultNode);
 }
