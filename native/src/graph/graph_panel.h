@@ -19,6 +19,7 @@
 class QLabel;
 class QLineEdit;
 class QListWidget;
+class QListWidgetItem;
 class QPlainTextEdit;
 class QTabWidget;
 class QTimer;
@@ -110,6 +111,10 @@ public:
     /// An entity dropped on the canvas (dragged from the Outliner): its reference node, made or found, and (openMenu) the entity's events and functions
     /// at the drop point, like Unreal's Level Blueprint. Returns the reference node's guid, "" when the id is unknown.
     QString dropEntity(const QString& levelId, QPointF scenePos, bool openMenu = true, QPoint screenPos = QPoint());
+    /// A variable dropped on the canvas (dragged from the variables list): Ctrl makes a Get, Alt a Set, otherwise a small menu asks. Returns the new node's guid.
+    QString dropVariable(const QString& symbol, QPointF scenePos, Qt::KeyboardModifiers mods, QPoint screenPos = QPoint(), bool ask = true);
+    /// The names of the variables as the left column lists them (tests).
+    QListWidget* variableList() const { return varList_; }
     /// A click at this viewport position on the constant of an unwired input: toggles a bool, opens the in-node editor otherwise. True when used.
     bool editConstantAt(const QPoint& viewportPos);
     void setConstant(const std::string& guid, const std::string& key, const std::string& value);
@@ -167,6 +172,7 @@ public:
     void undo();
     void redo();
     void removeVariableAt(int row);   // also removes the nodes that use it
+    void refreshVariables();   // the list and the table follow the document
     QString sourceText() const;
     int diagnosticCount() const;
 
@@ -176,7 +182,6 @@ Q_SIGNALS:
 private:
     void buildUi();
     void refreshPalette();
-    void refreshVariables();
     void refreshProperties();
     void markDirty();
     void onSelectionChanged();
@@ -201,6 +206,9 @@ private:
     QWidget* propsHost_ = nullptr;
     QFormLayout* propsForm_ = nullptr;
     QTableWidget* varTable_ = nullptr;
+    QListWidget* varList_ = nullptr;   // the left column's list of variables ("My Blueprint"): add, rename in place, drag onto the canvas
+    void varListMenu(const QPoint& pos);
+    void varListRenamed(QListWidgetItem* item);
     QPlainTextEdit* source_ = nullptr;
     QListWidget* diagList_ = nullptr;
     QLabel* status_ = nullptr;

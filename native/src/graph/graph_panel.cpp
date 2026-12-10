@@ -36,6 +36,10 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QRegularExpression>
+#include <QSignalBlocker>
+#include <QIcon>
+#include <QPixmap>
 #include <QMenu>
 #include <QListWidget>
 #include <QMessageBox>
@@ -52,6 +56,24 @@
 #include <QVBoxLayout>
 
 namespace native::graph {
+
+const char* const kVariableMime = "application/x-mapeditor-graph-variable";
+
+// The variables list: dragging an item carries the variable's name for the canvas to turn into a Get or Set.
+class VarListWidget : public QListWidget {
+public:
+    explicit VarListWidget(QWidget* parent) : QListWidget(parent) {
+        setDragEnabled(true);
+        setDragDropMode(QAbstractItemView::DragOnly);
+        setDefaultDropAction(Qt::CopyAction);
+    }
+protected:
+    QMimeData* mimeData(const QList<QListWidgetItem*>& items) const override {
+        auto* m = new QMimeData();
+        if (!items.isEmpty()) m->setData(QString::fromLatin1(kVariableMime), items.first()->data(Qt::UserRole).toString().toUtf8());
+        return m;
+    }
+};
 
 namespace {
 // One edit of a node's properties or title, as an undo step (typed constants, the properties form, "Reset to default").
@@ -138,8 +160,35 @@ void GraphPanel::buildUi() {
     root->addLayout(bar);
 
     auto* split = new QSplitter(Qt::Horizontal, this);
-    palette_ = new PaletteWidget(split);
-    palette_->setMinimumWidth(160);
+    auto* left = new QWidget(split);
+    auto* leftLay = new QVBoxLayout(left);
+    leftLay->setContentsMargins(0, 0, 0, 0);
+    leftLay->setSpacing(2);
+    {   // variables, as in Unreal's My Blueprint: + to add, double-click to rename, drag onto the canvas for a Get or Set, right-click for the rest
+        auto* head = new QHBoxLayout;
+        auto* title = new QLabel(tr("<b>Variables</b>"), left);
+        auto* plus = new QToolButton(left);
+        plus->setText(QStringLiteral("+"));
+        plus->setToolTip(tr("New variable"));
+        head->addWidget(title);
+        head->addStretch(1);
+        head->addWidget(plus);
+        leftLay->addLayout(head);
+        varList_ = new VarListWidget(left);
+        varList_->setMaximumHeight(130);
+        varList_->setContextMenuPolicy(Qt::CustomContextMenu);
+        varList_->setToolTip(tr("Double-click to rename. Drag onto the graph: Ctrl for Get, Alt for Set. Right-click for type and more."));
+        leftLay->addWidget(varList_);
+        connect(plus, &QToolButton::clicked, this, [this] {
+            addVariable();
+            if (QListWidgetItem* it = varList_->item(varList_->count() - 1)) { varList_->setCurrentItem(it); varList_->editItem(it); }
+        });
+        connect(varList_, &QListWidget::itemChanged, this, [this](QListWidgetItem* it) { varListRenamed(it); });
+        connect(varList_, &QListWidget::customContextMenuRequested, this, [this](const QPoint& p) { varListMenu(p); });
+    }
+    palette_ = new PaletteWidget(left);
+    leftLay->addWidget(palette_, 1);
+    left->setMinimumWidth(160);
     {   // canvas: the editor's neutral dark grey (between darkTokens bg1 and bg2), lighter fine grid, darker coarse grid; nodes are darker than the ground
         QtNodes::GraphicsViewStyle gv;
         gv.BackgroundColor = QColor(37, 38, 41);
@@ -207,7 +256,7 @@ void GraphPanel::buildUi() {
 
     // a node chosen in the palette lands at the middle of the view, nudged away from any node already there
     connect(palette_, &PaletteWidget::chosen, this, [this](const rgraph::PaletteEntry& e) { addNodeUndoable(e); });
-    split->addWidget(palette_);
+    split->addWidget(left);
     split->addWidget(view_);
     split->addWidget(tabs_);
     split->setStretchFactor(1, 1);
@@ -536,6 +585,19 @@ void GraphPanel::refreshProperties() {
 void GraphPanel::refreshVariables() {
     const bool was = busy_;
     busy_ = true;
+    if (varList_) {
+        const QSignalBlocker block(varList_);
+        varList_->clear();
+        for (const rgraph::Variable& v : doc_->variables) {
+            auto* it = new QListWidgetItem(QString::fromStdString(v.symbol), varList_);
+            it->setData(Qt::UserRole, QString::fromStdString(v.symbol));
+            it->setFlags(it->flags() | Qt::ItemIsEditable | Qt::ItemIsDragEnabled);
+            QPixmap swatch(12, 12);
+            swatch.fill(look::typeColor(QString::fromStdString(v.type)));
+            it->setIcon(QIcon(swatch));
+            it->setToolTip(QStringLiteral("%1 = %2%3").arg(QString::fromStdString(v.type), QString::fromStdString(v.defaultText.empty() ? std::string("0") : v.defaultText), v.expose ? tr("  (exposed)") : QString()));
+        }
+    }
     varTable_->setRowCount(0);
     for (const rgraph::Variable& v : doc_->variables) {
         const int r = varTable_->rowCount();
@@ -682,6 +744,84 @@ void GraphPanel::removeVariableAt(int r) {
     refreshVariables();
     refreshPalette();
     markDirty();
+}
+
+void GraphPanel::varListRenamed(QListWidgetItem* item) {
+    const int row = varList_->row(item);
+    if (busy_ || row < 0 || static_cast<size_t>(row) >= doc_->variables.size()) return;
+    const QString name = item->text().trimmed();
+    const QString old = item->data(Qt::UserRole).toString();
+    const bool valid = QRegularExpression(QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*$")).match(name).hasMatch();
+    if (name != old && valid && !doc_->FindVariable(name.toStdString())) varTable_->item(row, 0)->setText(name);   // the table's edit renames the nodes too
+    else if (name != old) status_->setText(valid ? tr("A variable called %1 exists already").arg(name) : tr("A variable's name uses letters, digits and _ and does not start with a digit"));
+    refreshVariables();
+}
+
+void GraphPanel::varListMenu(const QPoint& pos) {
+    QListWidgetItem* item = varList_->itemAt(pos);
+    QMenu menu(this);
+    if (!item) {
+        connect(menu.addAction(tr("New variable")), &QAction::triggered, this, [this] { addVariable(); });
+        menu.exec(varList_->viewport()->mapToGlobal(pos));
+        return;
+    }
+    const int row = varList_->row(item);
+    if (row < 0 || static_cast<size_t>(row) >= doc_->variables.size()) return;
+    const rgraph::Variable v = doc_->variables[static_cast<size_t>(row)];
+    const auto place = [this, v](const char* kind) {
+        for (const rgraph::PaletteEntry& e : lib_.Palette(*doc_))
+            if (e.kind == kind && e.props.count("var") && e.props.at("var") == v.symbol) { addNodeUndoable(e); return; }
+    };
+    connect(menu.addAction(tr("Get %1").arg(QString::fromStdString(v.symbol))), &QAction::triggered, this, [place] { place("var.get"); });
+    connect(menu.addAction(tr("Set %1").arg(QString::fromStdString(v.symbol))), &QAction::triggered, this, [place] { place("var.set"); });
+    menu.addSeparator();
+    QMenu* types = menu.addMenu(tr("Type"));
+    for (const char* t : kTypes) {
+        QAction* a = types->addAction(QString::fromLatin1(t));
+        a->setCheckable(true);
+        a->setChecked(v.type == t);
+        connect(a, &QAction::triggered, this, [this, row, t] {
+            static_cast<QComboBox*>(varTable_->cellWidget(row, 1))->setCurrentText(QString::fromLatin1(t));
+            refreshVariables();
+        });
+    }
+    QAction* ex = menu.addAction(tr("Exposed in the level editor"));
+    ex->setCheckable(true);
+    ex->setChecked(v.expose);
+    connect(ex, &QAction::triggered, this, [this, row](bool on) {
+        static_cast<QCheckBox*>(varTable_->cellWidget(row, 3))->setChecked(on);
+        refreshVariables();
+    });
+    menu.addAction(tr("Rename"), this, [this, item] { varList_->editItem(item); });
+    menu.addSeparator();
+    connect(menu.addAction(tr("Delete")), &QAction::triggered, this, [this, row, v] {
+        int uses = 0;
+        for (const rgraph::Node& n : doc_->nodes) if ((n.kind == "var.get" || n.kind == "var.set") && n.Prop("var") == v.symbol) ++uses;
+        if (uses > 0 && QMessageBox::question(this, tr("Delete variable"), tr("%1 is used by %2 node(s). Delete the variable and those nodes?").arg(QString::fromStdString(v.symbol)).arg(uses)) != QMessageBox::Yes) return;
+        removeVariableAt(row);
+    });
+    menu.exec(varList_->viewport()->mapToGlobal(pos));
+}
+
+QString GraphPanel::dropVariable(const QString& symbol, QPointF scenePos, Qt::KeyboardModifiers mods, QPoint screenPos, bool ask) {
+    if (!doc_->FindVariable(symbol.toStdString())) return QString();
+    const auto entry = [&](const char* kind) {
+        for (const rgraph::PaletteEntry& e : lib_.Palette(*doc_))
+            if (e.kind == kind && e.props.count("var") && e.props.at("var") == symbol.toStdString()) return e;
+        return rgraph::PaletteEntry();
+    };
+    bool set = mods.testFlag(Qt::AltModifier);
+    if (!set && !mods.testFlag(Qt::ControlModifier) && ask) {   // no key held: ask, like Unreal's Get / Set menu
+        QMenu menu(this);
+        QAction* get = menu.addAction(tr("Get %1").arg(symbol));
+        QAction* setA = menu.addAction(tr("Set %1").arg(symbol));
+        QAction* chosen = menu.exec(screenPos.isNull() ? QCursor::pos() : screenPos);
+        if (!chosen) return QString();
+        set = chosen == setA;
+        Q_UNUSED(get);
+    }
+    const rgraph::PaletteEntry e = entry(set ? "var.set" : "var.get");
+    return e.kind.empty() ? QString() : placeEntry(e, scenePos);
 }
 
 void GraphPanel::variableEdited(int row, int col) {
@@ -838,6 +978,22 @@ void GraphPanel::showEvent(QShowEvent* event) {
 bool GraphPanel::eventFilter(QObject* watched, QEvent* event) {
     if (view_ && watched == view_->viewport()) {
         const QString mime = QStringLiteral("application/x-mapeditor-entity");
+        const QString varMime = QString::fromLatin1(kVariableMime);
+        if (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove) {
+            auto* de = static_cast<QDropEvent*>(event);
+            if (de->mimeData()->hasFormat(varMime)) { de->setDropAction(Qt::CopyAction); de->accept(); return true; }
+        } else if (event->type() == QEvent::Drop) {
+            auto* de = static_cast<QDropEvent*>(event);
+            if (de->mimeData()->hasFormat(varMime)) {
+                const QString sym = QString::fromUtf8(de->mimeData()->data(varMime));
+                const QPointF at = view_->mapToScene(de->position().toPoint());
+                const QPoint global = view_->viewport()->mapToGlobal(de->position().toPoint());
+                de->setDropAction(Qt::CopyAction);
+                de->accept();
+                dropVariable(sym, at, de->modifiers(), global);
+                return true;
+            }
+        }
         if (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove) {
             auto* de = static_cast<QDropEvent*>(event);
             if (de->mimeData()->hasFormat(mime)) { de->setDropAction(Qt::CopyAction); de->accept(); return true; }

@@ -10,6 +10,7 @@
 #include <QCoreApplication>
 #include <QGraphicsView>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMimeData>
 #include <QDropEvent>
 #include <QTest>
@@ -1364,4 +1365,40 @@ TEST_CASE("graph: an entity dropped from the outliner becomes its reference") {
     QCoreApplication::sendEvent(view->viewport(), &enter);
     CHECK(enter.isAccepted());
     delete data;
+}
+
+// P1-4: the variables list in the left column: add, rename in place (the nodes follow), drag onto the canvas for a Get or Set.
+TEST_CASE("graph: the variables list adds, renames and drops Get and Set nodes") {
+    graph::GraphPanel p;
+    p.resize(1000, 600);
+    p.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&p));
+    QListWidget* list = p.variableList();
+    REQUIRE(list);
+    CHECK(list->count() == 0);
+    p.document().variables.push_back({"Health", "int32", "100", false});
+    p.refreshVariables();
+    REQUIRE(list->count() == 1);
+    CHECK(list->item(0)->text() == "Health");
+    // drop with Ctrl: a Get; with Alt: a Set
+    const QString get = p.dropVariable(QStringLiteral("Health"), QPointF(0, 0), Qt::ControlModifier, QPoint(), false);
+    const QString set = p.dropVariable(QStringLiteral("Health"), QPointF(0, 100), Qt::AltModifier, QPoint(), false);
+    REQUIRE(!get.isEmpty());
+    REQUIRE(!set.isEmpty());
+    CHECK(p.document().FindNode(get.toStdString())->kind == "var.get");
+    CHECK(p.document().FindNode(set.toStdString())->kind == "var.set");
+    CHECK(p.dropVariable(QStringLiteral("Nope"), QPointF(0, 0), Qt::ControlModifier, QPoint(), false).isEmpty());
+    // rename in place: the nodes follow
+    list->item(0)->setText(QStringLiteral("Hit Points"));   // not an identifier: refused
+    CHECK(p.document().variables[0].symbol == "Health");
+    list->item(0)->setText(QStringLiteral("Hitpoints"));
+    CHECK(p.document().variables[0].symbol == "Hitpoints");
+    CHECK(p.document().FindNode(get.toStdString())->Prop("var") == "Hitpoints");
+    CHECK(list->item(0)->text() == "Hitpoints");
+    // the drag carries the name
+    list->setCurrentRow(0);
+    QMimeData* m = list->model()->mimeData({list->model()->index(0, 0)});
+    REQUIRE(m);
+    CHECK(m->data(QStringLiteral("application/x-mapeditor-graph-variable")) == "Hitpoints");
+    delete m;
 }
