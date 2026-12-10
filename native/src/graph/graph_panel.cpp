@@ -298,6 +298,7 @@ void GraphPanel::rebuildScene() {
     scene_->openCategory = [this] { QString c; fullPalette(&c); return c; };
     scene_->onChosen = [this](const rgraph::PaletteEntry& e, QPointF pos) { placeEntry(e, pos); };
     scene_->pinMenu = [this](QtNodes::NodeId n, QtNodes::PortType t, QtNodes::PortIndex i) { return pinMenu(n, t, i); };
+    scene_->extendNodeMenu = [this](QMenu* m, QtNodes::NodeId n) { addPinActions(m, n); };
     view_->setScene(scene_.get());
     view_->viewport()->installEventFilter(this);   // clicks on the constants of nodes (editConstantAt)
     view_->viewport()->setAcceptDrops(true);   // an entity dragged from the Outliner
@@ -729,7 +730,29 @@ QMenu* GraphPanel::pinMenu(QtNodes::NodeId id, QtNodes::PortType type, QtNodes::
             connect(menu->addAction(tr("Promote to variable")), &QAction::triggered, this, [this, guid, pin] { promoteToVariable(QString::fromStdString(guid), QString::fromStdString(pin.name)); });
         }
     }
+    addPinActions(menu, id);
     return menu;
+}
+
+void GraphPanel::addPinActions(QMenu* menu, QtNodes::NodeId id) {
+    const rgraph::Node* n = model_->nodeOf(id);
+    if (!n) return;
+    const bool counted = n->kind == "flow.sequence" || n->kind == "flow.switch" || (n->kind == "flow.parallel" && n->Prop("mode") != "branch");
+    if (!counted) return;
+    const std::string guid = n->guid;
+    const int count = std::max(1, std::min(16, std::atoi(n->Prop("count", "2").c_str())));
+    menu->addSeparator();
+    QAction* add = menu->addAction(n->kind == "flow.switch" ? tr("Add case") : tr("Add pin"));
+    add->setEnabled(count < 16);
+    connect(add, &QAction::triggered, this, [this, guid, count] { setCount(guid, count + 1); });
+    QAction* rem = menu->addAction(tr("Remove last pin"));
+    rem->setEnabled(count > 1);
+    connect(rem, &QAction::triggered, this, [this, guid, count] { setCount(guid, count - 1); });
+}
+
+void GraphPanel::setCount(const std::string& guid, int count) {
+    editNode(guid, tr("Change pins"), [count](rgraph::Node& x) { x.props["count"] = std::to_string(count); });
+    // wires of a pin that no longer exists go with it (the model drops them when the node changes)
 }
 
 void GraphPanel::addNodeUndoable(const rgraph::PaletteEntry& e) {

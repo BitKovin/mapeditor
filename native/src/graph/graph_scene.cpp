@@ -59,7 +59,12 @@ QMenu* GraphScene::createStdMenu(QPointF scenePos) {
             break;
         }
     }
-    return QtNodes::BasicGraphicsScene::createStdMenu(scenePos);
+    QMenu* menu = QtNodes::BasicGraphicsScene::createStdMenu(scenePos);
+    if (extendNodeMenu) {
+        for (QGraphicsItem* item : items(scenePos))
+            if (auto* ngo = qgraphicsitem_cast<QtNodes::NodeGraphicsObject*>(item)) { extendNodeMenu(menu, ngo->nodeId()); break; }
+    }
+    return menu;
 }
 
 } // namespace native::graph

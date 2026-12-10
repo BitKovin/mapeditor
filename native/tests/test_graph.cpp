@@ -1461,3 +1461,31 @@ TEST_CASE("graph: the compile chip says Compiled, warnings or errors") {
     p.regenerateNow();
     CHECK(p.statusChipText().contains("error"));
 }
+
+// P1-8: Sequence, Switch and Parallel get and lose pins from their right-click menu, each one undo step.
+TEST_CASE("graph: a sequence node gets and loses pins from its menu") {
+    graph::GraphPanel p;
+    const QString seq = p.addNode("flow.sequence", {});
+    REQUIRE(!seq.isEmpty());
+    auto* scene = dynamic_cast<graph::GraphScene*>(p.findChild<QGraphicsView*>()->scene());
+    auto* model = dynamic_cast<graph::RGraphModel*>(&scene->graphModel());
+    const auto id = model->idOf(seq.toStdString());
+    const auto outs = [&] { return model->pinsOf(id, false).size(); };
+    const size_t before = outs();
+    QMenu menu;
+    REQUIRE(scene->extendNodeMenu);
+    scene->extendNodeMenu(&menu, id);
+    QAction* add = nullptr;
+    for (QAction* a : menu.actions()) if (a->text() == "Add pin") add = a;
+    REQUIRE(add);
+    add->trigger();
+    CHECK(outs() == before + 1);
+    p.undo();
+    CHECK(outs() == before);
+    p.redo();
+    CHECK(outs() == before + 1);
+    QMenu menu2;
+    scene->extendNodeMenu(&menu2, id);
+    for (QAction* a : menu2.actions()) if (a->text() == "Remove last pin") a->trigger();
+    CHECK(outs() == before);
+}

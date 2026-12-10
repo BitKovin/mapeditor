@@ -169,6 +169,9 @@ public:
     QString promoteToVariable(const QString& guid, const QString& pin);
     /// The right-click menu of a pin: break its links (all, or one), promote it to a variable, reset its constant. Every action is one undo step.
     QMenu* pinMenu(QtNodes::NodeId node, QtNodes::PortType type, QtNodes::PortIndex index);
+    /// "Add pin" / "Remove last pin" for the nodes that have a count (Sequence, Switch, Parallel); one undo step each.
+    void addPinActions(QMenu* menu, QtNodes::NodeId node);
+    void setCount(const std::string& guid, int count);
     /// An input gets a new variable (its constant as the default) and a Get node wired in. Returns the variable's symbol.
     QString promoteInputToVariable(QtNodes::NodeId node, QtNodes::PortIndex index);
     void addNodeUndoable(const rgraph::PaletteEntry& e);   // what the palette does

@@ -26,6 +26,8 @@ public:
     /// A right-click on a node: over one of its pins the panel's pin menu (break links, promote to variable, reset), else the standard node menu.
     QMenu* createStdMenu(QPointF scenePos) override;
     std::function<QMenu*(QtNodes::NodeId, QtNodes::PortType, QtNodes::PortIndex)> pinMenu;
+    /// Adds the panel's own entries (add or remove a pin ...) to the menu of the node under the cursor.
+    std::function<void(QMenu*, QtNodes::NodeId)> extendNodeMenu;
     QtNodes::NodeId addEntry(const rgraph::PaletteEntry& e, QPointF scenePos);
 
 private:
