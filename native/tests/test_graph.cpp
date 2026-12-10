@@ -10,6 +10,8 @@
 #include <QCoreApplication>
 #include <QGraphicsView>
 #include <QLineEdit>
+#include <QMimeData>
+#include <QDropEvent>
 #include <QTest>
 #include <QTreeWidget>
 #include <QDebug>
@@ -1328,4 +1330,38 @@ TEST_CASE("graph: a dragged wire is known to the scene and a refused pin says wh
     QCoreApplication::processEvents();
     for (QWidget* w : QApplication::topLevelWidgets()) if (w->isVisible() && w->windowFlags().testFlag(Qt::Popup)) w->close();
     CHECK(scene->draftConnection() == nullptr);
+}
+
+// P1-3: an entity dragged from the Outliner onto the canvas becomes (or finds) its reference node.
+TEST_CASE("graph: an entity dropped from the outliner becomes its reference") {
+    graph::GraphPanel p;
+    p.resize(900, 600);
+    p.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&p));
+    p.findEntity = [](const QString& id, graph::EntityInfo& info) {
+        if (id != QLatin1String("e_55")) return false;
+        info = graph::EntityInfo{id, QStringLiteral("func_door"), QStringLiteral("cellDoor")};
+        return true;
+    };
+    CHECK(p.dropEntity(QStringLiteral("nope"), QPointF(0, 0), false).isEmpty());
+    const size_t before = p.document().nodes.size();
+    const QString g = p.dropEntity(QStringLiteral("e_55"), QPointF(100, 100), false);
+    REQUIRE(!g.isEmpty());
+    CHECK(p.document().nodes.size() == before + 1);
+    const rgraph::Node* n = p.document().FindNode(g.toStdString());
+    REQUIRE(n);
+    CHECK(n->kind == "entity.ref");
+    CHECK(n->Prop("id") == "e_55");
+    CHECK(n->title == "cellDoor");
+    // the same entity again: the existing reference
+    CHECK(p.dropEntity(QStringLiteral("e_55"), QPointF(300, 300), false) == g);
+    CHECK(p.document().nodes.size() == before + 1);
+    // the drop event itself, as the outliner sends it
+    auto* view = p.findChild<QGraphicsView*>();
+    auto* data = new QMimeData();
+    data->setData(QStringLiteral("application/x-mapeditor-entity"), QByteArray("e_55"));
+    QDragEnterEvent enter(QPoint(50, 50), Qt::CopyAction, data, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(view->viewport(), &enter);
+    CHECK(enter.isAccepted());
+    delete data;
 }

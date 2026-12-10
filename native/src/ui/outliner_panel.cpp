@@ -4,6 +4,8 @@
 #include <QAbstractListModel>
 #include <QApplication>
 #include <QContextMenuEvent>
+#include <QDrag>
+#include <QMimeData>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -149,11 +151,33 @@ void OutlinerView::mousePressEvent(QMouseEvent* e) {
         int part = 0;
         if (row.foldable && parts.fold.contains(pos)) part = 1;
         else if (parts.eye.contains(pos)) part = 2;
+        pressRow_ = part == 0 ? index.row() : -1;
+        pressPos_ = pos;
         emit rowPressed(index.row(), part, e->modifiers());
         e->accept();
         return;
     }
     QListView::mousePressEvent(e);
+}
+
+void OutlinerView::mouseMoveEvent(QMouseEvent* e) {
+    if ((e->buttons() & Qt::LeftButton) && pressRow_ >= 0 && (e->position().toPoint() - pressPos_).manhattanLength() >= QApplication::startDragDistance()) {
+        const auto* m = static_cast<const OutlinerRowModel*>(model());
+        const int row = pressRow_;
+        pressRow_ = -1;
+        if (row < static_cast<int>(m->rows.size()) && !m->rows[static_cast<size_t>(row)].entityId.empty()) {
+            const tools::OutlinerRow& r = m->rows[static_cast<size_t>(row)];
+            auto* data = new QMimeData();
+            data->setData(QString::fromLatin1(kEntityMime), QByteArray::fromStdString(r.entityId));
+            data->setText(QString::fromStdString(r.entityId));
+            auto* drag = new QDrag(this);
+            drag->setMimeData(data);
+            drag->exec(Qt::CopyAction);
+        }
+        e->accept();
+        return;
+    }
+    QListView::mouseMoveEvent(e);
 }
 
 void OutlinerView::contextMenuEvent(QContextMenuEvent* e) {

@@ -26,12 +26,18 @@ class OutlinerView : public QListView {
     Q_OBJECT
 public:
     using QListView::QListView;
+    /// MIME type of a drag from a row: the entity's level id as UTF-8 (the Graph canvas takes it as a reference to that entity).
+    static constexpr const char* kEntityMime = "application/x-mapeditor-entity";
 signals:
     void rowPressed(int row, int part, Qt::KeyboardModifiers mods);   // part: 0 the row, 1 its fold arrow, 2 its eye
     void contextRequested(const QPoint& globalPos);
 protected:
     void mousePressEvent(QMouseEvent* e) override;
+    void mouseMoveEvent(QMouseEvent* e) override;
     void contextMenuEvent(QContextMenuEvent* e) override;
+private:
+    QPoint pressPos_;
+    int pressRow_ = -1;
 };
 
 class OutlinerPanel : public QWidget {

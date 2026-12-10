@@ -15,6 +15,9 @@
 
 #include <QApplication>
 #include <QMouseEvent>
+#include <QCursor>
+#include <QDropEvent>
+#include <QMimeData>
 #include <QUuid>
 #include <algorithm>
 #include <QComboBox>
@@ -242,6 +245,7 @@ void GraphPanel::rebuildScene() {
     scene_->pinMenu = [this](QtNodes::NodeId n, QtNodes::PortType t, QtNodes::PortIndex i) { return pinMenu(n, t, i); };
     view_->setScene(scene_.get());
     view_->viewport()->installEventFilter(this);   // clicks on the constants of nodes (editConstantAt)
+    view_->viewport()->setAcceptDrops(true);   // an entity dragged from the Outliner
     connect(scene_.get(), &QtNodes::BasicGraphicsScene::connectionDroppedOnEmpty, this, &GraphPanel::offerNodesFor);
     const auto touch = [this] { if (!busy_) markDirty(); };
     connect(model_.get(), &QtNodes::AbstractGraphModel::nodeCreated, this, touch);
@@ -832,6 +836,24 @@ void GraphPanel::showEvent(QShowEvent* event) {
 }
 
 bool GraphPanel::eventFilter(QObject* watched, QEvent* event) {
+    if (view_ && watched == view_->viewport()) {
+        const QString mime = QStringLiteral("application/x-mapeditor-entity");
+        if (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove) {
+            auto* de = static_cast<QDropEvent*>(event);
+            if (de->mimeData()->hasFormat(mime)) { de->setDropAction(Qt::CopyAction); de->accept(); return true; }
+        } else if (event->type() == QEvent::Drop) {
+            auto* de = static_cast<QDropEvent*>(event);
+            if (de->mimeData()->hasFormat(mime)) {
+                const QString id = QString::fromUtf8(de->mimeData()->data(mime));
+                const QPointF at = view_->mapToScene(de->position().toPoint());
+                const QPoint global = view_->viewport()->mapToGlobal(de->position().toPoint());
+                de->setDropAction(Qt::CopyAction);
+                de->accept();
+                dropEntity(id, at, true, global);
+                return true;
+            }
+        }
+    }
     if (view_ && watched == view_->viewport() && event->type() == QEvent::MouseButtonPress) {
         auto* me = static_cast<QMouseEvent*>(event);
         if (me->button() == Qt::LeftButton && me->modifiers() == Qt::NoModifier && editConstantAt(me->pos())) return true;
@@ -953,6 +975,27 @@ QString GraphPanel::addConnectedNodeImpl(const rgraph::PaletteEntry& entry, QtNo
         else connectPins(QString::fromStdString(fresh.guid), QString::fromStdString(pin), QString::fromStdString(fromGuid), QString::fromStdString(dragged.name));
     }
     return QString::fromStdString(fresh.guid);
+}
+
+QString GraphPanel::dropEntity(const QString& levelId, QPointF scenePos, bool openMenu, QPoint screenPos) {
+    EntityInfo info;
+    if (!findEntity || !findEntity(levelId, info) || info.levelId.isEmpty()) return QString();
+    QString guid;
+    for (const rgraph::Node& n : doc_->nodes)
+        if (n.kind == "entity.ref" && n.Prop("id") == info.levelId.toStdString()) { guid = QString::fromStdString(n.guid); break; }   // one reference per entity
+    if (guid.isEmpty()) {
+        for (const rgraph::PaletteEntry& e : entityEntries(info))
+            if (e.kind == "entity.ref") { guid = placeEntry(e, scenePos); break; }
+    }
+    if (guid.isEmpty()) return QString();
+    selectNode(guid);
+    const QtNodes::NodeId id = model_->idOf(guid.toStdString());
+    if (openMenu && id != QtNodes::InvalidNodeId) {
+        const QSize sz = scene_->nodeGeometry().size(id);
+        const QPointF at = model_->nodeData(id, QtNodes::NodeRole::Position).toPointF();
+        offerNodesFor(id, QtNodes::PortType::Out, 0, at + QPointF(sz.width() + 60, 0), screenPos.isNull() ? QCursor::pos() : screenPos);
+    }
+    return guid;
 }
 
 void GraphPanel::offerNodesFor(QtNodes::NodeId node, QtNodes::PortType type, QtNodes::PortIndex index, QPointF scenePos, QPoint screenPos) {

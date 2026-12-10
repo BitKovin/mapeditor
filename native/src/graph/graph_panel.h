@@ -107,6 +107,9 @@ public:
     /// Adds the node at scenePos and wires its first fitting pin to the port. Returns the new node's guid.
     QString addConnectedNode(const rgraph::PaletteEntry& e, QtNodes::NodeId node, QtNodes::PortType type, QtNodes::PortIndex index, QPointF scenePos);
     void offerNodesFor(QtNodes::NodeId node, QtNodes::PortType type, QtNodes::PortIndex index, QPointF scenePos, QPoint screenPos);
+    /// An entity dropped on the canvas (dragged from the Outliner): its reference node, made or found, and (openMenu) the entity's events and functions
+    /// at the drop point, like Unreal's Level Blueprint. Returns the reference node's guid, "" when the id is unknown.
+    QString dropEntity(const QString& levelId, QPointF scenePos, bool openMenu = true, QPoint screenPos = QPoint());
     /// A click at this viewport position on the constant of an unwired input: toggles a bool, opens the in-node editor otherwise. True when used.
     bool editConstantAt(const QPoint& viewportPos);
     void setConstant(const std::string& guid, const std::string& key, const std::string& value);
