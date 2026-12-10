@@ -1128,7 +1128,13 @@ TEST_CASE("graph: editing a constant keeps the undo history") {
     REQUIRE(p.document().nodes.size() == before + 1);
     p.setConstant(p.document().nodes.back().guid, "Seconds", "3.5");
     CHECK(p.document().nodes.back().Prop("Seconds") == "3.5");
-    p.undo();   // still undoes the added node
+    p.undo();   // the edit is a step of its own: the old value is back, the node stays
+    CHECK(p.document().nodes.size() == before + 1);
+    CHECK(p.document().nodes.back().Prop("Seconds") != "3.5");
+    p.redo();
+    CHECK(p.document().nodes.back().Prop("Seconds") == "3.5");
+    p.undo();
+    p.undo();   // and the history before the edit is still there
     CHECK(p.document().nodes.size() == before);
 }
 
@@ -1230,4 +1236,64 @@ TEST_CASE("graph: wires land on labels and node bodies; the search lists each fi
     int binops = 0;
     for (const auto& e : p.entriesFor(id(a), QtNodes::PortType::Out, 0)) if (e.kind == "math.binop" && e.title.find(": ") != std::string::npos) ++binops;
     CHECK(binops == 0);   // symmetric math is listed once
+}
+
+// P1-1: right-click on a pin: break links (all or one), promote to variable, reset to default; each one undo step.
+TEST_CASE("graph: the pin menu breaks links, promotes to a variable and resets") {
+    graph::GraphPanel p;
+    p.document().variables.push_back({"N", "int32", "0", false});
+    const QString src = p.addNode("lit.int32", {});
+    const QString s1 = p.addNode("var.set", {{"var", "N"}}, QPointF(0, 80));
+    const QString s2 = p.addNode("var.set", {{"var", "N"}}, QPointF(0, 160));
+    REQUIRE(p.connectPins(src, "Value", s1, "Value"));
+    REQUIRE(p.connectPins(src, "Value", s2, "Value"));
+    auto* model = dynamic_cast<graph::RGraphModel*>(&dynamic_cast<graph::GraphScene*>(p.findChild<QGraphicsView*>()->scene())->graphModel());
+    REQUIRE(model);
+    const auto find = [](QMenu* m, const QString& part) -> QAction* {
+        for (QAction* a : m->actions()) if (a->text().contains(part)) return a;
+        return nullptr;
+    };
+    // an output with two wires
+    QMenu* m = p.pinMenu(model->idOf(src.toStdString()), QtNodes::PortType::Out, 0);
+    REQUIRE(m);
+    REQUIRE(find(m, "Break all 2 links"));
+    CHECK(find(m, "Break link to"));
+    CHECK(find(m, "Promote to variable"));
+    find(m, "Break link to")->trigger();
+    CHECK(p.document().wires.size() == 1);
+    p.undo();
+    CHECK(p.document().wires.size() == 2);
+    delete m;
+    m = p.pinMenu(model->idOf(src.toStdString()), QtNodes::PortType::Out, 0);
+    find(m, "Break all 2 links")->trigger();
+    CHECK(p.document().wires.empty());
+    p.undo();   // one step for both wires
+    CHECK(p.document().wires.size() == 2);
+    delete m;
+    // an input with a constant: reset and promote
+    p.setConstant(s1.toStdString(), "Value", "5");
+    const auto idS1 = model->idOf(s1.toStdString());
+    const auto ins = model->pinsOf(idS1, true);
+    QtNodes::PortIndex valueIdx = 0;
+    for (size_t i = 0; i < ins.size(); ++i) if (ins[i].name == "Value") valueIdx = static_cast<QtNodes::PortIndex>(i);
+    const size_t nodesBefore = p.document().nodes.size();
+    m = p.pinMenu(idS1, QtNodes::PortType::In, valueIdx);
+    REQUIRE(m);
+    find(m, "Promote to variable")->trigger();
+    REQUIRE(p.document().variables.size() == 2);
+    CHECK(p.document().variables.back().defaultText == "5");
+    CHECK(p.document().nodes.size() == nodesBefore + 1);
+    CHECK(p.document().nodes.back().kind == "var.get");
+    p.undo();
+    CHECK(p.document().nodes.size() == nodesBefore);
+    delete m;
+    m = p.pinMenu(idS1, QtNodes::PortType::In, valueIdx);
+    QAction* reset = find(m, "Reset to default");
+    REQUIRE(reset);
+    CHECK(reset->isEnabled());
+    reset->trigger();
+    CHECK(p.document().FindNode(s1.toStdString())->Prop("Value").empty());
+    p.undo();   // reset is a step too
+    CHECK(p.document().FindNode(s1.toStdString())->Prop("Value") == "5");
+    delete m;
 }

@@ -256,7 +256,7 @@ public:
     /**
      * @brief Creates the default menu when a node is selected.
      */
-    QMenu *createStdMenu(QPointF const scenePos);
+    virtual QMenu *createStdMenu(QPointF const scenePos);
 
     /**
      * @brief Creates the menu when a group is selected.

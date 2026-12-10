@@ -7,6 +7,7 @@
 #include "graph/rgraph_model.h"
 
 #include <QtNodes/internal/UndoCommands.hpp>
+#include <QtNodes/internal/NodeGraphicsObject.hpp>
 
 #include <QMenu>
 #include <QWidgetAction>
@@ -41,6 +42,23 @@ QMenu* GraphScene::createSceneMenu(QPointF scenePos) {
     });
     palette->focusSearch();
     return menu;
+}
+
+QMenu* GraphScene::createStdMenu(QPointF scenePos) {
+    if (pinMenu) {
+        for (QGraphicsItem* item : items(scenePos)) {
+            auto* ngo = qgraphicsitem_cast<QtNodes::NodeGraphicsObject*>(item);
+            if (!ngo) continue;
+            const QPointF local = scenePos - model_.nodeData(ngo->nodeId(), QtNodes::NodeRole::Position).toPointF();
+            for (QtNodes::PortType t : {QtNodes::PortType::In, QtNodes::PortType::Out}) {
+                const QtNodes::PortIndex i = nodeGeometry().checkPortHit(ngo->nodeId(), t, local);
+                if (i == QtNodes::InvalidPortIndex) continue;
+                if (QMenu* m = pinMenu(ngo->nodeId(), t, i)) return m;
+            }
+            break;
+        }
+    }
+    return QtNodes::BasicGraphicsScene::createStdMenu(scenePos);
 }
 
 } // namespace native::graph

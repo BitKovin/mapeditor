@@ -23,6 +23,9 @@ public:
     /// Category opened when the menu shows (the selected entity's section), "" for none.
     std::function<QString()> openCategory;
     QMenu* createSceneMenu(QPointF scenePos) override;
+    /// A right-click on a node: over one of its pins the panel's pin menu (break links, promote to variable, reset), else the standard node menu.
+    QMenu* createStdMenu(QPointF scenePos) override;
+    std::function<QMenu*(QtNodes::NodeId, QtNodes::PortType, QtNodes::PortIndex)> pinMenu;
     QtNodes::NodeId addEntry(const rgraph::PaletteEntry& e, QPointF scenePos);
 
 private:

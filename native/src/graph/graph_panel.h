@@ -110,6 +110,10 @@ public:
     /// A click at this viewport position on the constant of an unwired input: toggles a bool, opens the in-node editor otherwise. True when used.
     bool editConstantAt(const QPoint& viewportPos);
     void setConstant(const std::string& guid, const std::string& key, const std::string& value);
+    /// Changes a node (its props and title) as one undo step; nothing happens when `change` leaves it as it is.
+    void editNode(const std::string& guid, const QString& text, const std::function<void(rgraph::Node&)>& change);
+    /// Puts a node's props and title back to a stored state (the undo commands call this).
+    void applyNodeState(const std::string& guid, const std::map<std::string, std::string>& props, const std::string& title);
     /// Writes the generated script to <gameRoot>/scripts/<name>.g.rscript, where the logic_graph entity finds it ("scripts/<name>.g.rscript").
     /// True when there is nothing to publish (no saved graph) or it was written; false when the graph has errors or the write failed.
     bool publishScript(const QString& root, QString* error = nullptr);
@@ -152,6 +156,10 @@ public:
     bool ungroupSelection();
     /// The "not available here" quick-fix: stores output `pin` of node `guid` in a new variable; returns its name ("" = not possible).
     QString promoteToVariable(const QString& guid, const QString& pin);
+    /// The right-click menu of a pin: break its links (all, or one), promote it to a variable, reset its constant. Every action is one undo step.
+    QMenu* pinMenu(QtNodes::NodeId node, QtNodes::PortType type, QtNodes::PortIndex index);
+    /// An input gets a new variable (its constant as the default) and a Get node wired in. Returns the variable's symbol.
+    QString promoteInputToVariable(QtNodes::NodeId node, QtNodes::PortIndex index);
     void addNodeUndoable(const rgraph::PaletteEntry& e);   // what the palette does
     void undo();
     void redo();

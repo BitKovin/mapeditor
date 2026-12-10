@@ -33,6 +33,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPlainTextEdit>
@@ -48,6 +49,25 @@
 #include <QVBoxLayout>
 
 namespace native::graph {
+
+namespace {
+// One edit of a node's properties or title, as an undo step (typed constants, the properties form, "Reset to default").
+class SetNodeCommand : public QUndoCommand {
+public:
+    using Props = std::map<std::string, std::string>;
+    SetNodeCommand(GraphPanel* panel, std::string guid, Props before, std::string beforeTitle, Props after, std::string afterTitle, const QString& text)
+        : QUndoCommand(text), panel_(panel), guid_(std::move(guid)), before_(std::move(before)), beforeTitle_(std::move(beforeTitle)), after_(std::move(after)), afterTitle_(std::move(afterTitle)) {}
+    void undo() override { panel_->applyNodeState(guid_, before_, beforeTitle_); }
+    void redo() override { panel_->applyNodeState(guid_, after_, afterTitle_); }
+private:
+    GraphPanel* panel_;
+    std::string guid_;
+    Props before_;
+    std::string beforeTitle_;
+    Props after_;
+    std::string afterTitle_;
+};
+} // namespace
 
 namespace {
 
@@ -219,6 +239,7 @@ void GraphPanel::rebuildScene() {
     scene_->paletteSource = [this] { return fullPalette(); };
     scene_->openCategory = [this] { QString c; fullPalette(&c); return c; };
     scene_->onChosen = [this](const rgraph::PaletteEntry& e, QPointF pos) { placeEntry(e, pos); };
+    scene_->pinMenu = [this](QtNodes::NodeId n, QtNodes::PortType t, QtNodes::PortIndex i) { return pinMenu(n, t, i); };
     view_->setScene(scene_.get());
     view_->viewport()->installEventFilter(this);   // clicks on the constants of nodes (editConstantAt)
     connect(scene_.get(), &QtNodes::BasicGraphicsScene::connectionDroppedOnEmpty, this, &GraphPanel::offerNodesFor);
@@ -381,25 +402,15 @@ void GraphPanel::refreshProperties() {
 
     auto* title = new QLineEdit(QString::fromStdString(n->title), propsHost_);
     connect(title, &QLineEdit::editingFinished, this, [this, guid, title] {
-        if (rgraph::Node* x = doc_->FindNode(guid)) { x->title = title->text().toStdString(); markDirty(); model_->nodeChanged(guid); }
+        const std::string t = title->text().toStdString();
+        editNode(guid, tr("Rename node"), [t](rgraph::Node& x) { x.title = t; });
     });
     propsForm_->addRow(tr("Title"), title);
     propsForm_->addRow(tr("Code name"), new QLabel(QString::fromStdString(n->symbol), propsHost_));
     propsForm_->addRow(tr("Kind"), new QLabel(QString::fromStdString(n->kind), propsHost_));
 
-    const auto setProp = [this, guid](const std::string& key, const std::string& value, bool pinsChange) {
-        if (rgraph::Node* x = doc_->FindNode(guid)) {
-            x->props[key] = value;
-            markDirty();
-            if (key == "params" || key == "returns") {   // Call nodes take their inputs from the event's parameters
-                std::vector<std::string> calls;
-                for (const rgraph::Node& m : doc_->nodes) if (m.kind == "flow.call") calls.push_back(m.guid);
-                busy_ = true;
-                for (const std::string& g : calls) model_->nodeChanged(g);
-                busy_ = false;
-            }
-            if (pinsChange) { busy_ = true; model_->nodeChanged(guid); selectNode(QString::fromStdString(guid)); busy_ = false; refreshProperties(); }
-        }
+    const auto setProp = [this, guid](const std::string& key, const std::string& value, bool) {
+        editNode(guid, tr("Change %1").arg(QString::fromStdString(key)), [key, value](rgraph::Node& x) { x.props[key] = value; });
     };
     if (n->kind == "flow.sequence" || n->kind == "flow.switch" || (n->kind == "flow.parallel" && n->Prop("mode") != "branch")) {
         auto* sp = new QSpinBox(propsHost_);
@@ -558,12 +569,87 @@ QString GraphPanel::promoteToVariable(const QString& guid, const QString& pin) {
     if (sym.empty()) return {};
     busy_ = true;
     model_->reset();   // the scene is rebuilt from the document
+    scene_->undoStack().clear();   // the rebuilt scene may number its nodes anew: older steps would point at other nodes
     busy_ = false;
     refreshVariables();
     refreshPalette();
     markDirty();
     regenerateNow();
     return QString::fromStdString(sym);
+}
+
+QString GraphPanel::promoteInputToVariable(QtNodes::NodeId id, QtNodes::PortIndex index) {
+    const rgraph::Node* node = model_->nodeOf(id);
+    const auto pins = model_->pinsOf(id, true);
+    if (!node || index >= pins.size() || pins[index].IsExec()) return {};
+    const rgraph::PinInfo pin = pins[index];
+    const std::string guid = node->guid;
+    rgraph::Variable v;
+    int i = static_cast<int>(doc_->variables.size()) + 1;
+    do { v.symbol = "Variable" + std::to_string(i++); } while (doc_->FindVariable(v.symbol));
+    v.type = pin.type;
+    v.defaultText = !node->Prop(pin.name).empty() ? node->Prop(pin.name) : pin.defaultText;
+    const QPointF at = model_->nodeData(id, QtNodes::NodeRole::Position).toPointF() - QPointF(190, 0);
+    doc_->variables.push_back(v);
+    refreshVariables();
+    refreshPalette();
+    rgraph::PaletteEntry get;
+    for (const rgraph::PaletteEntry& e : lib_.Palette(*doc_)) if (e.kind == "var.get" && e.props.count("var") && e.props.at("var") == v.symbol) get = e;
+    if (get.kind.empty()) return {};
+    scene_->undoStack().beginMacro(tr("Promote to variable"));
+    const size_t before = doc_->nodes.size();
+    scene_->addEntry(get, at);
+    if (doc_->nodes.size() == before + 1) {
+        const rgraph::Node fresh = doc_->nodes.back();
+        for (const rgraph::PinInfo& p : lib_.PinsOf(fresh, *doc_))
+            if (!p.input && !p.IsExec()) { connectPins(QString::fromStdString(fresh.guid), QString::fromStdString(p.name), QString::fromStdString(guid), QString::fromStdString(pin.name)); break; }
+    }
+    scene_->undoStack().endMacro();
+    return QString::fromStdString(v.symbol);
+}
+
+QMenu* GraphPanel::pinMenu(QtNodes::NodeId id, QtNodes::PortType type, QtNodes::PortIndex index) {
+    const bool input = type == QtNodes::PortType::In;
+    const rgraph::Node* node = model_->nodeOf(id);
+    const auto pins = model_->pinsOf(id, input);
+    if (!node || index >= pins.size()) return nullptr;
+    const rgraph::PinInfo pin = pins[index];
+    const std::string guid = node->guid;
+    const auto wires = model_->connections(id, type, index);
+    auto* menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->addSection(QString::fromStdString(rgraph::PrettyName(pin.name)));
+    const auto breakWires = [this](std::vector<QtNodes::ConnectionId> w, const QString& text) {
+        scene_->undoStack().beginMacro(text);
+        for (const QtNodes::ConnectionId& c : w) scene_->undoStack().push(new QtNodes::DisconnectCommand(scene_.get(), c));
+        scene_->undoStack().endMacro();
+    };
+    const std::vector<QtNodes::ConnectionId> all(wires.begin(), wires.end());
+    QAction* breakAll = menu->addAction(all.size() > 1 ? tr("Break all %1 links").arg(all.size()) : tr("Break link"));
+    breakAll->setEnabled(!all.empty());
+    connect(breakAll, &QAction::triggered, this, [breakWires, all] { breakWires(all, QObject::tr("Break links")); });
+    if (all.size() > 1) {
+        for (const QtNodes::ConnectionId& c : all) {
+            const QtNodes::NodeId other = input ? c.outNodeId : c.inNodeId;
+            const QtNodes::PortIndex op = input ? c.outPortIndex : c.inPortIndex;
+            const auto opins = model_->pinsOf(other, !input);
+            const rgraph::Node* on = model_->nodeOf(other);
+            const QString target = QStringLiteral("%1 > %2").arg(on ? QString::fromStdString(on->title) : QString(), op < opins.size() ? QString::fromStdString(rgraph::PrettyName(opins[op].name)) : QString());
+            connect(menu->addAction(tr("Break link to %1").arg(target)), &QAction::triggered, this, [breakWires, c] { breakWires({c}, QObject::tr("Break link")); });
+        }
+    }
+    if (!pin.IsExec()) {
+        menu->addSeparator();
+        if (input) {
+            connect(menu->addAction(tr("Promote to variable")), &QAction::triggered, this, [this, id, index] { promoteInputToVariable(id, index); });
+            QAction* reset = menu->addAction(tr("Reset to default value"));
+            reset->setEnabled(!node->Prop(pin.name).empty());
+            connect(reset, &QAction::triggered, this, [this, guid, pin] { setConstant(guid, pin.name, std::string()); });
+        } else {
+            connect(menu->addAction(tr("Promote to variable")), &QAction::triggered, this, [this, guid, pin] { promoteToVariable(QString::fromStdString(guid), QString::fromStdString(pin.name)); });
+        }
+    }
+    return menu;
 }
 
 void GraphPanel::addNodeUndoable(const rgraph::PaletteEntry& e) {
@@ -711,11 +797,30 @@ bool GraphPanel::editConstantAt(const QPoint& viewportPos) {
 }
 
 void GraphPanel::setConstant(const std::string& guid, const std::string& key, const std::string& value) {
+    editNode(guid, tr("Change %1").arg(QString::fromStdString(key)), [key, value](rgraph::Node& x) { x.props[key] = value; });
+}
+
+void GraphPanel::editNode(const std::string& guid, const QString& text, const std::function<void(rgraph::Node&)>& change) {
+    const rgraph::Node* x = doc_->FindNode(guid);
+    if (!x) return;
+    rgraph::Node after = *x;
+    change(after);
+    if (after.props == x->props && after.title == x->title) return;
+    scene_->undoStack().push(new SetNodeCommand(this, guid, x->props, x->title, after.props, after.title, text));
+}
+
+void GraphPanel::applyNodeState(const std::string& guid, const std::map<std::string, std::string>& props, const std::string& title) {
     rgraph::Node* x = doc_->FindNode(guid);
-    if (!x || x->Prop(key) == value) return;
-    x->props[key] = value;
+    if (!x) return;
+    const bool wasSelected = selectedGuid() == guid;
+    const bool eventShapeChanged = x->Prop("params") != (props.count("params") ? props.at("params") : std::string()) || x->Prop("returns") != (props.count("returns") ? props.at("returns") : std::string());
+    x->props = props;
+    x->title = title;
     busy_ = true;
+    if (eventShapeChanged)   // Call nodes take their inputs from the event's parameters
+        for (const rgraph::Node& m : std::vector<rgraph::Node>(doc_->nodes)) if (m.kind == "flow.call") model_->nodeChanged(m.guid);
     model_->nodeChanged(guid);
+    if (wasSelected) selectNode(QString::fromStdString(guid));
     busy_ = false;
     markDirty();
     refreshProperties();
