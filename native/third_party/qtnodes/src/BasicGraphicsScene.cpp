@@ -223,6 +223,7 @@ std::unique_ptr<ConnectionGraphicsObject> const &BasicGraphicsScene::makeDraftCo
     _draftConnection = std::make_unique<ConnectionGraphicsObject>(*this, incompleteConnectionId);
 
     _draftConnection->grabMouse();
+    refreshNodes();
 
     return _draftConnection;
 }
@@ -230,6 +231,7 @@ std::unique_ptr<ConnectionGraphicsObject> const &BasicGraphicsScene::makeDraftCo
 void BasicGraphicsScene::resetDraftConnection()
 {
     _draftConnection.reset();
+    refreshNodes();
 }
 
 void BasicGraphicsScene::clearScene()
@@ -1042,3 +1044,10 @@ GroupId BasicGraphicsScene::nextGroupId()
 }
 
 } // namespace QtNodes
+
+void QtNodes::BasicGraphicsScene::refreshNodes()
+{
+    for (auto &p : _nodeGraphicsObjects)
+        if (p.second)
+            p.second->update();
+}

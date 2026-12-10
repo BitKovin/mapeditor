@@ -223,6 +223,14 @@ bool RGraphModel::connectionPossible(ConnectionId c) const {
     return rgraph::CanConnect(doc_, lib_, w.fromNode, w.fromPin, w.toNode, w.toPin);
 }
 
+QString RGraphModel::whyNot(ConnectionId c) const {
+    rgraph::Wire w;
+    if (!toWire(c, w) || connectionExists(c)) return {};
+    std::string why;
+    if (rgraph::CanConnect(doc_, lib_, w.fromNode, w.fromPin, w.toNode, w.toPin, &why)) return {};
+    return QString::fromStdString(why);
+}
+
 void RGraphModel::addConnection(ConnectionId c) {
     rgraph::Wire w;
     if (!toWire(c, w)) return;

@@ -93,6 +93,15 @@ public:
     std::unique_ptr<ConnectionGraphicsObject> const &makeDraftConnection(
         ConnectionId const newConnectionId);
 
+    /// The wire being dragged right now (nullptr when none): painters dim the pins it cannot end on.
+    ConnectionGraphicsObject *draftConnection() const { return _draftConnection.get(); }
+
+    /// Repaints every node (the pins change look when a drag starts or ends).
+    void refreshNodes();
+
+    /// Why a wire from the dragged pin cannot end on the pin under the cursor (shown as a tooltip), "" when it can. Set by the host.
+    std::function<QString(ConnectionId const &)> dragHint;
+
     /**
      * @brief Deletes "draft" connection.
      *

@@ -1297,3 +1297,35 @@ TEST_CASE("graph: the pin menu breaks links, promotes to a variable and resets")
     CHECK(p.document().FindNode(s1.toStdString())->Prop("Value") == "5");
     delete m;
 }
+
+// P1-5: while a wire is dragged the scene knows it (pins that do not fit fade), and a refused pin says why.
+TEST_CASE("graph: a dragged wire is known to the scene and a refused pin says why") {
+    graph::GraphPanel p;
+    p.resize(900, 600);
+    p.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&p));
+    const QString src = p.addNode("lit.int32", {});
+    const QString delay = p.addNode("flow.delay", {}, QPointF(300, 0));
+    auto* view = p.findChild<QGraphicsView*>();
+    auto* scene = dynamic_cast<graph::GraphScene*>(view->scene());
+    auto* model = dynamic_cast<graph::RGraphModel*>(&scene->graphModel());
+    REQUIRE(model);
+    const auto sid = model->idOf(src.toStdString());
+    const auto did = model->idOf(delay.toStdString());
+    // an integer cannot drive an execution pin: the reason is given in words
+    const QString why = model->whyNot(QtNodes::ConnectionId{sid, 0, did, 0});
+    CHECK(!why.isEmpty());
+    CHECK(scene->dragHint);
+    // a real press on the value pin starts a draft wire; releasing in empty space ends it
+    const graph::NodeLayout L = graph::layoutNode(*model, sid);
+    REQUIRE(!L.out.empty());
+    const QPoint from = view->mapFromScene(model->nodeData(sid, QtNodes::NodeRole::Position).toPointF() + L.out[0].pos);
+    QTest::mousePress(view->viewport(), Qt::LeftButton, Qt::NoModifier, from);
+    QTest::mouseMove(view->viewport(), from + QPoint(40, 60));
+    QCoreApplication::processEvents();
+    CHECK(scene->draftConnection() != nullptr);
+    QTest::mouseRelease(view->viewport(), Qt::LeftButton, Qt::NoModifier, from + QPoint(40, 60));
+    QCoreApplication::processEvents();
+    for (QWidget* w : QApplication::topLevelWidgets()) if (w->isVisible() && w->windowFlags().testFlag(Qt::Popup)) w->close();
+    CHECK(scene->draftConnection() == nullptr);
+}

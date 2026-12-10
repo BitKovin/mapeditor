@@ -19,6 +19,7 @@
 #include <QtWidgets/QGraphicsSceneMouseEvent>
 #include <QtWidgets/QGraphicsView>
 #include <QtWidgets/QStyleOptionGraphicsItem>
+#include <QtWidgets/QToolTip>
 
 #include <QtCore/QDebug>
 
@@ -233,6 +234,21 @@ void ConnectionGraphicsObject::mouseMoveEvent(QGraphicsSceneMouseEvent *event)
         _connectionState.resetLastHoveredNode();
     }
 
+    // The pin under the cursor cannot take this wire: say why, next to the cursor.
+    {
+        QString hint;
+        PortType const req = _connectionState.requiredPort();
+        if (ngo && req != PortType::None && nodeScene()->dragHint) {
+            PortIndex const idx = nodeScene()->nodeGeometry().checkPortHit(ngo->nodeId(), req, ngo->mapFromScene(event->scenePos()));
+            if (idx != InvalidPortIndex)
+                hint = nodeScene()->dragHint(makeCompleteConnectionId(connectionId(), ngo->nodeId(), idx));
+        }
+        if (hint.isEmpty())
+            QToolTip::hideText();
+        else
+            QToolTip::showText(event->screenPos(), hint, view);
+    }
+
     //-------------------
 
     auto requiredPort = _connectionState.requiredPort();
@@ -251,6 +267,7 @@ void ConnectionGraphicsObject::mouseMoveEvent(QGraphicsSceneMouseEvent *event)
 void ConnectionGraphicsObject::mouseReleaseEvent(QGraphicsSceneMouseEvent *event)
 {
     QGraphicsItem::mouseReleaseEvent(event);
+    QToolTip::hideText();
 
     ungrabMouse();
     event->accept();

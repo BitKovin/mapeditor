@@ -222,6 +222,11 @@ void GraphNodePainter::drawPins(QPainter* p, NodeGraphicsObject& ngo, const Node
     for (PortType type : {PortType::In, PortType::Out}) {
         for (const PinSlot& s : type == PortType::In ? L.in : L.out) {
             const bool connected = !model.connections(id, type, static_cast<PortIndex>(s.index)).empty();
+            // while a wire is dragged, the pins it cannot end on fade (Unreal): only the ones that fit stay bright
+            const ConnectionGraphicsObject* draft = ngo.nodeScene() ? ngo.nodeScene()->draftConnection() : nullptr;
+            const bool dim = draft && draft->connectionState().requiredPort() == type
+                && !model.connectionPossible(makeCompleteConnectionId(draft->connectionId(), id, static_cast<PortIndex>(s.index)));
+            p->setOpacity(dim ? 0.28 : 1.0);
             // while a wire is dragged, pins it may connect to get a soft halo
             if (reacting && reacting->connectionState().requiredPort() == type) {
                 const ConnectionId cid = makeCompleteConnectionId(reacting->connectionId(), id, static_cast<PortIndex>(s.index));
@@ -245,6 +250,7 @@ void GraphNodePainter::drawPins(QPainter* p, NodeGraphicsObject& ngo, const Node
                 if (s.boolValue) drawCheckBox(p, s.valueBox, s.value == QLatin1String("true") || s.value == QLatin1String("1"));
                 else drawValueBox(p, s.valueBox, s.value);
             }
+            p->setOpacity(1.0);
         }
     }
     if (reacting) ngo.nodeState().resetConnectionForReaction();

@@ -18,6 +18,7 @@ GraphScene::GraphScene(RGraphModel& model, QObject* parent) : QtNodes::BasicGrap
     setNodePainter(std::make_unique<GraphNodePainter>());
     setConnectionPainter(std::make_unique<GraphConnectionPainter>());
     setNodeGeometry(std::make_unique<GraphNodeGeometry>(model));
+    dragHint = [this](QtNodes::ConnectionId const& c) { return model_.whyNot(c); };
     onModelReset();   // the base constructor built the node items with the default geometry
 }
 
