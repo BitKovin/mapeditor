@@ -18,6 +18,10 @@ public:
     GraphScene(RGraphModel& model, QObject* parent = nullptr);
     /// Supplies the palette for the context menu (it changes with the variables and the loaded API).
     std::function<std::vector<rgraph::PaletteEntry>()> paletteSource;
+    /// What a pick in the menu does (the panel wires entity calls to their entity); addEntry when unset.
+    std::function<void(const rgraph::PaletteEntry&, QPointF)> onChosen;
+    /// Category opened when the menu shows (the selected entity's section), "" for none.
+    std::function<QString()> openCategory;
     QMenu* createSceneMenu(QPointF scenePos) override;
     QtNodes::NodeId addEntry(const rgraph::PaletteEntry& e, QPointF scenePos);
 

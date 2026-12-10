@@ -287,6 +287,9 @@ Q_SIGNALS:
     /// A double click on a connection. Like `nodeDoubleClicked` for nodes.
     void connectionDoubleClicked(ConnectionId const connectionId);
 
+    /// A wire dragged out of a port was released over empty canvas. `fixedNode`/`fixedType`/`fixedIndex` name the port it was dragged from.
+    void connectionDroppedOnEmpty(NodeId const fixedNode, PortType const fixedType, PortIndex const fixedIndex, QPointF const scenePos, QPoint const screenPos);
+
 private:
     /**
      * @brief Creates Node and Connection graphics objects.

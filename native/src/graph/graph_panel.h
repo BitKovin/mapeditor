@@ -5,7 +5,9 @@
 #pragma once
 
 #include <map>
+#include <QPoint>
 #include <QPointF>
+#include <QtNodes/Definitions>
 #include <QString>
 #include <QWidget>
 
@@ -15,6 +17,7 @@
 #include <memory>
 
 class QLabel;
+class QLineEdit;
 class QListWidget;
 class QPlainTextEdit;
 class QTabWidget;
@@ -30,6 +33,13 @@ class GraphScene;
 class PaletteWidget;
 class RGraphModel;
 
+/// What the level editor knows about an entity the graph can refer to.
+struct EntityInfo {
+    QString levelId;      // the id the exporter writes as levelId
+    QString levelClass;   // the level classname (func_door, trigger, ...)
+    QString name;         // its targetname, when it has one
+};
+
 class GraphPanel : public QWidget {
     Q_OBJECT
 public:
@@ -44,13 +54,56 @@ public:
     /// Loads <gameRoot>/script_api.json (written by the game when the registered API changed) if it is new or changed since the last load. True when it loaded.
     bool refreshApi();
     /// Set by the host: the level id of the entity selected in the 3D view (false = nothing usable selected). The pipette of Entity Reference nodes.
-    std::function<bool(QString& levelId)> pickEntity;
+    std::function<bool(EntityInfo&)> pickEntity;
+    /// Set by the host: the entity with this level id in the open level (false = none). Typing an id into an Entity Reference node uses it.
+    std::function<bool(const QString& levelId, EntityInfo&)> findEntity;
     /// Set by the host: puts a logic_graph entity into the level with these keyvalues ("script" and one "var_<symbol>" per exposed variable).
     std::function<bool(const std::vector<std::pair<std::string, std::string>>& keyvalues)> placeInLevel;
     /// The keyvalues of the logic_graph entity for this graph: the generated script's file name and the exposed variables with their defaults.
     std::vector<std::pair<std::string, std::string>> levelKeyvalues() const;
     QString graphPathInGame() const;   // the graph file relative to the game folder
+    /// The script class a level classname is exposed as (func_door -> Door); "Entity" for the rest. Matches the engine's RS_CLASS_AS names.
+    static QString scriptClassFor(const QString& levelClass);
+    /// Fills an Entity Reference node from what the level knows about the entity: level id, class and a title with its name.
+    void applyEntityInfo(const QString& nodeGuid, const EntityInfo& info);
+    /// Adds an Entity Reference node for the entity selected in the 3D view, everything filled in. Returns its guid ("" and an error when nothing usable is selected).
+    QString addSelectedEntity(QString* error = nullptr);
+    /// Unreal Level Blueprint: what can be done with one level entity: its events ("On Opened"), its functions ("Open", wired to the entity) and a
+    /// reference. All in one category named after the entity.
+    std::vector<rgraph::PaletteEntry> entityEntries(const EntityInfo& info) const;
+    static QString entityCategory(const EntityInfo& info);
+    /// Adds a palette entry at a scene position. A function of the selected entity also gets a reference to it (reused when the graph has one)
+    /// wired into its Target. Returns the new node's guid.
+    QString placeEntry(const rgraph::PaletteEntry& e, QPointF scenePos);
+    /// The host calls this when the level selection changes: the palette's entity section follows it.
+    void levelSelectionChanged();
+    /// The host calls this when another map is opened or the map is saved under a new name: the panel shows that level's graph (unless another
+    /// graph with changes is open).
+    void levelChanged();
+    /// Opens (or starts) the open map's own graph, like Unreal's Level Blueprint. It saves itself and the game runs it without any entity.
+    bool openLevelGraph(QString* error = nullptr);
+    QString levelGraphPath() const;
+    bool isLevelGraph() const;
+    /// The selected entity's events and functions as a popup at a screen position (toolbar button).
+    void showEntityMenu(QPoint globalPos);
+    /// Where the published script of this graph lives in the game folder ("" while unsaved).
+    QString compiledPathInGame() const;
+    /// Loads the faults and trace files the game wrote after the last Play when they changed. True when something was loaded.
+    bool pollRunFiles();
+    QString hintText() const;
+    /// The palette the context menu and the side list show: the selected entity's section first.
+    std::vector<rgraph::PaletteEntry> fullPalette(QString* openCategory = nullptr) const;
     QString graphPathIn(const QString& root) const;   // ... relative to this root
+    bool eventFilter(QObject* watched, QEvent* event) override;
+    void showEvent(QShowEvent* event) override;
+    /// Palette entries that have a pin a wire from/to this port could use (the dragged-pin search).
+    std::vector<rgraph::PaletteEntry> entriesFor(QtNodes::NodeId node, QtNodes::PortType type, QtNodes::PortIndex index, QString* openCategory = nullptr) const;
+    /// Adds the node at scenePos and wires its first fitting pin to the port. Returns the new node's guid.
+    QString addConnectedNode(const rgraph::PaletteEntry& e, QtNodes::NodeId node, QtNodes::PortType type, QtNodes::PortIndex index, QPointF scenePos);
+    void offerNodesFor(QtNodes::NodeId node, QtNodes::PortType type, QtNodes::PortIndex index, QPointF scenePos, QPoint screenPos);
+    /// A click at this viewport position on the constant of an unwired input: toggles a bool, opens the in-node editor otherwise. True when used.
+    bool editConstantAt(const QPoint& viewportPos);
+    void setConstant(const std::string& guid, const std::string& key, const std::string& value);
     /// Writes the generated script to <gameRoot>/scripts/<name>.g.rscript, where the logic_graph entity finds it ("scripts/<name>.g.rscript").
     /// True when there is nothing to publish (no saved graph) or it was written; false when the graph has errors or the write failed.
     bool publishScript(const QString& root, QString* error = nullptr);
@@ -65,6 +118,10 @@ public:
     QString faultNodeGuid(int i) const { return QString::fromStdString(faults_.at(static_cast<size_t>(i)).nodeGuid); }
     /// Set by the host: the game (assets) folder, where the Load faults button looks for scripts/<name>.g.rscript.faults.json.
     std::function<QString()> gameRoot;
+    /// Set by the host: the open map's name ("" while the map is unsaved). Its level graph is <game>/scripts/levels/<name>.rgraph.json.
+    std::function<QString()> levelName;
+    /// Set by the host: the game executable ("" when not configured). Run with --dump-script-api when the API file is missing or older.
+    std::function<QString()> gameExe;
     /// Saves, then asks the host to place the entity. False when the graph has errors or no host is attached.
     bool placeInLevelNow(QString* error = nullptr);
     QString filePath() const { return path_; }
@@ -127,7 +184,13 @@ private:
     QLabel* status_ = nullptr;
     QTimer* regenTimer_ = nullptr;
     QTimer* apiTimer_ = nullptr;
+    QLineEdit* constantEdit_ = nullptr;   // the editor open over a constant, if any
     qint64 apiStamp_ = -1;   // modification time (ms) and size of the API file last loaded
+    qint64 faultsStamp_ = -1, traceStamp_ = -1;   // the run files last loaded (picked up by themselves after Play)
+    QLabel* hint_ = nullptr;   // the how-to line over the canvas
+    QTimer* autosaveTimer_ = nullptr;   // the level graph saves (and publishes) itself shortly after each change
+    QString shownLevel_;   // level graph path the panel last followed
+    qint64 dumpedFor_ = -1;   // modification time of the game executable the API was last asked from
 
     rgraph::GenerateResult gen_;
     std::vector<rgraph::Diagnostic> faults_;   // runtime faults of the last run, kept across regeneration

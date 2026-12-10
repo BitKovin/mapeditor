@@ -30,8 +30,9 @@ PaletteWidget::PaletteWidget(QWidget* parent) : QWidget(parent) {
     });
 }
 
-void PaletteWidget::setEntries(std::vector<rgraph::PaletteEntry> entries) {
+void PaletteWidget::setEntries(std::vector<rgraph::PaletteEntry> entries, const QString& openCategory) {
     entries_ = std::move(entries);
+    open_ = openCategory;
     refilter();
 }
 
@@ -52,12 +53,17 @@ void PaletteWidget::refilter() {
         for (const QString& w : words) if (!hay.contains(w.toLower())) all = false;
         if (!all) continue;
         QTreeWidgetItem*& cat = cats[e.category];
-        if (!cat) cat = new QTreeWidgetItem(tree_, QStringList(QString::fromStdString(e.category)));
+        if (!cat) {
+            cat = new QTreeWidgetItem(tree_, QStringList(QString::fromStdString(e.category)));
+            if (!open_.isEmpty() && cat->text(0) == open_) { QFont f = cat->font(0); f.setBold(true); cat->setFont(0, f); }
+        }
         auto* item = new QTreeWidgetItem(cat, QStringList(QString::fromStdString(e.title)));
         item->setData(0, Qt::UserRole, static_cast<int>(i));
         item->setToolTip(0, QString::fromStdString(e.keywords));
     }
     if (!words.isEmpty()) tree_->expandAll();
+    for (int i = 0; i < tree_->topLevelItemCount(); ++i)
+        if (!open_.isEmpty() && tree_->topLevelItem(i)->text(0) == open_) tree_->topLevelItem(i)->setExpanded(true);
 }
 
 int PaletteWidget::visibleCount() const {

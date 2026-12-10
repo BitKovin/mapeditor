@@ -89,7 +89,7 @@ double sideWidth(const PinSlot& s) {
     double x = look::kPinInset + look::kLabelGap;
     bool any = false;
     if (s.showLabel && !s.label.isEmpty()) { x += m.pin.horizontalAdvance(s.label); any = true; }
-    if (!s.value.isEmpty()) { x += (any ? 6.0 : 0.0) + (s.boolValue ? 12.0 : std::min(110.0, m.value.horizontalAdvance(s.value) + 10.0)); any = true; }
+    if (s.editable || !s.value.isEmpty()) { x += (any ? 6.0 : 0.0) + (s.boolValue ? 12.0 : std::max(28.0, std::min(110.0, m.value.horizontalAdvance(s.value) + 10.0))); any = true; }
     return any ? x : look::kPinInset + 8.0;
 }
 
@@ -104,10 +104,10 @@ void placeRows(NodeLayout& L, double top) {
         const double lw = (s.showLabel && !s.label.isEmpty()) ? m.pin.horizontalAdvance(s.label) : 0.0;
         double x = input ? look::kPinInset + look::kLabelGap : w - look::kPinInset - look::kLabelGap - lw;
         s.labelPos = QPointF(x, std::round(y + capH / 2.0));
-        if (!s.value.isEmpty()) {
+        if (s.editable || !s.value.isEmpty()) {
             const double bx = input ? x + (lw > 0 ? lw + 6.0 : 0.0) : x - 6.0;
             if (s.boolValue) s.valueBox = QRectF(bx, y - 6.0, 12.0, 12.0);
-            else s.valueBox = QRectF(bx, y - 8.0, std::min(110.0, m.value.horizontalAdvance(s.value) + 10.0), 16.0);
+            else s.valueBox = QRectF(bx, y - 8.0, std::max(28.0, std::min(110.0, m.value.horizontalAdvance(s.value) + 10.0)), 16.0);
         }
     };
     for (PinSlot& s : L.in) place(s, true);
@@ -142,6 +142,8 @@ NodeLayout layoutNode(const RGraphModel& model, NodeId id) {
     auto makeSlots = [&](bool input) {
         std::vector<PinSlot> r;
         const auto pins = model.pinsOf(id, input);
+        const rgraph::FunctionSig* fn = k == "call" ? lib.FindFunction(n->Prop("function")) : nullptr;
+        bool receiver = input && fn && fn->method;   // a method's first data input is its Target (Unreal's name for it)
         for (size_t i = 0; i < pins.size(); ++i) {
             const rgraph::PinInfo& p = pins[i];
             PinSlot s;
@@ -150,8 +152,13 @@ NodeLayout layoutNode(const RGraphModel& model, NodeId id) {
             s.type = q(p.type);
             s.exec = p.IsExec();
             s.showLabel = !(s.exec && (p.name == "In" || p.name == "Then" || p.name == "Out" || p.name == "Exec"));
+            if (receiver && !s.exec) { s.label = QStringLiteral("Target"); receiver = false; }
             if (input && !s.exec) {
                 s.value = q(n->Prop(p.name, p.defaultText));
+                const bool basic = p.type == "bool" || p.type == "string" || p.type == "float" || p.type == "double" || p.type == "vec3"
+                                   || p.type.rfind("int", 0) == 0 || p.type.rfind("uint", 0) == 0;
+                s.editable = basic;
+                if (p.type == "bool" && s.value.isEmpty()) s.value = QStringLiteral("false");
                 s.boolValue = p.type == "bool" && (s.value == QLatin1String("true") || s.value == QLatin1String("false"));
             }
             r.push_back(s);
@@ -167,7 +174,7 @@ NodeLayout layoutNode(const RGraphModel& model, NodeId id) {
         L.shape = NodeLayout::Shape::Knot;
         L.size = QSizeF(24, 14);
         L.header = look::typeColor(L.in.empty() ? QStringLiteral("exec") : L.in[0].type);
-        for (PinSlot& s : L.in) { s.pos = QPointF(4, 7); s.showLabel = false; s.value.clear(); }
+        for (PinSlot& s : L.in) { s.pos = QPointF(4, 7); s.showLabel = false; s.value.clear(); s.editable = false; }
         for (PinSlot& s : L.out) { s.pos = QPointF(20, 7); s.showLabel = false; }
         return L;
     }
@@ -265,7 +272,7 @@ NodeLayout layoutNode(const RGraphModel& model, NodeId id) {
             const std::string list = n->Prop("members");
             for (size_t i = 0; i < list.size(); ++i) if (list[i] == ';') ++count;
             L.subtitle = QStringLiteral("%1 nodes").arg(list.empty() ? 0 : count + 1);
-            for (PinSlot& s : L.in) { s.value.clear(); s.boolValue = false; }
+            for (PinSlot& s : L.in) { s.value.clear(); s.boolValue = false; s.editable = false; }
         }
         L.headerH = L.subtitle.isEmpty() ? look::kHeader : look::kHeader2;
     }

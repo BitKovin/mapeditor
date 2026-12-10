@@ -1,5 +1,6 @@
 #include "graph/graph_panel.h"
 
+#include "graph/graph_layout.h"
 #include "graph/graph_scene.h"
 #include "graph/palette_widget.h"
 #include "graph/rgraph_model.h"
@@ -12,6 +13,7 @@
 #include <QtNodes/internal/NodeGraphicsObject.hpp>
 
 #include <QApplication>
+#include <QMouseEvent>
 #include <QUuid>
 #include <algorithm>
 #include <QComboBox>
@@ -33,6 +35,7 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QProcess>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QSplitter>
@@ -85,34 +88,25 @@ void GraphPanel::buildUi() {
         bar->addWidget(b);
         return b;
     };
+    button(tr("Level graph"), [this] {
+        if (isLevelGraph() || !maybeSave()) return;
+        QString err;
+        if (!openLevelGraph(&err)) status_->setText(err);
+    })->setToolTip(tr("This map's own graph (like Unreal's Level Blueprint): saved by itself, run by the game when the level loads"));
     button(tr("New"), [this] { if (maybeSave()) newGraph(); });
     button(tr("Open..."), [this] { openDialog(); });
     button(tr("Save"), [this] { saveDialog(false); });
     button(tr("Save As..."), [this] { saveDialog(true); });
+    {
+        auto* b = new QPushButton(tr("Selected entity..."), this);
+        bar->addWidget(b);
+        connect(b, &QPushButton::clicked, this, [this, b] { showEntityMenu(b->mapToGlobal(QPoint(0, b->height()))); });
+        b->setToolTip(tr("Events and functions of the entity selected in the level (also at the top of the right-click menu)"));
+    }
     button(tr("Place in level"), [this] {
         QString err;
         if (!placeInLevelNow(&err)) status_->setText(err.isEmpty() ? tr("Could not place the entity") : err);
     })->setToolTip(tr("Save the graph and put a logic_graph entity that runs it into the level"));
-    button(tr("Load faults"), [this] {
-        QString p;
-        if (gameRoot && !path_.isEmpty())
-            p = QDir(gameRoot()).filePath(QStringLiteral("scripts/") + QFileInfo(path_).completeBaseName().section(QLatin1Char('.'), 0, 0) + QStringLiteral(".g.rscript.faults.json"));
-        if (p.isEmpty() || !QFileInfo::exists(p)) p = QFileDialog::getOpenFileName(this, tr("Runtime faults"), p, tr("Faults (*.faults.json);;All files (*)"));
-        if (p.isEmpty()) return;
-        QString err;
-        const int n = loadFaultsFile(p, &err);
-        status_->setText(n < 0 ? err : (n == 0 ? tr("no runtime faults") : tr("%1 runtime fault(s) shown on the nodes").arg(n)));
-    })->setToolTip(tr("Show the faults the game reported while running this graph's script"));
-    button(tr("Load trace"), [this] {
-        QString p;
-        if (gameRoot && !path_.isEmpty())
-            p = QDir(gameRoot()).filePath(QStringLiteral("scripts/") + QFileInfo(path_).completeBaseName().section(QLatin1Char('.'), 0, 0) + QStringLiteral(".g.rscript.trace.json"));
-        if (p.isEmpty() || !QFileInfo::exists(p)) p = QFileDialog::getOpenFileName(this, tr("Execution trace"), p, tr("Traces (*.trace.json);;All files (*)"));
-        if (p.isEmpty()) return;
-        QString err;
-        const int n = loadTraceFile(p, &err);
-        status_->setText(n < 0 ? err : tr("%1 node(s) ran; the list shows how often").arg(n));
-    })->setToolTip(tr("Show how often each node ran in the last Play (the published script counts them)"));
     button(tr("Group"), [this] { groupSelection(); })->setToolTip(tr("Collapse the selected nodes into one Subgraph node"));
     button(tr("Ungroup"), [this] { ungroupSelection(); })->setToolTip(tr("Expand the selected Subgraph node"));
     status_ = new QLabel(this);
@@ -131,6 +125,11 @@ void GraphPanel::buildUi() {
     }
     view_ = new QtNodes::GraphicsView(split);
     new GraphMiniMap(view_);
+    hint_ = new QLabel(view_);
+    hint_->setAttribute(Qt::WA_TransparentForMouseEvents);
+    hint_->setWordWrap(true);
+    hint_->setStyleSheet(QStringLiteral("QLabel { color: rgba(220,220,220,150); background: transparent; padding: 6px; }"));
+    hint_->move(0, 0);
     tabs_ = new QTabWidget(split);
     tabs_->setMinimumWidth(240);
 
@@ -198,8 +197,17 @@ void GraphPanel::buildUi() {
     // the game rewrites GameData/script_api.json when its API changed: picked up while the panel is open
     apiTimer_ = new QTimer(this);
     apiTimer_->setInterval(2000);
-    connect(apiTimer_, &QTimer::timeout, this, [this] { if (isVisible()) refreshApi(); });
+    connect(apiTimer_, &QTimer::timeout, this, [this] { if (isVisible()) { refreshApi(); pollRunFiles(); } });
     apiTimer_->start();
+    autosaveTimer_ = new QTimer(this);
+    autosaveTimer_->setSingleShot(true);
+    autosaveTimer_->setInterval(800);
+    connect(autosaveTimer_, &QTimer::timeout, this, [this] {
+        if (!isLevelGraph() || !dirty_) return;
+        QString err;
+        if (!saveFile(path_, &err)) { status_->setText(tr("Could not save the level graph: %1").arg(err)); return; }
+        publishScript(gameRoot(), &err);   // the game runs scripts/levels/<map>.g.rscript by itself
+    });
 }
 
 void GraphPanel::rebuildScene() {
@@ -207,14 +215,18 @@ void GraphPanel::rebuildScene() {
     model_.reset();
     model_ = std::make_unique<RGraphModel>(*doc_, lib_);
     scene_ = std::make_unique<GraphScene>(*model_);
-    scene_->paletteSource = [this] { return lib_.Palette(*doc_); };
+    scene_->paletteSource = [this] { return fullPalette(); };
+    scene_->openCategory = [this] { QString c; fullPalette(&c); return c; };
+    scene_->onChosen = [this](const rgraph::PaletteEntry& e, QPointF pos) { placeEntry(e, pos); };
     view_->setScene(scene_.get());
+    view_->viewport()->installEventFilter(this);   // clicks on the constants of nodes (editConstantAt)
+    connect(scene_.get(), &QtNodes::BasicGraphicsScene::connectionDroppedOnEmpty, this, &GraphPanel::offerNodesFor);
     const auto touch = [this] { if (!busy_) markDirty(); };
     connect(model_.get(), &QtNodes::AbstractGraphModel::nodeCreated, this, touch);
     connect(model_.get(), &QtNodes::AbstractGraphModel::nodeDeleted, this, touch);
     connect(model_.get(), &QtNodes::AbstractGraphModel::connectionCreated, this, touch);
     connect(model_.get(), &QtNodes::AbstractGraphModel::connectionDeleted, this, touch);
-    connect(model_.get(), &QtNodes::AbstractGraphModel::nodePositionUpdated, this, [this] { if (!busy_) { dirty_ = true; Q_EMIT changed(); } });
+    connect(model_.get(), &QtNodes::AbstractGraphModel::nodePositionUpdated, this, [this] { if (!busy_) { dirty_ = true; if (isLevelGraph()) autosaveTimer_->start(); Q_EMIT changed(); } });
     connect(scene_.get(), &QGraphicsScene::selectionChanged, this, [this] { onSelectionChanged(); });
     connect(scene_.get(), &QtNodes::BasicGraphicsScene::nodeDoubleClicked, this, [this] { tabs_->setCurrentIndex(0); });
 }
@@ -235,11 +247,16 @@ void GraphPanel::newGraph() {
     regenerateNow();
 }
 
-void GraphPanel::refreshPalette() { palette_->setEntries(lib_.Palette(*doc_)); }
+void GraphPanel::refreshPalette() {
+    QString open;
+    auto all = fullPalette(&open);
+    palette_->setEntries(std::move(all), open);
+}
 
 void GraphPanel::markDirty() {
     dirty_ = true;
     regenTimer_->start();
+    if (isLevelGraph()) autosaveTimer_->start();
     Q_EMIT changed();
 }
 
@@ -271,12 +288,13 @@ void GraphPanel::regenerateNow() {
         it->setForeground(QColor(110, 190, 140));
     }
     status_->setText(QStringLiteral("%1%2   %3")
-                         .arg(path_.isEmpty() ? tr("(unsaved)") : QFileInfo(path_).fileName(), dirty_ ? QStringLiteral(" *") : QString(),
+                         .arg(isLevelGraph() ? tr("Level graph of %1").arg(levelName()) : path_.isEmpty() ? tr("(unsaved)") : QFileInfo(path_).fileName(), dirty_ && !isLevelGraph() ? QStringLiteral(" *") : QString(),
                               gen_.ok ? tr("%1 warning(s)").arg(diagnosticCount()) : tr("errors: %1").arg(diagnosticCount())));
     busy_ = true;
     model_->setDiagnostics(shown);
     busy_ = false;
     tabs_->setTabText(2, gen_.ok ? tr("Source") : tr("Source (!)"));
+    if (hint_) { hint_->setText(hintText()); hint_->setFixedWidth(std::max(200, view_->viewport()->width() - 160)); hint_->adjustSize(); }
 }
 
 int GraphPanel::diagnosticCount() const { return static_cast<int>(gen_.diagnostics.size()); }
@@ -405,17 +423,27 @@ void GraphPanel::refreshProperties() {
         propsForm_->addRow(tr("Value"), le);
     }
     if (n->kind == "entity.ref") {
+        // The level id is all a user has to give: the class and the title come from the entity itself (the level editor's lookup).
+        auto* id = new QLineEdit(QString::fromStdString(n->Prop("id")), propsHost_);
         auto* cls = new QLineEdit(QString::fromStdString(n->Prop("class", "Entity")), propsHost_);
+        cls->setToolTip(tr("Filled in from the entity; edit only to use a different script class"));
+        connect(id, &QLineEdit::editingFinished, this, [this, guid, id] {
+            EntityInfo info;
+            const QString v = id->text().trimmed();
+            if (findEntity && findEntity(v, info)) { applyEntityInfo(QString::fromStdString(guid), info); refreshProperties(); }
+            else if (const rgraph::Node* x = doc_->FindNode(guid)) {   // unknown here (no level open, or a typo): keep the id as typed
+                if (x->Prop("id") != v.toStdString()) { doc_->FindNode(guid)->props["id"] = v.toStdString(); markDirty(); }
+                status_->setText(tr("No entity with level id %1 in the open level.").arg(v));
+            }
+        });
+        propsForm_->addRow(tr("Level id"), id);
         connect(cls, &QLineEdit::editingFinished, this, [setProp, cls] { setProp("class", cls->text().trimmed().toStdString(), true); });
         propsForm_->addRow(tr("Class"), cls);
-        auto* id = new QLineEdit(QString::fromStdString(n->Prop("id")), propsHost_);
-        connect(id, &QLineEdit::editingFinished, this, [setProp, id] { setProp("id", id->text().trimmed().toStdString(), false); });
-        propsForm_->addRow(tr("Level id"), id);
         auto* pick = new QPushButton(tr("Use selected entity"), propsHost_);
         pick->setEnabled(static_cast<bool>(pickEntity));
-        connect(pick, &QPushButton::clicked, this, [this, setProp, id] {
-            QString v;
-            if (pickEntity && pickEntity(v)) { id->setText(v); setProp("id", v.toStdString(), false); }
+        connect(pick, &QPushButton::clicked, this, [this, guid] {
+            EntityInfo info;
+            if (pickEntity && pickEntity(info)) { applyEntityInfo(QString::fromStdString(guid), info); refreshProperties(); }
             else status_->setText(tr("Select one entity in the 3D view first."));
         });
         propsForm_->addRow(pick);
@@ -546,7 +574,7 @@ void GraphPanel::addNodeUndoable(const rgraph::PaletteEntry& e) {
         for (const rgraph::Node& n : doc_->nodes)
             if (std::abs(n.x - pos.x()) < 150 && std::abs(n.y - pos.y()) < 60) { pos += QPointF(180, 30); moved = true; break; }
     }
-    scene_->addEntry(e, pos);
+    placeEntry(e, pos);
 }
 void GraphPanel::undo() { scene_->undoStack().undo(); }
 void GraphPanel::redo() { scene_->undoStack().redo(); }
@@ -612,6 +640,7 @@ bool GraphPanel::openFile(const QString& path, QString* error) {
 bool GraphPanel::saveFile(const QString& path, QString* error) {
     regenerateNow();
     if (doc_->name.empty() || doc_->name == "Untitled") doc_->name = QFileInfo(path).baseName().section('.', 0, 0).toStdString();
+    QDir().mkpath(QFileInfo(path).absolutePath());
     if (!writeFile(path, doc_->ToJson().Dump(2), error)) return false;
     path_ = path;
     // <name>.rgraph.json -> <name>.g.rscript next to it, only when the graph generates cleanly: a broken graph must not overwrite a good file
@@ -628,6 +657,435 @@ bool GraphPanel::saveFile(const QString& path, QString* error) {
 
 // The graph file's path inside the game folder (the folder the level editor and the game share): where it already lives, or scripts/<name>.rgraph.json
 // (publishScript copies it there). The entity names this file; the game derives the compiled script from it (<name>.g.rscript beside it).
+// ---- constants edited on the node itself ---------------------------------------------------------------------------------------------
+
+// A left click on the value box of an unwired input (or of a literal node): a check box toggles, anything else opens a small editor right on the
+// node. Returns true when the click was used (the view must not start a drag or a selection with it).
+bool GraphPanel::editConstantAt(const QPoint& viewportPos) {
+    const QPointF scenePos = view_->mapToScene(viewportPos);
+    for (QGraphicsItem* it : scene_->items(scenePos)) {
+        auto* ngo = qgraphicsitem_cast<QtNodes::NodeGraphicsObject*>(it);
+        if (!ngo) continue;
+        const QtNodes::NodeId id = ngo->nodeId();
+        const rgraph::Node* n = model_->nodeOf(id);
+        if (!n) return false;
+        const QPointF local = scenePos - ngo->pos();
+        const NodeLayout L = layoutNode(*model_, id);
+        const PinSlot* hit = nullptr;
+        std::string key;
+        for (const PinSlot& s : L.in)
+            if (s.editable && !s.valueBox.isNull() && s.valueBox.contains(local) && model_->connections(id, QtNodes::PortType::In, static_cast<QtNodes::PortIndex>(s.index)).empty()) {
+                hit = &s;
+                key = s.name.toStdString();
+                break;
+            }
+        if (!hit && n->kind.rfind("lit.", 0) == 0 && !L.out.empty() && L.out[0].valueBox.contains(local)) { hit = &L.out[0]; key = "value"; }
+        if (!hit) return false;
+        const std::string guid = n->guid;
+        if (hit->boolValue) {
+            const std::string cur = n->Prop(key, "false");
+            setConstant(guid, key, (cur == "true" || cur == "1") ? "false" : "true");
+            return true;
+        }
+        // the editor sits exactly over the value box, at the view's zoom
+        const QRectF sceneBox = hit->valueBox.translated(ngo->pos());
+        const QRect box = view_->mapFromScene(sceneBox).boundingRect().adjusted(-2, -2, 2, 2);
+        delete constantEdit_;
+        auto* le = new QLineEdit(QString::fromStdString(n->Prop(key)), view_->viewport());
+        constantEdit_ = le;
+        le->setGeometry(box.x(), box.y(), std::max(box.width(), 90), std::max(box.height(), 20));
+        le->setFrame(false);
+        le->show();
+        le->setFocus();
+        le->selectAll();
+        const auto commit = [this, le, guid, key] {
+            if (constantEdit_ != le) return;
+            constantEdit_ = nullptr;
+            setConstant(guid, key, le->text().toStdString());
+            le->deleteLater();
+        };
+        connect(le, &QLineEdit::editingFinished, this, commit);   // Enter or focus lost
+        return true;
+    }
+    return false;
+}
+
+void GraphPanel::setConstant(const std::string& guid, const std::string& key, const std::string& value) {
+    rgraph::Node* x = doc_->FindNode(guid);
+    if (!x || x->Prop(key) == value) return;
+    x->props[key] = value;
+    busy_ = true;
+    model_->nodeChanged(guid);
+    busy_ = false;
+    markDirty();
+    refreshProperties();
+}
+
+void GraphPanel::showEvent(QShowEvent* event) {
+    QWidget::showEvent(event);
+    if (path_.isEmpty() && !dirty_ && doc_ && doc_->nodes.size() <= 1) openLevelGraph();   // first look: the map's own graph
+}
+
+bool GraphPanel::eventFilter(QObject* watched, QEvent* event) {
+    if (view_ && watched == view_->viewport() && event->type() == QEvent::MouseButtonPress) {
+        auto* me = static_cast<QMouseEvent*>(event);
+        if (me->button() == Qt::LeftButton && me->modifiers() == Qt::NoModifier && editConstantAt(me->pos())) return true;
+    }
+    if (view_ && hint_ && watched == view_->viewport() && event->type() == QEvent::Resize) {
+        hint_->setFixedWidth(std::max(200, view_->viewport()->width() - 160));   // clear of the minimap corner
+        hint_->adjustSize();
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
+// ---- dragging a wire into empty space (Unreal: the filtered action menu) --------------------------------------------------------------
+
+// The name of the pin of `cand` that a wire from/to the dragged pin could use, "" when none: exec meets exec, data meets a convertible type.
+// Dragged from an output (draggedIsOutput) the wire needs an input of the candidate; dragged from an input it needs an output.
+static std::string compatiblePin(const rgraph::Library& lib, const rgraph::Document& doc, const rgraph::Node& cand, const rgraph::PinInfo& dragged, bool draggedIsOutput) {
+    for (const rgraph::PinInfo& p : lib.PinsOf(cand, doc)) {
+        if (p.input != draggedIsOutput) continue;   // the candidate's pin faces the other way
+        if (p.IsExec() || dragged.IsExec()) { if (p.IsExec() && dragged.IsExec()) return p.name; continue; }
+        const bool ok = draggedIsOutput ? (!lib.convertible || lib.convertible(dragged.type, p.type)) : (!lib.convertible || lib.convertible(p.type, dragged.type));
+        if (ok) return p.name;
+    }
+    return std::string();
+}
+
+std::vector<rgraph::PaletteEntry> GraphPanel::entriesFor(QtNodes::NodeId node, QtNodes::PortType type, QtNodes::PortIndex index, QString* openCategory) const {
+    std::vector<rgraph::PaletteEntry> first, rest;
+    const auto pins = model_->pinsOf(node, type == QtNodes::PortType::In);
+    if (index >= pins.size()) return first;
+    const rgraph::PinInfo& dragged = pins[index];
+    const bool draggedIsOutput = type == QtNodes::PortType::Out;
+    const rgraph::Node* from = model_->nodeOf(node);
+    // dragged off an entity: what that entity does comes first, in one open section (Unreal: drag off an actor reference)
+    const bool entity = draggedIsOutput && dragged.type.rfind("Entity", 0) == 0;
+    const std::string own = from ? (from->title.empty() ? lib_.DefaultTitle(*from) : from->title) : std::string("Entity");
+    if (entity && openCategory) *openCategory = QString::fromStdString(own);
+    if (entity && from && from->kind == "entity.ref" && !from->Prop("id").empty()) {   // its events, bound to the same level entity
+        const std::string cls = from->Prop("class", "Entity");
+        for (const rgraph::EventSig& ev : lib_.Events()) {
+            if (ev.cls != cls && ev.cls != "Entity") continue;
+            rgraph::PaletteEntry e;
+            e.kind = "event.entity";
+            e.title = rgraph::PrettyName(ev.name);
+            e.category = own;
+            e.keywords = "event when " + ev.name;
+            e.props = {{"class", cls}, {"event", ev.name}, {"id", from->Prop("id")}, {"name", from->title}};
+            first.push_back(std::move(e));
+        }
+    }
+    for (rgraph::PaletteEntry& e : lib_.Palette(*doc_)) {
+        const rgraph::Node tmp = lib_.MakeNode(e, *doc_);
+        if (compatiblePin(lib_, *doc_, tmp, dragged, draggedIsOutput).empty()) continue;
+        const rgraph::FunctionSig* f = e.kind == "call" ? lib_.FindFunction(e.props["function"]) : nullptr;
+        if (entity && f && f->method && !f->params.empty() && (f->params[0].type == dragged.type || f->params[0].type == "Entity")) {
+            e.category = own;
+            first.push_back(std::move(e));
+        } else {
+            rest.push_back(std::move(e));
+        }
+    }
+    for (rgraph::PaletteEntry& e : rest) first.push_back(std::move(e));
+    return first;
+}
+
+QString GraphPanel::addConnectedNode(const rgraph::PaletteEntry& e, QtNodes::NodeId node, QtNodes::PortType type, QtNodes::PortIndex index, QPointF scenePos) {
+    const rgraph::Node* from = model_->nodeOf(node);
+    const auto pins = model_->pinsOf(node, type == QtNodes::PortType::In);
+    if (!from || index >= pins.size()) return QString();
+    const std::string fromGuid = from->guid;
+    const rgraph::PinInfo dragged = pins[index];
+    const bool draggedIsOutput = type == QtNodes::PortType::Out;
+    const size_t before = doc_->nodes.size();
+    scene_->addEntry(e, scenePos);
+    if (doc_->nodes.size() != before + 1) return QString();
+    const rgraph::Node fresh = doc_->nodes.back();
+    const std::string pin = compatiblePin(lib_, *doc_, fresh, dragged, draggedIsOutput);
+    if (!pin.empty()) {
+        const QtNodes::NodeId freshId = model_->idOf(fresh.guid);
+        if (!draggedIsOutput && freshId != QtNodes::InvalidNodeId) {   // the new node sits to the left of the pin it feeds
+            const QSize sz = scene_->nodeGeometry().size(freshId);
+            model_->setNodeData(freshId, QtNodes::NodeRole::Position, scenePos - QPointF(sz.width(), 0));
+        }
+        if (draggedIsOutput) connectPins(QString::fromStdString(fromGuid), QString::fromStdString(dragged.name), QString::fromStdString(fresh.guid), QString::fromStdString(pin));
+        else connectPins(QString::fromStdString(fresh.guid), QString::fromStdString(pin), QString::fromStdString(fromGuid), QString::fromStdString(dragged.name));
+    }
+    return QString::fromStdString(fresh.guid);
+}
+
+void GraphPanel::offerNodesFor(QtNodes::NodeId node, QtNodes::PortType type, QtNodes::PortIndex index, QPointF scenePos, QPoint screenPos) {
+    QString open;
+    std::vector<rgraph::PaletteEntry> entries = entriesFor(node, type, index, &open);
+    if (entries.empty()) { status_->setText(tr("No node fits that pin.")); return; }
+    auto* popup = new PaletteWidget(nullptr);
+    popup->setWindowFlags(Qt::Popup);
+    popup->setAttribute(Qt::WA_DeleteOnClose);
+    popup->setEntries(std::move(entries), open);
+    popup->resize(300, 360);
+    popup->move(screenPos);
+    connect(popup, &PaletteWidget::chosen, this, [this, popup, node, type, index, scenePos](const rgraph::PaletteEntry& e) {
+        popup->close();
+        addConnectedNode(e, node, type, index, scenePos);
+    });
+    popup->show();
+    popup->focusSearch();
+}
+
+// ---- the selected level entity (Unreal: right-click with an actor selected) ----------------------------------------------------------
+
+namespace {
+const char* const kEntId = "__ent_id";        // palette-only props of an entity's function: stripped when the node is placed
+const char* const kEntClass = "__ent_class";
+const char* const kEntName = "__ent_name";
+const char* const kEntLevelClass = "__ent_lclass";
+}
+
+QString GraphPanel::entityCategory(const EntityInfo& info) {
+    const QString who = info.name.isEmpty() ? info.levelClass + QStringLiteral(" #") + info.levelId : info.name;
+    return tr("Selected: %1").arg(who);
+}
+
+std::vector<rgraph::PaletteEntry> GraphPanel::entityEntries(const EntityInfo& info) const {
+    std::vector<rgraph::PaletteEntry> out;
+    if (info.levelId.isEmpty()) return out;
+    const std::string cls = scriptClassFor(info.levelClass).toStdString();
+    const std::string id = info.levelId.toStdString(), name = info.name.toStdString();
+    const std::string cat = entityCategory(info).toStdString();
+    const auto mine = [&](const std::string& c) { return c == cls || c == "Entity"; };
+    for (const rgraph::EventSig& ev : lib_.Events()) {
+        if (!mine(ev.cls)) continue;
+        rgraph::PaletteEntry e;
+        e.kind = "event.entity";
+        e.title = rgraph::PrettyName(ev.name);
+        e.category = cat;
+        e.keywords = "event when " + ev.name + " " + ev.doc;
+        e.props = {{"class", ev.cls == "Entity" ? cls : ev.cls}, {"event", ev.name}, {"id", id}, {"name", name}};
+        out.push_back(std::move(e));
+    }
+    for (const rgraph::FunctionSig& f : lib_.Functions()) {
+        if (!f.method || f.params.empty()) continue;
+        const std::string& t = f.params[0].type;
+        if (!(t == "Entity" || t == "Entity<" + cls + ">")) continue;
+        const size_t dot = f.name.find_last_of('.');
+        rgraph::PaletteEntry e;
+        e.kind = "call";
+        e.title = rgraph::PrettyName(dot == std::string::npos ? f.name : f.name.substr(dot + 1));
+        e.category = cat;
+        e.keywords = f.name + " " + f.doc;
+        e.props = {{"function", f.name}, {"pure", f.pure ? "1" : ""}, {kEntId, id}, {kEntClass, cls}, {kEntName, name}, {kEntLevelClass, info.levelClass.toStdString()}};
+        out.push_back(std::move(e));
+    }
+    rgraph::PaletteEntry ref;
+    ref.kind = "entity.ref";
+    ref.title = tr("Reference to %1").arg(info.name.isEmpty() ? info.levelClass : info.name).toStdString();
+    ref.category = cat;
+    ref.keywords = "entity reference object get";
+    ref.props = {{"class", cls}, {"id", id}, {kEntName, name}, {kEntLevelClass, info.levelClass.toStdString()}};
+    out.push_back(std::move(ref));
+    return out;
+}
+
+std::vector<rgraph::PaletteEntry> GraphPanel::fullPalette(QString* openCategory) const {
+    std::vector<rgraph::PaletteEntry> all;
+    EntityInfo info;
+    if (pickEntity && pickEntity(info) && !info.levelId.isEmpty()) {
+        all = entityEntries(info);
+        if (openCategory) *openCategory = entityCategory(info);
+    }
+    for (rgraph::PaletteEntry& e : lib_.Palette(*doc_)) all.push_back(std::move(e));
+    return all;
+}
+
+void GraphPanel::levelSelectionChanged() { refreshPalette(); }
+
+QString GraphPanel::placeEntry(const rgraph::PaletteEntry& entry, QPointF scenePos) {
+    rgraph::PaletteEntry e = entry;
+    const auto take = [&e](const char* k) { std::string v; auto it = e.props.find(k); if (it != e.props.end()) { v = it->second; e.props.erase(it); } return v; };
+    const std::string id = take(kEntId), cls = take(kEntClass), name = take(kEntName), lclass = take(kEntLevelClass);
+    if (e.kind == "call") e.title.clear();   // the node shows "Open"; the palette's text is only a label
+    if (e.kind == "entity.ref" && !name.empty()) e.title = name;
+    const size_t before = doc_->nodes.size();
+    scene_->addEntry(e, scenePos);
+    if (doc_->nodes.size() != before + 1) return QString();
+    const std::string guid = doc_->nodes.back().guid;
+    if (e.kind == "entity.ref") {   // named after the entity, like the pipette does
+        EntityInfo info;
+        info.levelId = QString::fromStdString(e.props["id"]);
+        info.levelClass = QString::fromStdString(lclass);
+        info.name = QString::fromStdString(name);
+        applyEntityInfo(QString::fromStdString(guid), info);
+    }
+    if (!id.empty() && e.kind == "call") {   // the function of a level entity: its Target is that entity
+        std::string ref;
+        for (const rgraph::Node& m : doc_->nodes) if (m.kind == "entity.ref" && m.Prop("id") == id) { ref = m.guid; break; }
+        if (ref.empty()) {
+            rgraph::PaletteEntry r;
+            r.kind = "entity.ref";
+            r.title = name.empty() ? lclass : name;   // the script names the reference after the entity
+            r.props = {{"class", cls}, {"id", id}};
+            const QtNodes::NodeId nid = model_->idOf(guid);
+            scene_->addEntry(r, scenePos + QPointF(-200, nid != QtNodes::InvalidNodeId ? 40 : 0));
+            ref = doc_->nodes.back().guid;
+            EntityInfo info;
+            info.levelId = QString::fromStdString(id);
+            info.levelClass = QString::fromStdString(lclass);
+            info.name = QString::fromStdString(name);
+            applyEntityInfo(QString::fromStdString(ref), info);
+        }
+        const rgraph::Node* call = doc_->FindNode(guid);
+        if (call) for (const rgraph::PinInfo& p : lib_.PinsOf(*call, *doc_))
+            if (p.input && !p.IsExec()) { connectPins(QString::fromStdString(ref), QStringLiteral("Entity"), QString::fromStdString(guid), QString::fromStdString(p.name)); break; }
+    }
+    selectNode(QString::fromStdString(guid));
+    return QString::fromStdString(guid);
+}
+
+void GraphPanel::showEntityMenu(QPoint globalPos) {
+    EntityInfo info;
+    if (!pickEntity || !pickEntity(info) || info.levelId.isEmpty()) {
+        status_->setText(tr("Select an entity in the level first (click it in the 3D view)."));
+        return;
+    }
+    auto entries = entityEntries(info);
+    auto* popup = new PaletteWidget(nullptr);
+    popup->setWindowFlags(Qt::Popup);
+    popup->setAttribute(Qt::WA_DeleteOnClose);
+    popup->setEntries(std::move(entries), entityCategory(info));
+    popup->resize(300, 360);
+    popup->move(globalPos);
+    connect(popup, &PaletteWidget::chosen, this, [this, popup](const rgraph::PaletteEntry& e) {
+        popup->close();
+        addNodeUndoable(e);
+    });
+    popup->show();
+    popup->focusSearch();
+}
+
+QString GraphPanel::compiledPathInGame() const {
+    if (path_.isEmpty() || !gameRoot || gameRoot().isEmpty()) return QString();
+    QString p = QDir(gameRoot()).filePath(graphPathInGame());
+    if (p.endsWith(QStringLiteral(".rgraph.json"))) p.chop(12);
+    else p = QFileInfo(p).path() + QLatin1Char('/') + QFileInfo(p).completeBaseName();
+    return p + QStringLiteral(".g.rscript");
+}
+
+bool GraphPanel::pollRunFiles() {
+    const QString base = compiledPathInGame();
+    if (base.isEmpty()) return false;
+    bool any = false;
+    const auto stampOf = [](const QFileInfo& fi) { return fi.exists() ? (fi.lastModified().toMSecsSinceEpoch() ^ (fi.size() << 1)) : -1; };
+    const QFileInfo faults(base + QStringLiteral(".faults.json")), trace(base + QStringLiteral(".trace.json"));
+    if (const qint64 s = stampOf(faults); s != faultsStamp_) {
+        faultsStamp_ = s;
+        if (s >= 0) {
+            QString err;
+            const int n = loadFaultsFile(faults.absoluteFilePath(), &err);
+            if (n > 0) status_->setText(tr("The game reported %1 fault(s): shown on the nodes").arg(n));
+            any = true;
+        }
+    }
+    if (const qint64 s = stampOf(trace); s != traceStamp_) {
+        traceStamp_ = s;
+        if (s >= 0) { QString err; loadTraceFile(trace.absoluteFilePath(), &err); any = true; }
+    }
+    return any;
+}
+
+QString GraphPanel::hintText() const {
+    if (lib_.Functions().empty())
+        return (gameExe && !gameExe().isEmpty())
+                   ? tr("Reading the game's API (entities, functions, events) ... it appears in the palette in a moment.")
+                   : tr("The game's API is not known yet: set the game's executable in Settings > General > Run game (or start the game once).");
+    return tr("Right-click: add a node.  Select an entity in the level first: its events and functions come first.  "
+              "Drag from a pin into empty space: nodes that fit.  Right mouse drag: pan.  Wheel: zoom.");
+}
+
+// ---- the level graph (Unreal: the Level Blueprint) ---------------------------------------------------------------------------------------
+
+QString GraphPanel::levelGraphPath() const {
+    const QString name = levelName ? levelName() : QString();
+    const QString root = gameRoot ? gameRoot() : QString();
+    if (name.isEmpty() || root.isEmpty()) return QString();
+    return QDir(root).filePath(QStringLiteral("scripts/levels/") + name + QStringLiteral(".rgraph.json"));
+}
+
+bool GraphPanel::isLevelGraph() const {
+    const QString p = levelGraphPath();
+    return !p.isEmpty() && !path_.isEmpty() && QFileInfo(p).absoluteFilePath() == QFileInfo(path_).absoluteFilePath();
+}
+
+bool GraphPanel::openLevelGraph(QString* error) {
+    const QString p = levelGraphPath();
+    if (p.isEmpty()) {
+        if (error) *error = tr("Save the map first: its graph is stored under the map's name in scripts/levels/.");
+        return false;
+    }
+    shownLevel_ = p;
+    if (QFileInfo::exists(p)) {
+        if (!openFile(p, error)) return false;
+    } else {
+        newGraph();
+        path_ = p;
+        doc_->name = levelName().toStdString();
+    }
+    regenerateNow();
+    return true;
+}
+
+void GraphPanel::levelChanged() {
+    const QString p = levelGraphPath();
+    if (p.isEmpty() || p == shownLevel_) return;
+    const bool followable = (path_.isEmpty() && !dirty_) || (!shownLevel_.isEmpty() && path_ == shownLevel_);
+    if (!followable) return;   // the user is working on another graph: keep it
+    if (dirty_ && !path_.isEmpty()) { QString e; saveFile(path_, &e); }
+    openLevelGraph();
+}
+
+QString GraphPanel::scriptClassFor(const QString& levelClass) {
+    static const QMap<QString, QString> table = {
+        {QStringLiteral("func_door"), QStringLiteral("Door")},
+        {QStringLiteral("trigger"), QStringLiteral("Trigger")},
+        {QStringLiteral("triggerOnce"), QStringLiteral("Trigger")},
+        {QStringLiteral("trigger_damage"), QStringLiteral("Trigger")},
+        {QStringLiteral("counter"), QStringLiteral("Counter")},
+        {QStringLiteral("spawner"), QStringLiteral("Spawner")},
+        {QStringLiteral("destructible"), QStringLiteral("Destructible")},
+    };
+    return table.value(levelClass, QStringLiteral("Entity"));
+}
+
+void GraphPanel::applyEntityInfo(const QString& nodeGuid, const EntityInfo& info) {
+    rgraph::Node* n = doc_->FindNode(nodeGuid.toStdString());
+    if (!n || n->kind != "entity.ref") return;
+    n->props["id"] = info.levelId.toStdString();
+    n->props["class"] = scriptClassFor(info.levelClass).toStdString();
+    n->title = (info.name.isEmpty() ? info.levelClass : info.name).toStdString();
+    busy_ = true;
+    model_->nodeChanged(nodeGuid.toStdString());
+    busy_ = false;
+    markDirty();
+}
+
+QString GraphPanel::addSelectedEntity(QString* error) {
+    EntityInfo info;
+    if (!pickEntity || !pickEntity(info) || info.levelId.isEmpty()) {
+        if (error) *error = tr("Select one entity in the 3D view first.");
+        return QString();
+    }
+    for (const rgraph::Node& m : doc_->nodes)   // already there: select it instead of adding a second reference
+        if (m.kind == "entity.ref" && m.Prop("id") == info.levelId.toStdString()) {
+            selectNode(QString::fromStdString(m.guid));
+            return QString::fromStdString(m.guid);
+        }
+    const QString guid = addNode(QStringLiteral("entity.ref"), {});
+    if (guid.isEmpty()) { if (error) *error = tr("Could not add the node."); return QString(); }
+    applyEntityInfo(guid, info);
+    selectNode(guid);
+    return guid;
+}
+
 QString GraphPanel::graphPathIn(const QString& root) const {
     const QFileInfo fi(path_);
     if (!root.isEmpty() && !path_.isEmpty()) {
@@ -719,6 +1177,13 @@ bool GraphPanel::publishScript(const QString& root, QString* error) {
 bool GraphPanel::refreshApi() {
     if (!gameRoot) return false;
     const QFileInfo fi(QDir(gameRoot()).filePath(QStringLiteral("script_api.json")));
+    // no API file yet, or the game was rebuilt since: ask the game for it (headless, it writes the file and exits); picked up on a later tick
+    const QFileInfo exe(gameExe ? gameExe() : QString());
+    if (exe.exists() && (!fi.exists() || exe.lastModified() > fi.lastModified()) && exe.lastModified().toMSecsSinceEpoch() != dumpedFor_) {
+        dumpedFor_ = exe.lastModified().toMSecsSinceEpoch();
+        if (QProcess::startDetached(exe.absoluteFilePath(), {QStringLiteral("--dump-script-api"), fi.absoluteFilePath()}, exe.absolutePath()))
+            status_->setText(tr("Reading the game's API ..."));
+    }
     if (!fi.exists()) return false;
     const qint64 stamp = fi.lastModified().toMSecsSinceEpoch() ^ (fi.size() << 1);
     if (stamp == apiStamp_) return false;
@@ -740,6 +1205,7 @@ bool GraphPanel::loadApiFile(const QString& path, QString* error) {
 
 bool GraphPanel::maybeSave() {
     if (!dirty_) return true;
+    if (isLevelGraph()) { QString e; return saveFile(path_, &e); }   // the level graph saves itself: no question
     const auto r = QMessageBox::question(this, tr("Graph"), tr("Save changes to the graph?"), QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
     if (r == QMessageBox::Cancel) return false;
     if (r == QMessageBox::Save) saveDialog(false);

@@ -55,6 +55,7 @@ struct PinSlot {
     QString value;          // constant of an unwired input ("" = none)
     bool boolValue = false; // value drawn as a check box
     QRectF valueBox;
+    bool editable = false;  // an unwired input of a basic type: its constant is edited on the node itself
 };
 
 struct NodeLayout {

@@ -240,7 +240,7 @@ void GraphNodePainter::drawPins(QPainter* p, NodeGraphicsObject& ngo, const Node
                 p->setPen(look::text());
                 p->drawText(s.labelPos, s.label);
             }
-            const bool showValue = !s.value.isEmpty() && !s.valueBox.isNull() && (type == PortType::Out || !connected);
+            const bool showValue = !s.valueBox.isNull() && (s.editable || !s.value.isEmpty()) && (type == PortType::Out || !connected);
             if (showValue) {
                 if (s.boolValue) drawCheckBox(p, s.valueBox, s.value == QLatin1String("true") || s.value == QLatin1String("1"));
                 else drawValueBox(p, s.valueBox, s.value);

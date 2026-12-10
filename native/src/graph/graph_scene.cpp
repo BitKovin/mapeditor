@@ -31,12 +31,13 @@ QMenu* GraphScene::createSceneMenu(QPointF scenePos) {
     auto* action = new QWidgetAction(menu);
     auto* palette = new PaletteWidget(menu);
     palette->setMinimumSize(280, 340);
-    if (paletteSource) palette->setEntries(paletteSource());
+    if (paletteSource) palette->setEntries(paletteSource(), openCategory ? openCategory() : QString());
     action->setDefaultWidget(palette);
     menu->addAction(action);
     connect(palette, &PaletteWidget::chosen, this, [this, menu, scenePos](const rgraph::PaletteEntry& e) {
-        addEntry(e, scenePos);
         menu->close();
+        if (onChosen) onChosen(e, scenePos);
+        else addEntry(e, scenePos);
     });
     palette->focusSearch();
     return menu;

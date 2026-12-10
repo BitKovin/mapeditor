@@ -270,6 +270,21 @@ void ConnectionGraphicsObject::mouseReleaseEvent(QGraphicsSceneMouseEvent *event
 
     // If connection attempt was unsuccessful
     if (!wasConnected) {
+        if (!ngo) {   // released over nothing: the host may offer nodes that fit the dragged port
+            const ConnectionId cid = connectionId();
+            const bool freeEndIsIn = _connectionState.requiredPort() == PortType::In;
+            const NodeId fixedNode = freeEndIsIn ? cid.outNodeId : cid.inNodeId;
+            const PortIndex fixedIndex = freeEndIsIn ? cid.outPortIndex : cid.inPortIndex;
+            if (fixedNode != InvalidNodeId) {
+                BasicGraphicsScene *scene = nodeScene();   // the draft connection is deleted by the reset
+                const PortType fixedType = freeEndIsIn ? PortType::Out : PortType::In;
+                const QPointF scenePos = event->scenePos();
+                const QPoint screenPos = event->screenPos();
+                scene->resetDraftConnection();
+                Q_EMIT scene->connectionDroppedOnEmpty(fixedNode, fixedType, fixedIndex, scenePos, screenPos);
+                return;
+            }
+        }
         // Resulting unique_ptr is not used and automatically deleted.
         nodeScene()->resetDraftConnection();
     }

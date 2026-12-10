@@ -16,7 +16,8 @@ class PaletteWidget : public QWidget {
     Q_OBJECT
 public:
     explicit PaletteWidget(QWidget* parent = nullptr);
-    void setEntries(std::vector<rgraph::PaletteEntry> entries);
+    /// openCategory: shown expanded (the selected entity's section); the others start closed.
+    void setEntries(std::vector<rgraph::PaletteEntry> entries, const QString& openCategory = QString());
     void focusSearch();
     int visibleCount() const;
 
@@ -30,6 +31,7 @@ private:
     QLineEdit* search_ = nullptr;
     QTreeWidget* tree_ = nullptr;
     std::vector<rgraph::PaletteEntry> entries_;
+    QString open_;
 };
 
 } // namespace native::graph

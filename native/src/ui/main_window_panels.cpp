@@ -4,6 +4,7 @@
 #include <DockManager.h>
 #include <DockWidget.h>
 
+#include <QFileInfo>
 #include <QStatusBar>
 
 #include <cmath>
@@ -61,12 +62,27 @@ void MainWindow::createToolDocks() {
     messagesPanel_ = new MessagesPanel(*this);
     messagesDock_ = make("Messages", "messagesDock", messagesPanel_);
     graphPanel_ = new graph::GraphPanel();
-    graphPanel_->pickEntity = [this](QString& levelId) {   // the pipette: the selected entity's level id
+    const auto describe = [](const core::Entity& e) {
+        graph::EntityInfo info;
+        info.levelId = QString::fromStdString(e.id);
+        info.levelClass = QString::fromStdString(e.classname);
+        const auto it = e.keyvalues.find("targetname");
+        if (it != e.keyvalues.end()) info.name = QString::fromStdString(it->second);
+        return info;
+    };
+    graphPanel_->pickEntity = [this, describe](graph::EntityInfo& info) {   // the selected entity: id, class and name
         const doc::SelRef* p = document_ && selection_ ? selection_->primary() : nullptr;
         if (!p || !p->instancePath.empty() || p->entityId.empty()) return false;
         const int i = document_->findEntity(p->entityId);
         if (i < 0) return false;
-        levelId = QString::fromStdString(document_->entities[static_cast<size_t>(i)]->typed.id);
+        info = describe(document_->entities[static_cast<size_t>(i)]->typed);
+        return true;
+    };
+    graphPanel_->findEntity = [this, describe](const QString& levelId, graph::EntityInfo& info) {   // a typed level id
+        if (!document_ || levelId.isEmpty()) return false;
+        const int i = document_->findEntity(levelId.toStdString());
+        if (i < 0) return false;
+        info = describe(document_->entities[static_cast<size_t>(i)]->typed);
         return true;
     };
     graphPanel_->placeInLevel = [this](const std::vector<std::pair<std::string, std::string>>& kv) {
@@ -75,7 +91,15 @@ void MainWindow::createToolDocks() {
         return placeEntity("logic_graph", kv);
     };
     graphPanel_->gameRoot = [this] { return QString::fromStdString(assetsRoot_); };
+    graphPanel_->gameExe = [this] { return QString::fromStdString(launchSettings().exe); };
+    graphPanel_->levelName = [this] {   // maps/e1m1.map.json -> e1m1 (the game names the level after its file)
+        if (!document_ || document_->path.empty()) return QString();
+        QString base = QFileInfo(QString::fromStdString(document_->path)).fileName();
+        return base.section(QLatin1Char('.'), 0, 0);
+    };
+    QObject::connect(this, &MainWindow::documentChanged, graphPanel_, [this] { graphPanel_->levelChanged(); });
     graphPanel_->refreshApi();   // GameData/script_api.json, when the game has written it
+    QObject::connect(this, &MainWindow::selectionChanged, graphPanel_, [this] { graphPanel_->levelSelectionChanged(); });   // the palette's entity section
     graphDock_ = make("Graph", "graphDock", graphPanel_);
     adjustPanel_ = new AdjustPanel(*this);
     adjustDock_ = make("Adjust", "adjustDock", adjustPanel_);
