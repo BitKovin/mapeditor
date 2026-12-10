@@ -5,6 +5,7 @@
 #include <DockWidget.h>
 
 #include <QFileInfo>
+#include <QSettings>
 #include <QStatusBar>
 
 #include <cmath>
@@ -92,6 +93,14 @@ void MainWindow::createToolDocks() {
     };
     graphPanel_->gameRoot = [this] { return QString::fromStdString(assetsRoot_); };
     graphPanel_->gameExe = [this] { return QString::fromStdString(launchSettings().exe); };
+    graphPanel_->gameWorkingDir = [this] { return QString::fromStdString(launchSettings().workingDir); };
+    const auto apiKey = [this] {   // per assets folder, like the game settings
+        QString k = QString::fromStdString(assetsRoot_);
+        for (QChar& c : k) if (c == QLatin1Char('/') || c == QLatin1Char('\\') || c == QLatin1Char(':')) c = QLatin1Char('|');
+        return QStringLiteral("graph/apiFile/") + k;
+    };
+    graphPanel_->apiFileSetting = [this, apiKey] { return settings() ? settings()->value(apiKey()).toString() : QString(); };
+    graphPanel_->rememberApiFile = [this, apiKey](const QString& p) { if (settings()) settings()->setValue(apiKey(), p); };
     graphPanel_->levelName = [this] {   // maps/e1m1.map.json -> e1m1 (the game names the level after its file)
         if (!document_ || document_->path.empty()) return QString();
         QString base = QFileInfo(QString::fromStdString(document_->path)).fileName();

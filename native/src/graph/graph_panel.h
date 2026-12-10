@@ -90,6 +90,10 @@ public:
     QString compiledPathInGame() const;
     /// Loads the faults and trace files the game wrote after the last Play when they changed. True when something was loaded.
     bool pollRunFiles();
+    /// The script_api.json the panel reads: a picked file, <game folder>/script_api.json, or GameData/script_api.json of the configured game. "" = none.
+    QString apiFile() const;
+    /// Asks for the game's API file or executable (a missing API: the entity section and the hint offer this).
+    void findApiDialog();
     QString hintText() const;
     /// The palette the context menu and the side list show: the selected entity's section first.
     std::vector<rgraph::PaletteEntry> fullPalette(QString* openCategory = nullptr) const;
@@ -124,6 +128,11 @@ public:
     std::function<QString()> levelName;
     /// Set by the host: the game executable ("" when not configured). Run with --dump-script-api when the API file is missing or older.
     std::function<QString()> gameExe;
+    /// Set by the host: the game's working folder ("" = unknown). Its GameData/script_api.json is where the game writes the API.
+    std::function<QString()> gameWorkingDir;
+    /// Set by the host: a script_api.json the user picked for this folder ("" = none), and how to remember a new pick.
+    std::function<QString()> apiFileSetting;
+    std::function<void(const QString&)> rememberApiFile;
     /// Saves, then asks the host to place the entity. False when the graph has errors or no host is attached.
     bool placeInLevelNow(QString* error = nullptr);
     QString filePath() const { return path_; }

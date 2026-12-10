@@ -1131,3 +1131,103 @@ TEST_CASE("graph: editing a constant keeps the undo history") {
     p.undo();   // still undoes the added node
     CHECK(p.document().nodes.size() == before);
 }
+
+// P0-7: the API is found where the game writes it (its own GameData), and without any API the entity section says how to get one.
+TEST_CASE("graph: the game's API is found in the game's own GameData") {
+    QTemporaryDir assets, game;
+    QDir(game.path()).mkpath("GameData");
+    {
+        QFile f(QDir(game.path()).filePath("GameData/script_api.json"));
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(R"({"functions":[{"name":"Door.Open","ret":"void","method":true,"category":"Door","params":[{"name":"self","type":"Door"}]}],"events":[{"class":"Door","name":"OnOpened","params":[]}]})");
+    }
+    graph::GraphPanel p;
+    p.gameRoot = [&assets] { return assets.path(); };
+    graph::EntityInfo gate{QStringLiteral("e_77"), QStringLiteral("func_door"), QStringLiteral("gate")};
+    bool findOffered = false;
+    for (const auto& e : p.entityEntries(gate)) if (e.kind == "__find_api") findOffered = true;
+    CHECK(findOffered);   // no API: the entity's section offers to find it
+    CHECK(p.apiFile().isEmpty());
+    p.gameWorkingDir = [&game] { return game.path(); };
+    CHECK(!p.apiFile().isEmpty());
+    REQUIRE(p.refreshApi());
+    bool hasEvent = false;
+    findOffered = false;
+    for (const auto& e : p.entityEntries(gate)) { if (e.kind == "event.entity") hasEvent = true; if (e.kind == "__find_api") findOffered = true; }
+    CHECK(hasEvent);
+    CHECK(!findOffered);
+    // a file the user picked wins
+    QString picked = QDir(game.path()).filePath("GameData/script_api.json");
+    p.apiFileSetting = [&picked] { return picked; };
+    CHECK(QFileInfo(p.apiFile()) == QFileInfo(picked));
+}
+
+// P0-4 and P0-6: a wire dropped on a pin's label or on a node's body connects; a node with several fitting pins is listed once per pin.
+TEST_CASE("graph: wires land on labels and node bodies; the search lists each fitting pin") {
+    graph::GraphPanel p;
+    p.resize(1100, 700);
+    p.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&p));
+    p.document().variables.push_back({"N", "int32", "0", false});
+    const QString setN = p.addNode("var.set", {{"var", "N"}});
+    const QString a = p.addNode("lit.int32", {});
+    const QString delay = p.addNode("flow.delay", {});
+    auto* view = p.findChild<QGraphicsView*>();
+    auto* scene = dynamic_cast<graph::GraphScene*>(view->scene());
+    auto* rg = dynamic_cast<graph::RGraphModel*>(&scene->graphModel());
+    REQUIRE(rg);
+    const auto id = [&](const QString& g) { return rg->idOf(g.toStdString()); };
+    const QString start = startGuid(p);
+    rg->setNodeData(id(start), QtNodes::NodeRole::Position, QPointF(-300, 200));
+    rg->setNodeData(id(a), QtNodes::NodeRole::Position, QPointF(0, 0));
+    rg->setNodeData(id(setN), QtNodes::NodeRole::Position, QPointF(320, 0));
+    rg->setNodeData(id(delay), QtNodes::NodeRole::Position, QPointF(100, 260));
+    view->fitInView(QRectF(-360, -100, 900, 500), Qt::KeepAspectRatio);
+    QCoreApplication::processEvents();
+    const auto slotOf = [&](const QString& g, const char* pin, bool input) {
+        const graph::NodeLayout L = graph::layoutNode(*rg, id(g));
+        for (const graph::PinSlot& s : input ? L.in : L.out) if (s.name == QLatin1String(pin)) return s;
+        return graph::PinSlot{};
+    };
+    const auto toView = [&](const QString& g, QPointF local) { return view->mapFromScene(rg->nodeData(id(g), QtNodes::NodeRole::Position).toPointF() + local); };
+    const auto drag = [&](QPoint from, QPoint to) {
+        QTest::mouseMove(view->viewport(), from);
+        QTest::mousePress(view->viewport(), Qt::LeftButton, Qt::NoModifier, from);
+        QCoreApplication::processEvents();
+        for (int i = 1; i <= 8; ++i) { QTest::mouseMove(view->viewport(), from + (to - from) * i / 8); QCoreApplication::processEvents(); }
+        QTest::mouseRelease(view->viewport(), Qt::LeftButton, Qt::NoModifier, to);
+        QCoreApplication::processEvents();
+        for (QWidget* w : QApplication::topLevelWidgets()) if (w->isVisible() && w->windowFlags().testFlag(Qt::Popup)) w->close();
+    };
+    const auto wired = [&](const QString& f, const char* fp, const QString& t, const char* tp) {
+        for (const rgraph::Wire& w : p.document().wires) if (w.fromNode == f.toStdString() && w.fromPin == fp && w.toNode == t.toStdString() && w.toPin == tp) return true;
+        return false;
+    };
+    // on the label "Value" of Set N (not on its circle)
+    const graph::PinSlot val = slotOf(setN, "Value", true);
+    REQUIRE(!val.name.isEmpty());
+    const QPointF onLabel(val.labelPos.x() + 6, val.pos.y());
+    drag(toView(a, slotOf(a, "Value", false).pos), toView(setN, onLabel));
+    CHECK(wired(a, "Value", setN, "Value"));
+    // on Delay's body: its first free input that takes an execution wire
+    const QSize sz = scene->nodeGeometry().size(id(delay));
+    drag(toView(start, slotOf(start, "Then", false).pos), toView(delay, QPointF(sz.width() / 2.0, sz.height() - 6)));
+    CHECK(wired(start, "Then", delay, "In"));
+    // the search after a drag off an execution output lists Gate once per input, and the pick wires that input
+    const auto outs = rg->pinsOf(id(delay), false);
+    size_t doneIdx = 0;
+    for (size_t i = 0; i < outs.size(); ++i) if (outs[i].name == "Done") doneIdx = i;
+    const auto fit = p.entriesFor(id(delay), QtNodes::PortType::Out, static_cast<QtNodes::PortIndex>(doneIdx));
+    rgraph::PaletteEntry gateOpen;
+    int gates = 0;
+    for (const auto& e : fit) if (e.kind == "flow.gate") { ++gates; if (e.title == "Gate: Open") gateOpen = e; }
+    CHECK(gates == 4);   // Enter, Open, Close, Toggle
+    REQUIRE(!gateOpen.kind.empty());
+    const QString g = p.addConnectedNode(gateOpen, id(delay), QtNodes::PortType::Out, static_cast<QtNodes::PortIndex>(doneIdx), QPointF(400, 260));
+    REQUIRE(!g.isEmpty());
+    CHECK(wired(delay, "Done", g, "Open"));
+    CHECK(p.document().FindNode(g.toStdString())->title == "Gate");
+    int binops = 0;
+    for (const auto& e : p.entriesFor(id(a), QtNodes::PortType::Out, 0)) if (e.kind == "math.binop" && e.title.find(": ") != std::string::npos) ++binops;
+    CHECK(binops == 0);   // symmetric math is listed once
+}

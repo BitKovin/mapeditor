@@ -347,6 +347,22 @@ PortIndex GraphNodeGeometry::checkPortHit(NodeId id, PortType type, QPointF p) c
         const bool left = p.x() < L.size.width() / 2.0;
         return inside && !v.empty() && left == (type == PortType::In) ? 0 : InvalidPortIndex;
     }
+    // the pin circle (12 units around it), or anywhere on the pin's row: its label and its value box (Unreal: the whole pin is the target)
+    const Metrics& m = metrics();
+    for (const PinSlot& s : v) {
+        const double half = look::kRow / 2.0;
+        double x0 = 0, x1 = 0;
+        const double lw = (s.showLabel && !s.label.isEmpty()) ? m.pin.horizontalAdvance(s.label) : 0.0;
+        if (type == PortType::In) {
+            x0 = s.pos.x() - 12.0;
+            x1 = std::max(s.labelPos.x() + lw, s.valueBox.isNull() ? 0.0 : s.valueBox.right()) + 4.0;
+            x1 = std::max(x1, s.pos.x() + 12.0);
+        } else {
+            x0 = std::min(s.labelPos.x(), s.pos.x() - 12.0) - 4.0;
+            x1 = s.pos.x() + 12.0;
+        }
+        if (p.y() >= s.pos.y() - half && p.y() < s.pos.y() + half && p.x() >= x0 && p.x() <= x1) return static_cast<PortIndex>(s.index);
+    }
     PortIndex best = InvalidPortIndex;
     double bestD = 12.0;   // grab radius around a pin
     for (const PinSlot& s : v) {

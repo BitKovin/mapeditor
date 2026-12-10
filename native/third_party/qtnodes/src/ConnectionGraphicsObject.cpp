@@ -8,6 +8,7 @@
 #include "ConnectionState.hpp"
 #include "ConnectionStyle.hpp"
 #include "NodeConnectionInteraction.hpp"
+#include "UndoCommands.hpp"
 #include "NodeGraphicsObject.hpp"
 #include "StyleCollection.hpp"
 #include "locateNode.hpp"
@@ -266,6 +267,28 @@ void ConnectionGraphicsObject::mouseReleaseEvent(QGraphicsSceneMouseEvent *event
         NodeConnectionInteraction interaction(*ngo, *this, *nodeScene());
 
         wasConnected = interaction.tryConnect();
+    }
+
+    // Dropped on a node but not on a pin: the first free pin of that node that accepts the wire. A pin that takes one wire and already has one is
+    // skipped (a drop on the body must not silently replace a wire).
+    if (ngo && !wasConnected && _connectionState.requiredPort() != PortType::None) {
+        PortType const req = _connectionState.requiredPort();
+        AbstractGraphModel &model = nodeScene()->graphModel();
+        NodeId const target = ngo->nodeId();
+        unsigned const count = model.nodeData(target, req == PortType::In ? NodeRole::InPortCount : NodeRole::OutPortCount).toUInt();
+        ConnectionId const draft = connectionId();
+        for (PortIndex i = 0; i < count; ++i) {
+            ConnectionId const c = makeCompleteConnectionId(draft, target, i);
+            auto const policy = model.portData(target, req, i, PortRole::ConnectionPolicyRole).value<ConnectionPolicy>();
+            if (policy == ConnectionPolicy::One && !model.connections(target, req, i).empty())
+                continue;
+            if (!model.connectionPossible(c))
+                continue;
+            BasicGraphicsScene *scene = nodeScene();
+            scene->resetDraftConnection();   // deletes this object: nothing of it is used below
+            scene->undoStack().push(new ConnectCommand(scene, c));
+            return;
+        }
     }
 
     // If connection attempt was unsuccessful

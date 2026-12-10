@@ -742,15 +742,21 @@ bool GraphPanel::eventFilter(QObject* watched, QEvent* event) {
 
 // The name of the pin of `cand` that a wire from/to the dragged pin could use, "" when none: exec meets exec, data meets a convertible type.
 // Dragged from an output (draggedIsOutput) the wire needs an input of the candidate; dragged from an input it needs an output.
-static std::string compatiblePin(const rgraph::Library& lib, const rgraph::Document& doc, const rgraph::Node& cand, const rgraph::PinInfo& dragged, bool draggedIsOutput) {
+// The pins of `cand` that a wire from/to the dragged pin could use, in pin order: exec meets exec, data meets a convertible type.
+// Dragged from an output (draggedIsOutput) the wire needs an input of the candidate; dragged from an input it needs an output.
+static std::vector<std::string> compatiblePins(const rgraph::Library& lib, const rgraph::Document& doc, const rgraph::Node& cand, const rgraph::PinInfo& dragged, bool draggedIsOutput) {
+    std::vector<std::string> r;
     for (const rgraph::PinInfo& p : lib.PinsOf(cand, doc)) {
         if (p.input != draggedIsOutput) continue;   // the candidate's pin faces the other way
-        if (p.IsExec() || dragged.IsExec()) { if (p.IsExec() && dragged.IsExec()) return p.name; continue; }
+        if (p.IsExec() || dragged.IsExec()) { if (p.IsExec() && dragged.IsExec()) r.push_back(p.name); continue; }
         const bool ok = draggedIsOutput ? (!lib.convertible || lib.convertible(dragged.type, p.type)) : (!lib.convertible || lib.convertible(p.type, dragged.type));
-        if (ok) return p.name;
+        if (ok) r.push_back(p.name);
     }
-    return std::string();
+    return r;
 }
+
+
+static const char* const kPinProp = "__pin";   // palette-only: which pin of the new node the dragged wire goes to
 
 std::vector<rgraph::PaletteEntry> GraphPanel::entriesFor(QtNodes::NodeId node, QtNodes::PortType type, QtNodes::PortIndex index, QString* openCategory) const {
     std::vector<rgraph::PaletteEntry> first, rest;
@@ -778,7 +784,19 @@ std::vector<rgraph::PaletteEntry> GraphPanel::entriesFor(QtNodes::NodeId node, Q
     }
     for (rgraph::PaletteEntry& e : lib_.Palette(*doc_)) {
         const rgraph::Node tmp = lib_.MakeNode(e, *doc_);
-        if (compatiblePin(lib_, *doc_, tmp, dragged, draggedIsOutput).empty()) continue;
+        const auto fits = compatiblePins(lib_, *doc_, tmp, dragged, draggedIsOutput);
+        if (fits.empty()) continue;
+        // several pins fit (Gate: Enter, Open, Close; Make Vec3: X, Y, Z): one entry per pin, like Unreal. Symmetric math keeps one entry.
+        const bool symmetric = e.kind == "math.binop" || e.kind == "math.select" || e.kind == "math.neg";
+        if (fits.size() > 1 && !symmetric) {
+            for (const std::string& pin : fits) {
+                rgraph::PaletteEntry v = e;
+                v.title = e.title + ": " + pin;
+                v.props[kPinProp] = pin;
+                rest.push_back(std::move(v));
+            }
+            continue;
+        }
         const rgraph::FunctionSig* f = e.kind == "call" ? lib_.FindFunction(e.props["function"]) : nullptr;
         if (entity && f && f->method && !f->params.empty() && (f->params[0].type == dragged.type || f->params[0].type == "Entity")) {
             e.category = own;
@@ -798,7 +816,15 @@ QString GraphPanel::addConnectedNode(const rgraph::PaletteEntry& e, QtNodes::Nod
     return guid;
 }
 
-QString GraphPanel::addConnectedNodeImpl(const rgraph::PaletteEntry& e, QtNodes::NodeId node, QtNodes::PortType type, QtNodes::PortIndex index, QPointF scenePos) {
+QString GraphPanel::addConnectedNodeImpl(const rgraph::PaletteEntry& entry, QtNodes::NodeId node, QtNodes::PortType type, QtNodes::PortIndex index, QPointF scenePos) {
+    rgraph::PaletteEntry e = entry;
+    std::string wanted;   // the pin the user picked ("Gate: Open"); the node keeps its own title
+    if (auto it = e.props.find(kPinProp); it != e.props.end()) {
+        wanted = it->second;
+        e.props.erase(it);
+        const size_t cut = e.title.rfind(": ");
+        if (cut != std::string::npos) e.title.resize(cut);
+    }
     const rgraph::Node* from = model_->nodeOf(node);
     const auto pins = model_->pinsOf(node, type == QtNodes::PortType::In);
     if (!from || index >= pins.size()) return QString();
@@ -809,7 +835,9 @@ QString GraphPanel::addConnectedNodeImpl(const rgraph::PaletteEntry& e, QtNodes:
     scene_->addEntry(e, scenePos);
     if (doc_->nodes.size() != before + 1) return QString();
     const rgraph::Node fresh = doc_->nodes.back();
-    const std::string pin = compatiblePin(lib_, *doc_, fresh, dragged, draggedIsOutput);
+    const auto fits = compatiblePins(lib_, *doc_, fresh, dragged, draggedIsOutput);
+    std::string pin = fits.empty() ? std::string() : fits.front();
+    if (!wanted.empty() && std::find(fits.begin(), fits.end(), wanted) != fits.end()) pin = wanted;
     if (!pin.empty()) {
         const QtNodes::NodeId freshId = model_->idOf(fresh.guid);
         if (!draggedIsOutput && freshId != QtNodes::InvalidNodeId) {   // the new node sits to the left of the pin it feeds
@@ -860,6 +888,14 @@ std::vector<rgraph::PaletteEntry> GraphPanel::entityEntries(const EntityInfo& in
     const std::string cls = scriptClassFor(info.levelClass).toStdString();
     const std::string id = info.levelId.toStdString(), name = info.name.toStdString();
     const std::string cat = entityCategory(info).toStdString();
+    if (lib_.Functions().empty() && lib_.Events().empty()) {   // no API: say so where the events would be, and offer to find it
+        rgraph::PaletteEntry find;
+        find.kind = "__find_api";
+        find.title = tr("Find the game's API (needed for events and functions)...").toStdString();
+        find.category = cat;
+        find.keywords = "api events functions game";
+        out.push_back(std::move(find));
+    }
     const auto mine = [&](const std::string& c) { return c == cls || c == "Entity"; };
     for (const rgraph::EventSig& ev : lib_.Events()) {
         if (!mine(ev.cls)) continue;
@@ -908,6 +944,7 @@ std::vector<rgraph::PaletteEntry> GraphPanel::fullPalette(QString* openCategory)
 void GraphPanel::levelSelectionChanged() { refreshPalette(); }
 
 QString GraphPanel::placeEntry(const rgraph::PaletteEntry& entry, QPointF scenePos) {
+    if (entry.kind == "__find_api") { findApiDialog(); return QString(); }
     // one user action, one undo step (the node, a new reference and the wire)
     scene_->undoStack().beginMacro(tr("Add %1").arg(QString::fromStdString(entry.title)));
     const QString guid = placeEntryImpl(entry, scenePos);
@@ -1012,7 +1049,7 @@ QString GraphPanel::hintText() const {
     if (lib_.Functions().empty())
         return (gameExe && !gameExe().isEmpty())
                    ? tr("Reading the game's API (entities, functions, events) ... it appears in the palette in a moment.")
-                   : tr("The game's API is not known yet: set the game's executable in Settings > General > Run game (or start the game once).");
+                   : tr("The game's API is not known yet, so entities show no events or functions. Select an entity and right-click: \"Find the game's API...\", or set the game in Settings > General > Run game.");
     return tr("Right-click: add a node.  Select an entity in the level first: its events and functions come first.  "
               "Drag from a pin into empty space: nodes that fit.  Right mouse drag: pan.  Wheel: zoom.");
 }
@@ -1189,23 +1226,56 @@ bool GraphPanel::publishScript(const QString& root, QString* error) {
     return writeFile(compiled + QStringLiteral(".g.rscript"), rgraph::Generate(*doc_, lib_, true).source, error);
 }
 
+QString GraphPanel::apiFile() const {
+    QStringList c;
+    if (apiFileSetting) c << apiFileSetting();
+    if (gameRoot && !gameRoot().isEmpty()) c << QDir(gameRoot()).filePath(QStringLiteral("script_api.json"));
+    if (gameWorkingDir && !gameWorkingDir().isEmpty()) c << QDir(gameWorkingDir()).filePath(QStringLiteral("GameData/script_api.json"));
+    if (gameExe && !gameExe().isEmpty()) {
+        const QDir exeDir = QFileInfo(gameExe()).absoluteDir();
+        c << exeDir.filePath(QStringLiteral("GameData/script_api.json")) << exeDir.filePath(QStringLiteral("../GameData/script_api.json"));
+    }
+    for (const QString& p : c) if (!p.isEmpty() && QFileInfo::exists(p)) return QFileInfo(p).absoluteFilePath();
+    return QString();
+}
+
 bool GraphPanel::refreshApi() {
     if (!gameRoot) return false;
-    const QFileInfo fi(QDir(gameRoot()).filePath(QStringLiteral("script_api.json")));
+    const QString found = apiFile();
     // no API file yet, or the game was rebuilt since: ask the game for it (headless, it writes the file and exits); picked up on a later tick
     const QFileInfo exe(gameExe ? gameExe() : QString());
+    const QString target = found.isEmpty() ? QDir(gameRoot()).filePath(QStringLiteral("script_api.json")) : found;
+    const QFileInfo fi(target);
     if (exe.exists() && (!fi.exists() || exe.lastModified() > fi.lastModified()) && exe.lastModified().toMSecsSinceEpoch() != dumpedFor_) {
         dumpedFor_ = exe.lastModified().toMSecsSinceEpoch();
         if (QProcess::startDetached(exe.absoluteFilePath(), {QStringLiteral("--dump-script-api"), fi.absoluteFilePath()}, exe.absolutePath()))
             status_->setText(tr("Reading the game's API ..."));
     }
-    if (!fi.exists()) return false;
-    const qint64 stamp = fi.lastModified().toMSecsSinceEpoch() ^ (fi.size() << 1);
+    if (found.isEmpty()) return false;
+    const qint64 stamp = fi.lastModified().toMSecsSinceEpoch() ^ (fi.size() << 1) ^ qHash(found);
     if (stamp == apiStamp_) return false;
     QString err;
-    if (!loadApiFile(fi.absoluteFilePath(), &err)) { status_->setText(tr("Cannot read the script API: %1").arg(err)); return false; }
+    if (!loadApiFile(found, &err)) { status_->setText(tr("Cannot read the script API: %1").arg(err)); return false; }
     apiStamp_ = stamp;
     return true;
+}
+
+void GraphPanel::findApiDialog() {
+    const QString p = QFileDialog::getOpenFileName(this, tr("The game's script API (script_api.json) or the game itself"), gameWorkingDir ? gameWorkingDir() : QString(),
+                                                   tr("Script API or game (script_api.json *.exe);;All files (*)"));
+    if (p.isEmpty()) return;
+    if (p.endsWith(QStringLiteral(".exe"), Qt::CaseInsensitive)) {   // the game: it writes the API into this folder
+        const QString out = QDir(gameRoot ? gameRoot() : QFileInfo(p).absolutePath()).filePath(QStringLiteral("script_api.json"));
+        if (QProcess::execute(p, {QStringLiteral("--dump-script-api"), out}) != 0 || !QFileInfo::exists(out)) {
+            status_->setText(tr("%1 did not write its API").arg(QFileInfo(p).fileName()));
+            return;
+        }
+        if (rememberApiFile) rememberApiFile(out);
+    } else if (rememberApiFile) {
+        rememberApiFile(p);
+    }
+    apiStamp_ = -1;
+    if (!refreshApi()) { QString err; if (!loadApiFile(p.endsWith(QStringLiteral(".exe"), Qt::CaseInsensitive) ? apiFile() : p, &err)) status_->setText(err); }
 }
 
 bool GraphPanel::loadApiFile(const QString& path, QString* error) {
