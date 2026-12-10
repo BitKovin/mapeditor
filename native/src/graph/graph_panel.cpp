@@ -1045,7 +1045,7 @@ static std::vector<std::string> compatiblePins(const rgraph::Library& lib, const
     for (const rgraph::PinInfo& p : lib.PinsOf(cand, doc)) {
         if (p.input != draggedIsOutput) continue;   // the candidate's pin faces the other way
         if (p.IsExec() || dragged.IsExec()) { if (p.IsExec() && dragged.IsExec()) r.push_back(p.name); continue; }
-        const bool ok = draggedIsOutput ? (!lib.convertible || lib.convertible(dragged.type, p.type)) : (!lib.convertible || lib.convertible(p.type, dragged.type));
+        const bool ok = draggedIsOutput ? lib.Compatible(dragged.type, p.type) : lib.Compatible(p.type, dragged.type);
         if (ok) r.push_back(p.name);
     }
     return r;

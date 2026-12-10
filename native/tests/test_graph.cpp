@@ -1428,3 +1428,20 @@ TEST_CASE("graph: a node dragged from the side list is placed at the drop point"
     CHECK(p.document().nodes.size() == before);
     CHECK(p.dropPaletteEntry(100000, QPointF()).isEmpty());
 }
+
+// P1-6: a number dropped on a pin of another numeric type connects (the cast is written when the script is generated).
+TEST_CASE("graph: an int wire goes into a float pin") {
+    graph::GraphPanel p;
+    p.document().variables.push_back({"Speed", "float", "0.0", false});
+    const QString src = p.addNode("lit.int32", {});
+    const QString set = p.addNode("var.set", {{"var", "Speed"}}, QPointF(300, 0));
+    REQUIRE(p.connectPins(startGuid(p), "Then", set, "In"));
+    CHECK(p.connectPins(src, "Value", set, "Value"));
+    CHECK(p.document().wires.size() == 2);
+    p.regenerateNow();
+    CHECK(p.sourceText().contains("float("));
+    // and the search after dragging an int offers float nodes
+    const QString str = p.addNode("lit.string", {}, QPointF(0, 200));
+    const QString br = p.addNode("flow.branch", {}, QPointF(300, 200));
+    CHECK(!p.connectPins(str, "Value", br, "Condition"));
+}
