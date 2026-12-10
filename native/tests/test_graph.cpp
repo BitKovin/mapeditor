@@ -1445,3 +1445,19 @@ TEST_CASE("graph: an int wire goes into a float pin") {
     const QString br = p.addNode("flow.branch", {}, QPointF(300, 200));
     CHECK(!p.connectPins(str, "Value", br, "Condition"));
 }
+
+// P1-9: the toolbar's chip says what the compiler thinks, in a word.
+TEST_CASE("graph: the compile chip says Compiled, warnings or errors") {
+    graph::GraphPanel p;
+    p.regenerateNow();
+    const QString clean = p.statusChipText();
+    CHECK((clean == "Compiled" || clean.contains("warning")));
+    // a node nothing leads to: a warning
+    p.addNode("flow.delay", {});
+    p.regenerateNow();
+    CHECK(p.statusChipText().contains("warning"));
+    // a reference that points at no entity: an error
+    REQUIRE(!p.addNode("entity.ref", {}, QPointF(200, 0)).isEmpty());
+    p.regenerateNow();
+    CHECK(p.statusChipText().contains("error"));
+}

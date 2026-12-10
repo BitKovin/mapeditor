@@ -155,6 +155,12 @@ void GraphPanel::buildUi() {
     })->setToolTip(tr("Save the graph and put a logic_graph entity that runs it into the level"));
     button(tr("Group"), [this] { groupSelection(); })->setToolTip(tr("Collapse the selected nodes into one Subgraph node"));
     button(tr("Ungroup"), [this] { ungroupSelection(); })->setToolTip(tr("Expand the selected Subgraph node"));
+    chip_ = new QPushButton(this);
+    chip_->setFlat(true);
+    chip_->setCursor(Qt::PointingHandCursor);
+    chip_->setToolTip(tr("What the compiler says about this graph. Click to see the messages."));
+    connect(chip_, &QPushButton::clicked, this, [this] { tabs_->setCurrentIndex(2); diagList_->setFocus(); });
+    bar->addWidget(chip_);
     status_ = new QLabel(this);
     bar->addWidget(status_, 1);
     root->addLayout(bar);
@@ -361,18 +367,26 @@ void GraphPanel::regenerateNow() {
         it->setData(Qt::UserRole, QString::fromStdString(kv.first));
         it->setForeground(QColor(110, 190, 140));
     }
-    status_->setText(QStringLiteral("%1%2   %3")
-                         .arg(isLevelGraph() ? tr("Level graph of %1").arg(levelName()) : path_.isEmpty() ? tr("(unsaved)") : QFileInfo(path_).fileName(), dirty_ && !isLevelGraph() ? QStringLiteral(" *") : QString(),
-                              gen_.ok ? tr("%1 warning(s)").arg(diagnosticCount()) : tr("errors: %1").arg(diagnosticCount())));
+    status_->setText(QStringLiteral("%1%2")
+                         .arg(isLevelGraph() ? tr("Level graph of %1").arg(levelName()) : path_.isEmpty() ? tr("(unsaved)") : QFileInfo(path_).fileName(), dirty_ && !isLevelGraph() ? QStringLiteral(" *") : QString()));
     busy_ = true;
     model_->setDiagnostics(shown);
     busy_ = false;
     tabs_->setTabText(2, gen_.ok ? tr("Source") : tr("Source (!)"));
+    if (chip_) {
+        int errs = 0, warns = 0;
+        for (const rgraph::Diagnostic& d : shown) (d.severity == rgraph::Diagnostic::Severity::Error ? errs : warns)++;
+        const bool bad = errs > 0 || !gen_.ok;
+        const int e1 = std::max(errs, 1);
+        chip_->setText(bad ? (e1 == 1 ? tr("1 error") : tr("%1 errors").arg(e1)) : warns ? (warns == 1 ? tr("1 warning") : tr("%1 warnings").arg(warns)) : tr("Compiled"));
+        chip_->setStyleSheet(QStringLiteral("QPushButton { color: %1; font-weight: bold; border: none; padding: 2px 8px; }").arg(bad ? QStringLiteral("#e85a50") : warns ? QStringLiteral("#e0a838") : QStringLiteral("#58c07a")));
+    }
     if (hint_) { hint_->setText(hintText()); hint_->setFixedWidth(std::max(200, view_->viewport()->width() - 160)); hint_->adjustSize(); }
 }
 
 int GraphPanel::diagnosticCount() const { return static_cast<int>(gen_.diagnostics.size()); }
 QString GraphPanel::sourceText() const { return QString::fromStdString(gen_.source); }
+QString GraphPanel::statusChipText() const { return chip_ ? chip_->text() : QString(); }
 
 std::vector<std::string> GraphPanel::selectedGuids() const {
     std::vector<std::string> r;

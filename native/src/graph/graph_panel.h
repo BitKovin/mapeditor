@@ -17,6 +17,7 @@
 #include <memory>
 
 class QLabel;
+class QPushButton;
 class QLineEdit;
 class QListWidget;
 class QListWidgetItem;
@@ -176,6 +177,8 @@ public:
     void removeVariableAt(int row);   // also removes the nodes that use it
     void refreshVariables();   // the list and the table follow the document
     QString sourceText() const;
+    /// The compile chip in the toolbar: "Compiled", "1 warning", "2 errors".
+    QString statusChipText() const;
     int diagnosticCount() const;
 
 Q_SIGNALS:
@@ -208,6 +211,7 @@ private:
     QWidget* propsHost_ = nullptr;
     QFormLayout* propsForm_ = nullptr;
     QTableWidget* varTable_ = nullptr;
+    QPushButton* chip_ = nullptr;   // compile result: "Compiled", "2 errors", "1 warning"; a click shows the list
     QListWidget* varList_ = nullptr;   // the left column's list of variables ("My Blueprint"): add, rename in place, drag onto the canvas
     void varListMenu(const QPoint& pos);
     void varListRenamed(QListWidgetItem* item);
