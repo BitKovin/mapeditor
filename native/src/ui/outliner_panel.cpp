@@ -167,11 +167,11 @@ void OutlinerView::mouseMoveEvent(QMouseEvent* e) {
         pressRow_ = -1;
         if (row < static_cast<int>(m->rows.size()) && !m->rows[static_cast<size_t>(row)].entityId.empty()) {
             const tools::OutlinerRow& r = m->rows[static_cast<size_t>(row)];
-            auto* data = new QMimeData();
-            data->setData(QString::fromLatin1(kEntityMime), QByteArray::fromStdString(r.entityId));
-            data->setText(QString::fromStdString(r.entityId));
+            auto* mime = new QMimeData();
+            mime->setData(QString::fromLatin1(kEntityMime), QByteArray::fromStdString(r.entityId));
+            mime->setText(QString::fromStdString(r.entityId));
             auto* drag = new QDrag(this);
-            drag->setMimeData(data);
+            drag->setMimeData(mime);
             drag->exec(Qt::CopyAction);
         }
         e->accept();
