@@ -110,6 +110,8 @@ public:
     void offerNodesFor(QtNodes::NodeId node, QtNodes::PortType type, QtNodes::PortIndex index, QPointF scenePos, QPoint screenPos);
     /// An entity dropped on the canvas (dragged from the Outliner): its reference node, made or found, and (openMenu) the entity's events and functions
     /// at the drop point, like Unreal's Level Blueprint. Returns the reference node's guid, "" when the id is unknown.
+    /// A node dragged out of the side list: the list entry at `index`, placed where it is dropped. Returns its guid.
+    QString dropPaletteEntry(int index, QPointF scenePos);
     QString dropEntity(const QString& levelId, QPointF scenePos, bool openMenu = true, QPoint screenPos = QPoint());
     /// A variable dropped on the canvas (dragged from the variables list): Ctrl makes a Get, Alt a Set, otherwise a small menu asks. Returns the new node's guid.
     QString dropVariable(const QString& symbol, QPointF scenePos, Qt::KeyboardModifiers mods, QPoint screenPos = QPoint(), bool ask = true);

@@ -5,6 +5,7 @@
 #include "graph/graph_minimap.h"
 #include "graph/graph_layout.h"
 #include "graph/graph_scene.h"
+#include "graph/palette_widget.h"
 #include "graph/rgraph_model.h"
 
 #include <QCoreApplication>
@@ -1401,4 +1402,29 @@ TEST_CASE("graph: the variables list adds, renames and drops Get and Set nodes")
     REQUIRE(m);
     CHECK(m->data(QStringLiteral("application/x-mapeditor-graph-variable")) == "Hitpoints");
     delete m;
+}
+
+// P1-7: a node dragged out of the side list lands where it is dropped.
+TEST_CASE("graph: a node dragged from the side list is placed at the drop point") {
+    graph::GraphPanel p;
+    p.resize(1000, 600);
+    p.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&p));
+    auto* pal = p.findChild<graph::PaletteWidget*>();
+    REQUIRE(pal);
+    int idx = -1;
+    for (int i = 0; pal->entryAt(i); ++i) if (pal->entryAt(i)->kind == "flow.delay") idx = i;
+    REQUIRE(idx >= 0);
+    const size_t before = p.document().nodes.size();
+    const QString g = p.dropPaletteEntry(idx, QPointF(420, 260));
+    REQUIRE(!g.isEmpty());
+    CHECK(p.document().nodes.size() == before + 1);
+    const rgraph::Node* n = p.document().FindNode(g.toStdString());
+    REQUIRE(n);
+    CHECK(n->kind == "flow.delay");
+    CHECK(std::abs(n->x - 420) < 1.0);
+    CHECK(std::abs(n->y - 260) < 1.0);
+    p.undo();
+    CHECK(p.document().nodes.size() == before);
+    CHECK(p.dropPaletteEntry(100000, QPointF()).isEmpty());
 }

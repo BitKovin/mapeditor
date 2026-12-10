@@ -6,9 +6,24 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
+#include <QMimeData>
 #include <map>
 
 namespace native::graph {
+
+namespace {
+// The list of nodes: a drag carries the index of the entry, the canvas places it where it is dropped.
+class PaletteTree : public QTreeWidget {
+public:
+    using QTreeWidget::QTreeWidget;
+protected:
+    QMimeData* mimeData(const QList<QTreeWidgetItem*>& items) const override {
+        auto* m = new QMimeData();
+        if (!items.isEmpty() && items.first()->parent()) m->setData(QString::fromLatin1(PaletteWidget::kMime), QByteArray::number(items.first()->data(0, Qt::UserRole).toInt()));
+        return m;
+    }
+};
+} // namespace
 
 PaletteWidget::PaletteWidget(QWidget* parent) : QWidget(parent) {
     auto* lay = new QVBoxLayout(this);
@@ -16,7 +31,9 @@ PaletteWidget::PaletteWidget(QWidget* parent) : QWidget(parent) {
     search_ = new QLineEdit(this);
     search_->setPlaceholderText(tr("Search nodes..."));
     search_->setClearButtonEnabled(true);
-    tree_ = new QTreeWidget(this);
+    tree_ = new PaletteTree(this);
+    tree_->setDragEnabled(true);
+    tree_->setDragDropMode(QAbstractItemView::DragOnly);
     tree_->setHeaderHidden(true);
     tree_->setRootIsDecorated(true);
     tree_->setUniformRowHeights(true);

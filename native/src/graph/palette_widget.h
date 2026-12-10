@@ -20,6 +20,9 @@ public:
     void setEntries(std::vector<rgraph::PaletteEntry> entries, const QString& openCategory = QString());
     void focusSearch();
     int visibleCount() const;
+    /// MIME type of a drag from the list: the entry's index (the canvas asks entryAt for it when the drop comes).
+    static constexpr const char* kMime = "application/x-mapeditor-graph-palette";
+    const rgraph::PaletteEntry* entryAt(int index) const { return index >= 0 && static_cast<size_t>(index) < entries_.size() ? &entries_[static_cast<size_t>(index)] : nullptr; }
 
 Q_SIGNALS:
     void chosen(const rgraph::PaletteEntry& entry);

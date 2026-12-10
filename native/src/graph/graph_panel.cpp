@@ -978,6 +978,19 @@ void GraphPanel::showEvent(QShowEvent* event) {
 bool GraphPanel::eventFilter(QObject* watched, QEvent* event) {
     if (view_ && watched == view_->viewport()) {
         const QString mime = QStringLiteral("application/x-mapeditor-entity");
+        const QString palMime = QString::fromLatin1(PaletteWidget::kMime);
+        if (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove) {
+            auto* de = static_cast<QDropEvent*>(event);
+            if (de->mimeData()->hasFormat(palMime)) { de->setDropAction(Qt::CopyAction); de->accept(); return true; }
+        } else if (event->type() == QEvent::Drop) {
+            auto* de = static_cast<QDropEvent*>(event);
+            if (de->mimeData()->hasFormat(palMime)) {
+                de->setDropAction(Qt::CopyAction);
+                de->accept();
+                dropPaletteEntry(de->mimeData()->data(palMime).toInt(), view_->mapToScene(de->position().toPoint()));
+                return true;
+            }
+        }
         const QString varMime = QString::fromLatin1(kVariableMime);
         if (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove) {
             auto* de = static_cast<QDropEvent*>(event);
@@ -1131,6 +1144,11 @@ QString GraphPanel::addConnectedNodeImpl(const rgraph::PaletteEntry& entry, QtNo
         else connectPins(QString::fromStdString(fresh.guid), QString::fromStdString(pin), QString::fromStdString(fromGuid), QString::fromStdString(dragged.name));
     }
     return QString::fromStdString(fresh.guid);
+}
+
+QString GraphPanel::dropPaletteEntry(int index, QPointF scenePos) {
+    const rgraph::PaletteEntry* e = palette_->entryAt(index);
+    return e ? placeEntry(*e, scenePos) : QString();
 }
 
 QString GraphPanel::dropEntity(const QString& levelId, QPointF scenePos, bool openMenu, QPoint screenPos) {
