@@ -1001,3 +1001,133 @@ TEST_CASE("graph: end to end with the game - level graph") {
     f.write(set.toUtf8());
     MESSAGE(p.sourceText().toStdString());
 }
+
+// Unreal's pin handling with real mouse events: a drag from a wired pin starts a NEW wire and leaves the old one alone until the new one lands; a
+// replaced wire comes back with undo; Alt+click breaks a pin's wires.
+TEST_CASE("graph: dragging from wired pins keeps the wire until a new one replaces it") {
+    graph::GraphPanel p;
+    p.resize(1100, 700);
+    p.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&p));
+    p.document().variables.push_back({"N", "int32", "0", false});
+    const QString setN = p.addNode("var.set", {{"var", "N"}});
+    const QString a = p.addNode("lit.int32", {});
+    const QString b = p.addNode("lit.int32", {});
+    REQUIRE(!setN.isEmpty());
+    REQUIRE(!a.isEmpty());
+    REQUIRE(!b.isEmpty());
+    auto* view = p.findChild<QGraphicsView*>();
+    auto* scene = dynamic_cast<graph::GraphScene*>(view->scene());
+    auto* rg = dynamic_cast<graph::RGraphModel*>(&scene->graphModel());
+    REQUIRE(rg);
+    const auto id = [&](const QString& g) { return rg->idOf(g.toStdString()); };
+    rg->setNodeData(id(startGuid(p)), QtNodes::NodeRole::Position, QPointF(-300, -150));
+    rg->setNodeData(id(a), QtNodes::NodeRole::Position, QPointF(0, 0));
+    rg->setNodeData(id(b), QtNodes::NodeRole::Position, QPointF(0, 160));
+    rg->setNodeData(id(setN), QtNodes::NodeRole::Position, QPointF(320, 0));
+    REQUIRE(p.connectPins(a, "Value", setN, "Value"));
+    REQUIRE(p.connectPins(startGuid(p), "Then", setN, "In"));
+    view->fitInView(QRectF(-360, -200, 900, 560), Qt::KeepAspectRatio);
+    QCoreApplication::processEvents();
+    const auto pinAt = [&](const QString& g, const char* pin, bool input) {
+        const QtNodes::NodeId n = id(g);
+        const auto pins = rg->pinsOf(n, input);
+        for (size_t i = 0; i < pins.size(); ++i)
+            if (pins[i].name == pin) {
+                const QPointF pos = rg->nodeData(n, QtNodes::NodeRole::Position).toPointF();
+                return view->mapFromScene(pos + scene->nodeGeometry().portPosition(n, input ? QtNodes::PortType::In : QtNodes::PortType::Out, static_cast<QtNodes::PortIndex>(i)));
+            }
+        return QPoint(-1, -1);
+    };
+    const auto drag = [&](QPoint from, QPoint to, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+        QTest::mouseMove(view->viewport(), from);
+        QTest::mousePress(view->viewport(), Qt::LeftButton, mods, from);
+        QCoreApplication::processEvents();
+        for (int i = 1; i <= 8; ++i) { QTest::mouseMove(view->viewport(), from + (to - from) * i / 8); QCoreApplication::processEvents(); }
+        QTest::mouseRelease(view->viewport(), Qt::LeftButton, mods, to);
+        QCoreApplication::processEvents();
+    };
+    const auto wired = [&](const QString& from, const char* fromPin, const QString& to, const char* toPin) {
+        for (const rgraph::Wire& w : p.document().wires)
+            if (w.fromNode == from.toStdString() && w.fromPin == fromPin && w.toNode == to.toStdString() && w.toPin == toPin) return true;
+        return false;
+    };
+    const auto closePopups = [] {
+        for (QWidget* w : QApplication::topLevelWidgets()) if (w->isVisible() && w->windowFlags().testFlag(Qt::Popup)) w->close();
+        QCoreApplication::processEvents();
+    };
+    const QPoint valueIn = pinAt(setN, "Value", true);
+    REQUIRE(valueIn.x() >= 0);
+    // 1. from a wired input into empty space: the wire stays, and the search offers nodes that FEED the input
+    drag(valueIn, view->mapFromScene(QPointF(320, 380)));
+    CHECK(wired(a, "Value", setN, "Value"));
+    bool popup = false;
+    for (QWidget* w : QApplication::topLevelWidgets()) if (w->isVisible() && w->windowFlags().testFlag(Qt::Popup)) popup = true;
+    CHECK(popup);
+    closePopups();
+    // 2. a click on a wired execution output does not delete its wire
+    const QPoint thenOut = pinAt(startGuid(p), "Then", false);
+    QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, thenOut);
+    QCoreApplication::processEvents();
+    closePopups();
+    CHECK(wired(startGuid(p), "Then", setN, "In"));
+    // 3. from the wired input to another output: the new wire replaces the old one; undo brings the old one back
+    drag(valueIn, pinAt(b, "Value", false));
+    CHECK(wired(b, "Value", setN, "Value"));
+    CHECK(!wired(a, "Value", setN, "Value"));
+    p.undo();
+    CHECK(wired(a, "Value", setN, "Value"));
+    CHECK(!wired(b, "Value", setN, "Value"));
+    // 4. Alt+click breaks the pin's wires, one undo step restores them
+    QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::AltModifier, valueIn);
+    QCoreApplication::processEvents();
+    CHECK(!wired(a, "Value", setN, "Value"));
+    p.undo();
+    CHECK(wired(a, "Value", setN, "Value"));
+    // 5. Ctrl+drag picks the existing wire up and moves it to another input... here: drops it on empty space, which removes it (Unreal does the same)
+    drag(valueIn, view->mapFromScene(QPointF(320, 380)), Qt::ControlModifier);
+    closePopups();
+    CHECK(!wired(a, "Value", setN, "Value"));
+}
+
+// One pick, one undo step: an entity's function brings its reference and the wire; Ctrl+Z removes all of it.
+TEST_CASE("graph: adding an entity's function is one undo step") {
+    graph::GraphPanel p;
+    QTemporaryDir dir;
+    {
+        QFile f(dir.filePath("api.json"));
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(R"({"functions":[{"name":"Door.Open","ret":"void","method":true,"category":"Door","params":[{"name":"self","type":"Door"}]}],"events":[]})");
+    }
+    QString err;
+    REQUIRE(p.loadApiFile(dir.filePath("api.json"), &err));
+    graph::EntityInfo gate{QStringLiteral("e_77"), QStringLiteral("func_door"), QStringLiteral("gate")};
+    rgraph::PaletteEntry open;
+    for (const auto& e : p.entityEntries(gate)) if (e.title == "Open") open = e;
+    REQUIRE(!open.kind.empty());
+    const size_t before = p.document().nodes.size();
+    REQUIRE(!p.placeEntry(open, QPointF(300, 0)).isEmpty());
+    CHECK(p.document().nodes.size() == before + 2);
+    CHECK(p.document().wires.size() == 1);
+    p.undo();
+    CHECK(p.document().nodes.size() == before);
+    CHECK(p.document().wires.empty());
+    p.redo();
+    CHECK(p.document().nodes.size() == before + 2);
+    CHECK(p.document().wires.size() == 1);
+}
+
+// Editing a property (here a constant on the node) used to reset the scene and with it the whole undo history.
+TEST_CASE("graph: editing a constant keeps the undo history") {
+    graph::GraphPanel p;
+    const size_t before = p.document().nodes.size();
+    rgraph::PaletteEntry e;
+    for (const auto& x : p.library().Palette(p.document())) if (x.kind == "flow.delay") e = x;
+    REQUIRE(!e.kind.empty());
+    p.addNodeUndoable(e);
+    REQUIRE(p.document().nodes.size() == before + 1);
+    p.setConstant(p.document().nodes.back().guid, "Seconds", "3.5");
+    CHECK(p.document().nodes.back().Prop("Seconds") == "3.5");
+    p.undo();   // still undoes the added node
+    CHECK(p.document().nodes.size() == before);
+}

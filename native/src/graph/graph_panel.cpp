@@ -11,6 +11,7 @@
 #include <QtNodes/internal/StyleCollection.hpp>
 #include "graph/graph_minimap.h"
 #include <QtNodes/internal/NodeGraphicsObject.hpp>
+#include <QtNodes/internal/UndoCommands.hpp>
 
 #include <QApplication>
 #include <QMouseEvent>
@@ -276,7 +277,6 @@ void GraphPanel::regenerateNow() {
         if (!d.fixNode.empty()) {
             it->setData(Qt::UserRole + 1, QString::fromStdString(d.fixNode));
             it->setData(Qt::UserRole + 2, QString::fromStdString(d.fixPin));
-            it->setText(it->text() + tr("   [double-click: promote to variable]"));
         }
         it->setForeground(err ? QColor(220, 90, 90) : QColor(210, 170, 60));
     }
@@ -792,6 +792,13 @@ std::vector<rgraph::PaletteEntry> GraphPanel::entriesFor(QtNodes::NodeId node, Q
 }
 
 QString GraphPanel::addConnectedNode(const rgraph::PaletteEntry& e, QtNodes::NodeId node, QtNodes::PortType type, QtNodes::PortIndex index, QPointF scenePos) {
+    scene_->undoStack().beginMacro(tr("Add %1").arg(QString::fromStdString(e.title)));
+    const QString guid = addConnectedNodeImpl(e, node, type, index, scenePos);
+    scene_->undoStack().endMacro();
+    return guid;
+}
+
+QString GraphPanel::addConnectedNodeImpl(const rgraph::PaletteEntry& e, QtNodes::NodeId node, QtNodes::PortType type, QtNodes::PortIndex index, QPointF scenePos) {
     const rgraph::Node* from = model_->nodeOf(node);
     const auto pins = model_->pinsOf(node, type == QtNodes::PortType::In);
     if (!from || index >= pins.size()) return QString();
@@ -901,6 +908,14 @@ std::vector<rgraph::PaletteEntry> GraphPanel::fullPalette(QString* openCategory)
 void GraphPanel::levelSelectionChanged() { refreshPalette(); }
 
 QString GraphPanel::placeEntry(const rgraph::PaletteEntry& entry, QPointF scenePos) {
+    // one user action, one undo step (the node, a new reference and the wire)
+    scene_->undoStack().beginMacro(tr("Add %1").arg(QString::fromStdString(entry.title)));
+    const QString guid = placeEntryImpl(entry, scenePos);
+    scene_->undoStack().endMacro();
+    return guid;
+}
+
+QString GraphPanel::placeEntryImpl(const rgraph::PaletteEntry& entry, QPointF scenePos) {
     rgraph::PaletteEntry e = entry;
     const auto take = [&e](const char* k) { std::string v; auto it = e.props.find(k); if (it != e.props.end()) { v = it->second; e.props.erase(it); } return v; };
     const std::string id = take(kEntId), cls = take(kEntClass), name = take(kEntName), lclass = take(kEntLevelClass);
@@ -1258,7 +1273,7 @@ bool GraphPanel::connectPins(const QString& fromGuid, const QString& fromPin, co
     for (const rgraph::PinInfo& p : lib_.PinsOf(*b, *doc_)) if (p.input) { if (p.name == toPin.toStdString()) c.inPortIndex = i; ++i; }
     if (c.outPortIndex == QtNodes::InvalidPortIndex || c.inPortIndex == QtNodes::InvalidPortIndex) return false;
     if (!model_->connectionPossible(c)) return false;
-    model_->addConnection(c);
+    scene_->undoStack().push(new QtNodes::ConnectCommand(scene_.get(), c));   // undoable; a replaced wire comes back on undo
     return true;
 }
 

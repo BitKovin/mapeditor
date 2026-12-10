@@ -96,6 +96,8 @@ public:
     QString graphPathIn(const QString& root) const;   // ... relative to this root
     bool eventFilter(QObject* watched, QEvent* event) override;
     void showEvent(QShowEvent* event) override;
+    QString placeEntryImpl(const rgraph::PaletteEntry& e, QPointF scenePos);
+    QString addConnectedNodeImpl(const rgraph::PaletteEntry& e, QtNodes::NodeId node, QtNodes::PortType type, QtNodes::PortIndex index, QPointF scenePos);
     /// Palette entries that have a pin a wire from/to this port could use (the dragged-pin search).
     std::vector<rgraph::PaletteEntry> entriesFor(QtNodes::NodeId node, QtNodes::PortType type, QtNodes::PortIndex index, QString* openCategory = nullptr) const;
     /// Adds the node at scenePos and wires its first fitting pin to the port. Returns the new node's guid.

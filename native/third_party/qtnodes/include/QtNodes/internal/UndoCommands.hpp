@@ -1,5 +1,6 @@
 #pragma once
 
+#include <vector>
 #include "Definitions.hpp"
 #include "Export.hpp"
 
@@ -94,6 +95,9 @@ private:
     BasicGraphicsScene *_scene;
 
     ConnectionId _connId;
+
+    // wires the new one replaced (a port that takes one wire): undo puts them back
+    std::vector<ConnectionId> _replaced;
 };
 
 class NODE_EDITOR_PUBLIC MoveNodeCommand : public QUndoCommand

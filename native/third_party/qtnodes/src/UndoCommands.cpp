@@ -560,12 +560,32 @@ ConnectCommand::ConnectCommand(BasicGraphicsScene *scene, ConnectionId const con
 
 void ConnectCommand::undo()
 {
-    _scene->graphModel().deleteConnection(_connId);
+    AbstractGraphModel &model = _scene->graphModel();
+    model.deleteConnection(_connId);
+    for (ConnectionId const &c : _replaced)
+        if (!model.connectionExists(c))
+            model.addConnection(c);
 }
 
 void ConnectCommand::redo()
 {
-    _scene->graphModel().addConnection(_connId);
+    AbstractGraphModel &model = _scene->graphModel();
+    // a port that takes one wire gives up its old wire to the new one (Unreal: the new wire replaces it); remember it for undo
+    _replaced.clear();
+    auto collect = [&](NodeId node, PortType type, PortIndex index) {
+        auto const policy = model.portData(node, type, index, PortRole::ConnectionPolicyRole).value<ConnectionPolicy>();
+        if (policy != ConnectionPolicy::One)
+            return;
+        for (ConnectionId const &c : model.connections(node, type, index))
+            if (!(c == _connId))
+                _replaced.push_back(c);
+    };
+    collect(_connId.inNodeId, PortType::In, _connId.inPortIndex);
+    collect(_connId.outNodeId, PortType::Out, _connId.outPortIndex);
+    for (ConnectionId const &c : _replaced)
+        if (model.connectionExists(c))
+            model.deleteConnection(c);
+    model.addConnection(_connId);
 }
 
 //------

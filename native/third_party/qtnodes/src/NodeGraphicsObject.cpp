@@ -1,3 +1,4 @@
+#include <vector>
 #include "NodeGraphicsObject.hpp"
 #include "AbstractGraphModel.hpp"
 #include "AbstractNodeGeometry.hpp"
@@ -233,35 +234,30 @@ void NodeGraphicsObject::mousePressEvent(QGraphicsSceneMouseEvent *event)
 
         auto const &connected = _graphModel.connections(_nodeId, portToCheck, portIndex);
 
-        // Start dragging existing connection.
-        if (!connected.empty() && portToCheck == PortType::In) {
+        // Unreal's pin handling:
+        //   Alt+click        breaks the pin's wires (one undo step)
+        //   Ctrl+drag        picks up an existing wire and moves its loose end
+        //   drag             starts a NEW wire from the pin; a wire the pin already has stays until the new one is made (then a port that
+        //                    takes one wire gives it up, inside the same undo step: ConnectCommand)
+        if (event->modifiers().testFlag(Qt::AltModifier)) {
+            if (!connected.empty()) {
+                std::vector<ConnectionId> const wires(connected.begin(), connected.end());
+                nodeScene()->undoStack().beginMacro(QStringLiteral("Break links"));
+                for (ConnectionId const &c : wires)
+                    nodeScene()->undoStack().push(new DisconnectCommand(nodeScene(), c));
+                nodeScene()->undoStack().endMacro();
+            }
+            event->accept();
+            return;
+        }
+        if (!connected.empty() && event->modifiers().testFlag(Qt::ControlModifier)) {
             auto const &cnId = *connected.begin();
-
-            // Need ConnectionGraphicsObject
-
             NodeConnectionInteraction interaction(*this,
                                                   *nodeScene()->connectionGraphicsObject(cnId),
                                                   *nodeScene());
-
             if (_graphModel.detachPossible(cnId))
                 interaction.disconnect(portToCheck);
-        } else // initialize new Connection
-        {
-            if (portToCheck == PortType::Out) {
-                auto const outPolicy = _graphModel
-                                           .portData(_nodeId,
-                                                     portToCheck,
-                                                     portIndex,
-                                                     PortRole::ConnectionPolicyRole)
-                                           .value<ConnectionPolicy>();
-
-                if (!connected.empty() && outPolicy == ConnectionPolicy::One) {
-                    for (auto &cnId : connected) {
-                        _graphModel.deleteConnection(cnId);
-                    }
-                }
-            } // if port == out
-
+        } else {
             ConnectionId const incompleteConnectionId = makeIncompleteConnectionId(_nodeId,
                                                                                    portToCheck,
                                                                                    portIndex);

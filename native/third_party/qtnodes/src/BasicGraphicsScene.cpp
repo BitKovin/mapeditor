@@ -445,7 +445,8 @@ void BasicGraphicsScene::onModelReset()
 
     clear();
 
-    _undoStack->clear();
+    // The undo history stays: a reset only rebuilds the graphics (the editor's model resets after any property edit and keeps its node ids;
+    // a different document gets a new scene and with it a new undo stack). Clearing here wiped all undo after each edit.
 
     traverseGraphAndPopulateGraphicsObjects();
 }
