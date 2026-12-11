@@ -19,6 +19,7 @@
 #include <QtGui/QPen>
 
 #include <QtWidgets/QMenu>
+#include <QtWidgets/QScrollBar>
 
 #include <QtCore/QDebug>
 #include <QtCore/QPointF>
@@ -550,8 +551,10 @@ void GraphicsView::mouseMoveEvent(QMouseEvent *event)
         if ((event->pos() - _panStart).manhattanLength() > 4)
             _panMoved = true;
         if (_panMoved && scene()) {
-            const QPointF difference = mapToScene(_panLast) - mapToScene(event->pos());
-            setSceneRect(sceneRect().translated(difference.x(), difference.y()));
+            // the scrollbars are hidden but still scroll the view (changing the scene rect would keep the view centred and move nothing)
+            const QPoint delta = _panLast - event->pos();
+            horizontalScrollBar()->setValue(horizontalScrollBar()->value() + (isRightToLeft() ? -delta.x() : delta.x()));
+            verticalScrollBar()->setValue(verticalScrollBar()->value() + delta.y());
         }
         _panLast = event->pos();
         event->accept();

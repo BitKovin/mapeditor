@@ -1804,3 +1804,29 @@ TEST_CASE("graph: ctrl+s saves the graph and the map together") {
     REQUIRE(f.open(QIODevice::ReadOnly));
     CHECK(f.readAll().contains("flow.delay"));
 }
+
+// Navigation: dragging with the right or middle button pans the canvas; a right click that does not move still opens the menu.
+TEST_CASE("graph: right and middle drag pan the canvas") {
+    graph::GraphPanel p;
+    p.resize(1000, 700);
+    p.show();
+    (void)QTest::qWaitForWindowExposed(&p);
+    p.addNode("event.start", {});
+    QCoreApplication::processEvents();
+    auto* view = p.findChild<QGraphicsView*>();
+    REQUIRE(view);
+    for (const Qt::MouseButton b : {Qt::RightButton, Qt::MiddleButton}) {
+        const QPoint centre = view->viewport()->rect().center();
+        const QPointF before = view->mapToScene(centre);
+        QTest::mouseMove(view->viewport(), centre);
+        QTest::mousePress(view->viewport(), b, Qt::NoModifier, centre);
+        QCoreApplication::processEvents();
+        for (int i = 1; i <= 6; ++i) { QTest::mouseMove(view->viewport(), centre + QPoint(-20 * i, -10 * i)); QCoreApplication::processEvents(); }
+        QTest::mouseRelease(view->viewport(), b, Qt::NoModifier, centre + QPoint(-120, -60));
+        QCoreApplication::processEvents();
+        const QPointF after = view->mapToScene(centre);
+        INFO("button ", int(b), " before ", before.x(), ",", before.y(), " after ", after.x(), ",", after.y());
+        CHECK(std::abs(after.x() - before.x()) > 20.0);   // the view moved with the drag (the content follows the mouse)
+        CHECK(std::abs(after.y() - before.y()) > 10.0);
+    }
+}
