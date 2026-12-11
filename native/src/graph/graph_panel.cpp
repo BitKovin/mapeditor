@@ -1156,6 +1156,10 @@ bool GraphPanel::eventFilter(QObject* watched, QEvent* event) {
         auto* ke = static_cast<QKeyEvent*>(event);
         const int k = ke->key();
         if (event->type() == QEvent::KeyRelease) { if (k == heldKey_) heldKey_ = 0; }
+        else if (k == Qt::Key_S && (ke->modifiers() & Qt::ControlModifier) && !(ke->modifiers() & Qt::AltModifier)) {   // one save for the map and its graph
+            if (!ke->isAutoRepeat()) saveEverything();
+            return true;
+        }
         else if (!ke->isAutoRepeat()) {
             if (k == Qt::Key_B || k == Qt::Key_D || k == Qt::Key_S) { if (!(ke->modifiers() & (Qt::ControlModifier | Qt::AltModifier))) heldKey_ = k; }
             else if (canvasKey(k, ke->modifiers())) return true;
@@ -1420,6 +1424,19 @@ QString GraphPanel::referenceSelected() {
             if (std::abs(n.x - at.x()) < 150 && std::abs(n.y - at.y()) < 60) { at += QPointF(0, 90); moved = true; break; }
     }
     return dropEntity(info.levelId, at, true, view_->viewport()->mapToGlobal(view_->viewport()->rect().center() + QPoint(160, 0)));
+}
+
+void GraphPanel::saveEverything() {
+    QString err;
+    if (isLevelGraph()) {
+        if (!saveFile(path_, &err)) { status_->setText(tr("Could not save the level graph: %1").arg(err)); return; }
+        publishScript(gameRoot ? gameRoot() : QString(), &err);
+    } else if (!path_.isEmpty()) {
+        if (!saveFile(path_, &err)) { status_->setText(tr("Could not save: %1").arg(err)); return; }
+    } else {
+        saveDialog(false);
+    }
+    if (saveMap) saveMap();
 }
 
 QString GraphPanel::dropPaletteEntry(int index, QPointF scenePos) {

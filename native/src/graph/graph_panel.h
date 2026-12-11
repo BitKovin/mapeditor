@@ -58,6 +58,8 @@ public:
     bool refreshApi();
     /// Set by the host: the level id of the entity selected in the 3D view (false = nothing usable selected). The pipette of Entity Reference nodes.
     std::function<bool(EntityInfo&)> pickEntity;
+    /// Set by the host: saves the map too. Ctrl+S in the Graph saves the graph (a level graph saves itself anyway) and the map together.
+    std::function<void()> saveMap;
     /// Set by the host: the entity with this level id in the open level (false = none). Typing an id into an Entity Reference node uses it.
     std::function<bool(const QString& levelId, EntityInfo&)> findEntity;
     /// Set by the host: puts a logic_graph entity into the level with these keyvalues ("script" and one "var_<symbol>" per exposed variable).
@@ -116,6 +118,8 @@ public:
     QString dropPaletteEntry(int index, QPointF scenePos);
     /// "Add to Graph" on the selected entity: its reference node in the middle of the view, with its events and functions open beside it.
     QString referenceSelected();
+    /// Ctrl+S on the canvas: the graph is saved (a level graph also published to the game) and the host saves the map.
+    void saveEverything();
     /// Follows the level: a reference or event node whose entity was renamed takes the new name; one whose entity is gone gets an error ("this entity no
     /// longer exists"). Called when the level changes.
     void syncEntities();

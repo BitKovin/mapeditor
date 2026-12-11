@@ -1781,3 +1781,26 @@ TEST_CASE("graph: screenshot of a sample graph (opt-in)") {
     QCoreApplication::processEvents();
     p.grab().save(QString::fromLocal8Bit(path));
 }
+
+// P3: Ctrl+S on the canvas saves the graph and asks the host to save the map.
+TEST_CASE("graph: ctrl+s saves the graph and the map together") {
+    QTemporaryDir dir;
+    const QString file = dir.filePath("g.rgraph.json");
+    graph::GraphPanel p;
+    p.resize(800, 500);
+    p.show();
+    (void)QTest::qWaitForWindowExposed(&p);
+    QString err;
+    REQUIRE(p.saveFile(file, &err));
+    REQUIRE(p.openFile(file, &err));
+    int mapSaves = 0;
+    p.saveMap = [&mapSaves] { ++mapSaves; };
+    p.addNode("flow.delay", {});
+    auto* view = p.findChild<QGraphicsView*>();
+    view->setFocus();
+    QTest::keyClick(view, Qt::Key_S, Qt::ControlModifier);
+    CHECK(mapSaves == 1);
+    QFile f(file);
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    CHECK(f.readAll().contains("flow.delay"));
+}

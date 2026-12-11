@@ -93,6 +93,7 @@ void MainWindow::createToolDocks() {
     };
     graphPanel_->gameRoot = [this] { return QString::fromStdString(assetsRoot_); };
     graphPanel_->gameExe = [this] { return QString::fromStdString(launchSettings().exe); };
+    graphPanel_->saveMap = [this] { saveDocument(); };
     graphPanel_->gameWorkingDir = [this] { return QString::fromStdString(launchSettings().workingDir); };
     const auto apiKey = [this] {   // per assets folder, like the game settings
         QString k = QString::fromStdString(assetsRoot_);
