@@ -15,6 +15,7 @@
 
 #include <QApplication>
 #include <QMouseEvent>
+#include <QKeyEvent>
 #include <QCursor>
 #include <QDropEvent>
 #include <QMimeData>
@@ -91,6 +92,19 @@ private:
     std::string beforeTitle_;
     Props after_;
     std::string afterTitle_;
+};
+
+// A variable edit (add, rename, type, default, exposure) as an undo step. The first redo is skipped: the edit was made already.
+class SetVariablesCommand : public QUndoCommand {
+public:
+    SetVariablesCommand(GraphPanel* panel, GraphPanel::VarSnapshot before, GraphPanel::VarSnapshot after, const QString& text)
+        : QUndoCommand(text), panel_(panel), before_(std::move(before)), after_(std::move(after)) {}
+    void undo() override { panel_->applyVariableSnapshot(before_); }
+    void redo() override { if (first_) { first_ = false; return; } panel_->applyVariableSnapshot(after_); }
+private:
+    GraphPanel* panel_;
+    GraphPanel::VarSnapshot before_, after_;
+    bool first_ = true;
 };
 } // namespace
 
@@ -301,6 +315,7 @@ void GraphPanel::rebuildScene() {
     scene_->extendNodeMenu = [this](QMenu* m, QtNodes::NodeId n) { addPinActions(m, n); };
     view_->setScene(scene_.get());
     view_->viewport()->installEventFilter(this);   // clicks on the constants of nodes (editConstantAt)
+    view_->installEventFilter(this);   // Home, F, C and the held B, D, S keys
     view_->viewport()->setAcceptDrops(true);   // an entity dragged from the Outliner
     connect(scene_.get(), &QtNodes::BasicGraphicsScene::connectionDroppedOnEmpty, this, &GraphPanel::offerNodesFor);
     const auto touch = [this] { if (!busy_) markDirty(); };
@@ -633,7 +648,32 @@ void GraphPanel::refreshVariables() {
     busy_ = was;
 }
 
+GraphPanel::VarSnapshot GraphPanel::variableSnapshot() const {
+    VarSnapshot s;
+    s.vars = doc_->variables;
+    for (const rgraph::Node& n : doc_->nodes)
+        if (n.kind == "var.get" || n.kind == "var.set") s.nodes.push_back({n.guid, n.Prop("var"), n.title});
+    return s;
+}
+
+void GraphPanel::applyVariableSnapshot(const VarSnapshot& s) {
+    doc_->variables = s.vars;
+    for (const auto& n : s.nodes)
+        if (rgraph::Node* x = doc_->FindNode(n[0])) { x->props["var"] = n[1]; x->title = n[2]; }
+    busy_ = true;
+    model_->variablesChanged();
+    busy_ = false;
+    refreshVariables();
+    refreshPalette();
+    markDirty();
+}
+
+void GraphPanel::pushVariableEdit(const VarSnapshot& before) {
+    scene_->undoStack().push(new SetVariablesCommand(this, before, variableSnapshot(), tr("Edit variable")));
+}
+
 void GraphPanel::addVariable() {
+    const VarSnapshot before = variableSnapshot();
     rgraph::Variable v;
     int i = static_cast<int>(doc_->variables.size()) + 1;
     do { v.symbol = "Variable" + std::to_string(i++); } while (doc_->FindVariable(v.symbol));
@@ -643,6 +683,7 @@ void GraphPanel::addVariable() {
     refreshVariables();
     refreshPalette();
     markDirty();
+    pushVariableEdit(before);
 }
 
 QString GraphPanel::promoteToVariable(const QString& guid, const QString& pin) {
@@ -778,6 +819,7 @@ void GraphPanel::removeVariableAt(int r) {
     for (const rgraph::Node& n : doc_->nodes) if ((n.kind == "var.get" || n.kind == "var.set") && n.Prop("var") == sym) gone.push_back(model_->idOf(n.guid));
     for (QtNodes::NodeId id : gone) model_->deleteNode(id);
     doc_->variables.erase(doc_->variables.begin() + r);
+    scene_->undoStack().clear();   // its nodes were deleted outside the stack
     refreshVariables();
     refreshPalette();
     markDirty();
@@ -863,6 +905,7 @@ QString GraphPanel::dropVariable(const QString& symbol, QPointF scenePos, Qt::Ke
 
 void GraphPanel::variableEdited(int row, int col) {
     if (busy_ || row < 0 || static_cast<size_t>(row) >= doc_->variables.size()) return;
+    const VarSnapshot before = variableSnapshot();
     rgraph::Variable& v = doc_->variables[static_cast<size_t>(row)];
     const std::string old = v.symbol;
     if (col == 0) {
@@ -882,6 +925,7 @@ void GraphPanel::variableEdited(int row, int col) {
     busy_ = false;
     refreshPalette();
     markDirty();
+    pushVariableEdit(before);
 }
 
 // ---- files -------------------------------------------------------------------------------------------------------------------------------
@@ -1013,6 +1057,19 @@ void GraphPanel::showEvent(QShowEvent* event) {
 }
 
 bool GraphPanel::eventFilter(QObject* watched, QEvent* event) {
+    if (view_ && watched == view_ && (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)) {
+        auto* ke = static_cast<QKeyEvent*>(event);
+        const int k = ke->key();
+        if (event->type() == QEvent::KeyRelease) { if (k == heldKey_) heldKey_ = 0; }
+        else if (!ke->isAutoRepeat()) {
+            if (k == Qt::Key_B || k == Qt::Key_D || k == Qt::Key_S) { if (!(ke->modifiers() & (Qt::ControlModifier | Qt::AltModifier))) heldKey_ = k; }
+            else if (canvasKey(k, ke->modifiers())) return true;
+        }
+    }
+    if (view_ && watched == view_->viewport() && event->type() == QEvent::MouseButtonPress && heldKey_) {
+        auto* me = static_cast<QMouseEvent*>(event);
+        if (me->button() == Qt::LeftButton && !view_->itemAt(me->pos())) { placeHeldKeyNode(view_->mapToScene(me->pos())); return true; }
+    }
     if (view_ && watched == view_->viewport()) {
         const QString mime = QStringLiteral("application/x-mapeditor-entity");
         const QString palMime = QString::fromLatin1(PaletteWidget::kMime);
@@ -1181,6 +1238,55 @@ QString GraphPanel::addConnectedNodeImpl(const rgraph::PaletteEntry& entry, QtNo
         else connectPins(QString::fromStdString(fresh.guid), QString::fromStdString(pin), QString::fromStdString(fromGuid), QString::fromStdString(dragged.name));
     }
     return QString::fromStdString(fresh.guid);
+}
+
+void GraphPanel::frameAll() {
+    const QRectF r = scene_->itemsBoundingRect();
+    if (!r.isEmpty()) view_->fitInView(r.adjusted(-60, -60, 60, 60), Qt::KeepAspectRatio);
+}
+
+static QRectF selectionBounds(QtNodes::BasicGraphicsScene* scene) {
+    QRectF r;
+    for (QGraphicsItem* it : scene->selectedItems())
+        if (qgraphicsitem_cast<QtNodes::NodeGraphicsObject*>(it)) r = r.isNull() ? it->sceneBoundingRect() : r.united(it->sceneBoundingRect());
+    return r;
+}
+
+void GraphPanel::frameSelection() {
+    const QRectF r = selectionBounds(scene_.get());
+    if (r.isEmpty()) { frameAll(); return; }
+    view_->fitInView(r.adjusted(-80, -80, 80, 80), Qt::KeepAspectRatio);
+}
+
+QString GraphPanel::commentSelection() {
+    const QRectF r = selectionBounds(scene_.get());
+    if (r.isEmpty()) return QString();
+    for (rgraph::PaletteEntry e : lib_.Palette(*doc_)) {
+        if (e.kind != "util.comment") continue;
+        const QRectF box = r.adjusted(-24, -48, 24, 24);
+        e.props["w"] = std::to_string(static_cast<int>(std::lround(box.width())));
+        e.props["h"] = std::to_string(static_cast<int>(std::lround(box.height())));
+        return placeEntry(e, box.topLeft());
+    }
+    return QString();
+}
+
+QString GraphPanel::placeHeldKeyNode(QPointF scenePos) {
+    const char* kind = heldKey_ == Qt::Key_B ? "flow.branch" : heldKey_ == Qt::Key_D ? "flow.delay" : heldKey_ == Qt::Key_S ? "flow.sequence" : nullptr;
+    if (!kind) return QString();
+    for (const rgraph::PaletteEntry& e : lib_.Palette(*doc_))
+        if (e.kind == kind) return placeEntry(e, scenePos);
+    return QString();
+}
+
+bool GraphPanel::canvasKey(int key, Qt::KeyboardModifiers mods) {
+    if (mods & (Qt::ControlModifier | Qt::AltModifier)) return false;
+    switch (key) {
+        case Qt::Key_Home: frameAll(); return true;
+        case Qt::Key_F: frameSelection(); return true;
+        case Qt::Key_C: return !commentSelection().isEmpty();
+        default: return false;
+    }
 }
 
 QString GraphPanel::dropPaletteEntry(int index, QPointF scenePos) {

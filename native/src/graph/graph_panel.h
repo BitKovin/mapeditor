@@ -13,6 +13,7 @@
 
 #include <rgraph/rgraph.h>
 
+#include <array>
 #include <functional>
 #include <memory>
 
@@ -113,6 +114,14 @@ public:
     /// at the drop point, like Unreal's Level Blueprint. Returns the reference node's guid, "" when the id is unknown.
     /// A node dragged out of the side list: the list entry at `index`, placed where it is dropped. Returns its guid.
     QString dropPaletteEntry(int index, QPointF scenePos);
+    /// Home / F / C on the canvas: frame everything, frame the selection, put a comment box around the selection (also callable from tests).
+    void frameAll();
+    void frameSelection();
+    QString commentSelection();
+    /// A key pressed on the canvas (B, D, S + click, Home, F, C); true when it was one of these.
+    bool canvasKey(int key, Qt::KeyboardModifiers mods);
+    /// A click on empty ground with B, D or S held: places that node. Returns its guid, "" when no key is held.
+    QString placeHeldKeyNode(QPointF scenePos);
     QString dropEntity(const QString& levelId, QPointF scenePos, bool openMenu = true, QPoint screenPos = QPoint());
     /// A variable dropped on the canvas (dragged from the variables list): Ctrl makes a Get, Alt a Set, otherwise a small menu asks. Returns the new node's guid.
     QString dropVariable(const QString& symbol, QPointF scenePos, Qt::KeyboardModifiers mods, QPoint screenPos = QPoint(), bool ask = true);
@@ -179,6 +188,15 @@ public:
     void redo();
     void removeVariableAt(int row);   // also removes the nodes that use it
     void refreshVariables();   // the list and the table follow the document
+    void addVariable();        // a new variable (one undo step)
+    /// The variables with the names their Get and Set nodes carry: what one undo step of a variable edit stores.
+    struct VarSnapshot {
+        std::vector<rgraph::Variable> vars;
+        std::vector<std::array<std::string, 3>> nodes;   // guid, var, title
+    };
+    VarSnapshot variableSnapshot() const;
+    void applyVariableSnapshot(const VarSnapshot& s);
+    void pushVariableEdit(const VarSnapshot& before);   // the document already holds the new state; makes it an undo step
     QString sourceText() const;
     /// The compile chip in the toolbar: "Compiled", "1 warning", "2 errors".
     QString statusChipText() const;
@@ -198,7 +216,6 @@ private:
     bool maybeSave();
     void openDialog();
     void saveDialog(bool as);
-    void addVariable();
     void removeVariable();
     void variableEdited(int row, int col);
     std::string selectedGuid() const;
@@ -237,6 +254,7 @@ private:
     QString path_;
     bool dirty_ = false;
     bool busy_ = false;   // programmatic changes (no feedback loops between selection, source view and forms)
+    int heldKey_ = 0;   // B, D or S held on the canvas: the next click on empty ground places Branch, Delay or Sequence
 };
 
 } // namespace native::graph

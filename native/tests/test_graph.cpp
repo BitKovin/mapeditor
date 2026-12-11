@@ -1489,3 +1489,57 @@ TEST_CASE("graph: a sequence node gets and loses pins from its menu") {
     for (QAction* a : menu2.actions()) if (a->text() == "Remove last pin") a->trigger();
     CHECK(outs() == before);
 }
+
+// P1-10: variable edits are undo steps (add, rename with its nodes, type).
+TEST_CASE("graph: variable edits can be undone") {
+    graph::GraphPanel p;
+    p.addVariable();
+    REQUIRE(p.document().variables.size() == 1);
+    const std::string name = p.document().variables[0].symbol;
+    const QString get = p.dropVariable(QString::fromStdString(name), QPointF(0, 0), Qt::ControlModifier, QPoint(), false);
+    REQUIRE(!get.isEmpty());
+    p.variableList()->item(0)->setText(QStringLiteral("Ammo"));
+    CHECK(p.document().variables[0].symbol == "Ammo");
+    CHECK(p.document().FindNode(get.toStdString())->Prop("var") == "Ammo");
+    p.undo();   // the rename, nodes included
+    CHECK(p.document().variables[0].symbol == name);
+    CHECK(p.document().FindNode(get.toStdString())->Prop("var") == name);
+    p.redo();
+    CHECK(p.document().variables[0].symbol == "Ammo");
+    p.undo();
+    p.undo();   // the Get node
+    p.undo();   // the variable
+    CHECK(p.document().variables.empty());
+    CHECK(p.variableList()->count() == 0);
+}
+
+// P2-1, P2-3, P2-4: B / D / S + click, C for a comment around the selection, Home and F.
+TEST_CASE("graph: canvas keys place nodes, comment the selection and frame") {
+    graph::GraphPanel p;
+    p.resize(900, 600);
+    p.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&p));
+    auto* view = p.findChild<QGraphicsView*>();
+    const size_t before = p.document().nodes.size();
+    QTest::keyPress(view, Qt::Key_D);
+    const QPoint at = view->viewport()->rect().center() + QPoint(150, 80);
+    QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, at);
+    QTest::keyRelease(view, Qt::Key_D);
+    REQUIRE(p.document().nodes.size() == before + 1);
+    CHECK(p.document().nodes.back().kind == "flow.delay");
+    QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, at + QPoint(0, 200));   // the key is up: a plain click places nothing
+    CHECK(p.document().nodes.size() == before + 1);
+    // a comment around the selected nodes
+    auto* scene = dynamic_cast<graph::GraphScene*>(view->scene());
+    for (QGraphicsItem* it : scene->items()) it->setSelected(false);
+    int n = 0;
+    for (QGraphicsItem* it : scene->items()) if (qgraphicsitem_cast<QtNodes::NodeGraphicsObject*>(it)) { it->setSelected(true); ++n; }
+    REQUIRE(n >= 2);
+    const QString c = p.commentSelection();
+    REQUIRE(!c.isEmpty());
+    const rgraph::Node* cn = p.document().FindNode(c.toStdString());
+    CHECK(cn->kind == "util.comment");
+    CHECK(std::atoi(cn->Prop("w").c_str()) > 100);
+    p.frameAll();
+    p.frameSelection();
+}
