@@ -1641,3 +1641,21 @@ TEST_CASE("graph: align moves the selected nodes onto one edge") {
     CHECK(std::abs(pos(a).x() - pa.x()) < 1.0);
     CHECK(std::abs(pos(b).x() - pb.x()) < 1.0);
 }
+
+// P1-9: the messages sit in a strip under the canvas that shows only while there is something to say.
+TEST_CASE("graph: the messages strip appears with the first message") {
+    graph::GraphPanel p;
+    p.show();
+    p.regenerateNow();
+    auto* strip = p.findChild<QListWidget*>();   // the first list in the panel is the variables list; look for the messages one by its content
+    QListWidget* msgs = nullptr;
+    for (QListWidget* l : p.findChildren<QListWidget*>()) if (l != p.variableList()) msgs = l;
+    REQUIRE(msgs);
+    Q_UNUSED(strip);
+    const bool hadMessages = msgs->count() > 0;
+    CHECK(msgs->isVisibleTo(&p) == hadMessages);
+    REQUIRE(!p.addNode("entity.ref", {}, QPointF(200, 0)).isEmpty());   // points at no entity: an error
+    p.regenerateNow();
+    CHECK(msgs->count() > 0);
+    CHECK(msgs->isVisibleTo(&p));
+}

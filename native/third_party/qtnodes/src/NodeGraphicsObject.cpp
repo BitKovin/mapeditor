@@ -486,6 +486,14 @@ void NodeGraphicsObject::hoverMoveEvent(QGraphicsSceneHoverEvent *event)
             if (i != InvalidPortIndex) { tip = nodeScene()->pinTip(_nodeId, t, i); break; }
         }
     }
+    if (tip.isEmpty()) {   // not on a pin: what the compiler says about this node, if anything
+        QVariant const v = _graphModel.nodeData(_nodeId, NodeRole::ValidationState);
+        if (v.canConvert<NodeValidationState>()) {
+            auto const st = v.value<NodeValidationState>();
+            if (st._state != NodeValidationState::State::Valid)
+                tip = st._stateMessage;
+        }
+    }
     if (tip != toolTip())
         setToolTip(tip);
 

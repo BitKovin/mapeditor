@@ -174,7 +174,7 @@ void GraphPanel::buildUi() {
     chip_->setFlat(true);
     chip_->setCursor(Qt::PointingHandCursor);
     chip_->setToolTip(tr("What the compiler says about this graph. Click to see the messages."));
-    connect(chip_, &QPushButton::clicked, this, [this] { tabs_->setCurrentIndex(2); diagList_->setFocus(); });
+    connect(chip_, &QPushButton::clicked, this, [this] { diagList_->setVisible(true); diagList_->setFocus(); });
     bar->addWidget(chip_);
     status_ = new QLabel(this);
     bar->addWidget(status_, 1);
@@ -258,10 +258,10 @@ void GraphPanel::buildUi() {
     QFont mono(QStringLiteral("Consolas"));
     mono.setStyleHint(QFont::Monospace);
     source_->setFont(mono);
-    diagList_ = new QListWidget(srcHost);
-    diagList_->setMaximumHeight(140);
+    diagList_ = new QListWidget(this);   // Compiler Results: a strip under the canvas, there only while there is something to say
+    diagList_->setMaximumHeight(160);
+    diagList_->hide();
     srcLay->addWidget(source_, 1);
-    srcLay->addWidget(diagList_);
     tabs_->addTab(srcHost, tr("Source"));
     connect(source_, &QPlainTextEdit::cursorPositionChanged, this, [this] {
         if (busy_) return;
@@ -278,7 +278,12 @@ void GraphPanel::buildUi() {
     // a node chosen in the palette lands at the middle of the view, nudged away from any node already there
     connect(palette_, &PaletteWidget::chosen, this, [this](const rgraph::PaletteEntry& e) { addNodeUndoable(e); });
     split->addWidget(left);
-    split->addWidget(view_);
+    auto* mid = new QSplitter(Qt::Vertical, split);
+    mid->addWidget(view_);
+    mid->addWidget(diagList_);
+    mid->setStretchFactor(0, 1);
+    mid->setCollapsible(0, false);
+    split->addWidget(mid);
     split->addWidget(tabs_);
     split->setStretchFactor(1, 1);
     split->setSizes({200, 700, 320});
@@ -394,6 +399,7 @@ void GraphPanel::regenerateNow() {
         it->setData(Qt::UserRole, QString::fromStdString(kv.first));
         it->setForeground(QColor(110, 190, 140));
     }
+    diagList_->setVisible(diagList_->count() > 0);
     status_->setText(QStringLiteral("%1%2")
                          .arg(isLevelGraph() ? tr("Level graph of %1").arg(levelName()) : path_.isEmpty() ? tr("(unsaved)") : QFileInfo(path_).fileName(), dirty_ && !isLevelGraph() ? QStringLiteral(" *") : QString()));
     busy_ = true;
