@@ -1677,3 +1677,28 @@ TEST_CASE("graph: add to graph puts the selected entity's reference in the view"
     REQUIRE(!g.isEmpty());
     CHECK(p.document().FindNode(g.toStdString())->Prop("id") == "e_4");
 }
+
+// P3: references follow the level: a renamed entity renames its node, a deleted one is reported.
+TEST_CASE("graph: references follow renamed and deleted entities") {
+    graph::GraphPanel p;
+    QString name = QStringLiteral("gate");
+    bool exists = true;
+    p.findEntity = [&](const QString& id, graph::EntityInfo& info) {
+        if (!exists) return false;
+        info = graph::EntityInfo{id, QStringLiteral("func_door"), name};
+        return true;
+    };
+    const QString g = p.dropEntity(QStringLiteral("e_3"), QPointF(0, 0), false);
+    REQUIRE(!g.isEmpty());
+    CHECK(p.document().FindNode(g.toStdString())->title == "gate");
+    name = QStringLiteral("cellDoor");
+    p.syncEntities();
+    CHECK(p.document().FindNode(g.toStdString())->title == "cellDoor");
+    CHECK(p.document().FindNode(g.toStdString())->Prop("name") == "cellDoor");
+    exists = false;
+    p.syncEntities();
+    CHECK(p.statusChipText().contains("error"));
+    exists = true;
+    p.syncEntities();
+    CHECK(!p.statusChipText().contains("error"));
+}

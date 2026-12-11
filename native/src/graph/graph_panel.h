@@ -116,6 +116,9 @@ public:
     QString dropPaletteEntry(int index, QPointF scenePos);
     /// "Add to Graph" on the selected entity: its reference node in the middle of the view, with its events and functions open beside it.
     QString referenceSelected();
+    /// Follows the level: a reference or event node whose entity was renamed takes the new name; one whose entity is gone gets an error ("this entity no
+    /// longer exists"). Called when the level changes.
+    void syncEntities();
     /// Titles of the "Recent" entries, newest first (tests).
     std::vector<std::string> recentTitles() const;
     /// Double-click on a wire: a reroute node of the wire's type where the wire is, splitting it in two (one undo step). Returns its guid.
@@ -266,6 +269,7 @@ private:
     bool dirty_ = false;
     bool busy_ = false;   // programmatic changes (no feedback loops between selection, source view and forms)
     int heldKey_ = 0;   // B, D or S held on the canvas: the next click on empty ground places Branch, Delay or Sequence
+    std::vector<rgraph::Diagnostic> entityFaults_;   // entities the nodes point at that the level no longer has
     std::vector<rgraph::PaletteEntry> recent_;   // the last nodes placed from the palette (newest first), offered under "Recent"
     void noteRecent(const rgraph::PaletteEntry& e);
 };

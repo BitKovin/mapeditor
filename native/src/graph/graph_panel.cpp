@@ -380,6 +380,7 @@ void GraphPanel::regenerateNow() {
     diagList_->clear();
     std::vector<rgraph::Diagnostic> shown = gen_.diagnostics;
     shown.insert(shown.end(), faults_.begin(), faults_.end());
+    shown.insert(shown.end(), entityFaults_.begin(), entityFaults_.end());
     for (const rgraph::Diagnostic& d : shown) {
         const bool err = d.severity == rgraph::Diagnostic::Severity::Error;
         QString where;
@@ -1662,6 +1663,39 @@ bool GraphPanel::openLevelGraph(QString* error) {
     }
     regenerateNow();
     return true;
+}
+
+void GraphPanel::syncEntities() {
+    if (!findEntity || !doc_ || !model_) return;
+    std::vector<rgraph::Diagnostic> faults;
+    std::vector<std::string> renamed;
+    for (rgraph::Node& n : doc_->nodes) {
+        if (n.kind != "entity.ref" && n.kind != "event.entity") continue;
+        const std::string id = n.Prop("id");
+        if (id.empty()) continue;
+        EntityInfo info;
+        if (!findEntity(QString::fromStdString(id), info)) {
+            rgraph::Diagnostic d;
+            d.nodeGuid = n.guid;
+            d.message = "this entity no longer exists in the level: pick another one, or delete this node";
+            faults.push_back(d);
+            continue;
+        }
+        const std::string name = info.name.toStdString();
+        if (n.Prop("name") != name) {   // renamed in the level
+            n.props["name"] = name;
+            n.title = n.kind == "entity.ref" ? (name.empty() ? n.title : name) : lib_.DefaultTitle(n);
+            renamed.push_back(n.guid);
+        }
+    }
+    const bool faultsChanged = faults.size() != entityFaults_.size() || (!faults.empty() && faults.front().nodeGuid != entityFaults_.front().nodeGuid);
+    entityFaults_ = std::move(faults);
+    if (renamed.empty() && !faultsChanged) return;
+    busy_ = true;
+    for (const std::string& g : renamed) model_->nodeChanged(g);
+    busy_ = false;
+    if (!renamed.empty()) markDirty();
+    regenerateNow();
 }
 
 void GraphPanel::levelChanged() {

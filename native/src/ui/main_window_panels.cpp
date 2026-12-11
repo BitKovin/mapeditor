@@ -107,6 +107,7 @@ void MainWindow::createToolDocks() {
         return base.section(QLatin1Char('.'), 0, 0);
     };
     QObject::connect(this, &MainWindow::documentChanged, graphPanel_, [this] { graphPanel_->levelChanged(); });
+    QObject::connect(this, &MainWindow::documentEdited, graphPanel_, [this] { graphPanel_->syncEntities(); });   // entities renamed or deleted in the level
     graphPanel_->refreshApi();   // GameData/script_api.json, when the game has written it
     QObject::connect(this, &MainWindow::selectionChanged, graphPanel_, [this] { graphPanel_->levelSelectionChanged(); });   // the palette's entity section
     graphDock_ = make("Graph", "graphDock", graphPanel_);
