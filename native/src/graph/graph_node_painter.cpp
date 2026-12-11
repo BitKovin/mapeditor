@@ -106,6 +106,14 @@ void GraphNodePainter::paint(QPainter* painter, NodeGraphicsObject& ngo) const {
     drawBody(painter, ngo, L);
     drawHeader(painter, L);
     drawPins(painter, ngo, L);
+    if (!L.addRow.isNull()) {   // "+ Add pin": a click adds one
+        painter->setPen(QPen(QColor(255, 255, 255, 60), 1.0, Qt::DashLine));
+        painter->setBrush(QColor(255, 255, 255, 14));
+        painter->drawRoundedRect(L.addRow, 4, 4);
+        painter->setFont(look::pinFont());
+        painter->setPen(look::text());
+        painter->drawText(L.addRow, Qt::AlignCenter, L.addLabel);
+    }
     drawBadges(painter, ngo, L);
     painter->restore();
 }

@@ -1702,3 +1702,28 @@ TEST_CASE("graph: references follow renamed and deleted entities") {
     p.syncEntities();
     CHECK(!p.statusChipText().contains("error"));
 }
+
+// P1-8: Sequence and Switch carry a "+ Add pin" row; a click on it adds a pin (one undo step).
+TEST_CASE("graph: the add-pin row on a sequence node adds a pin") {
+    graph::GraphPanel p;
+    p.resize(900, 600);
+    p.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&p));
+    const QString seq = p.addNode("flow.sequence", {});
+    auto* view = p.findChild<QGraphicsView*>();
+    auto* scene = dynamic_cast<graph::GraphScene*>(view->scene());
+    auto* model = dynamic_cast<graph::RGraphModel*>(&scene->graphModel());
+    const auto id = model->idOf(seq.toStdString());
+    graph::NodeLayout L = graph::layoutNode(*model, id);
+    REQUIRE(!L.addRow.isNull());
+    CHECK(L.addRow.bottom() <= L.size.height());
+    const size_t before = model->pinsOf(id, false).size();
+    const QPoint click = view->mapFromScene(model->nodeData(id, QtNodes::NodeRole::Position).toPointF() + L.addRow.center());
+    QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, click);
+    CHECK(model->pinsOf(id, false).size() == before + 1);
+    p.undo();
+    CHECK(model->pinsOf(id, false).size() == before);
+    // other nodes have no such row
+    const QString d = p.addNode("flow.delay", {}, QPointF(300, 0));
+    CHECK(graph::layoutNode(*model, model->idOf(d.toStdString())).addRow.isNull());
+}

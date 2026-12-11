@@ -1037,6 +1037,11 @@ bool GraphPanel::editConstantAt(const QPoint& viewportPos) {
         if (!n) return false;
         const QPointF local = scenePos - ngo->pos();
         const NodeLayout L = layoutNode(*model_, id);
+        if (!L.addRow.isNull() && L.addRow.contains(local)) {   // the "+ Add pin" row
+            const int count = std::max(1, std::min(16, std::atoi(n->Prop("count", "2").c_str())));
+            if (count < 16) setCount(n->guid, count + 1);
+            return true;
+        }
         const PinSlot* hit = nullptr;
         std::string key;
         for (const PinSlot& s : L.in)

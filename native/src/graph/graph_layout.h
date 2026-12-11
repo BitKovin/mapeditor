@@ -68,6 +68,8 @@ struct NodeLayout {
     QPointF titlePos, subtitlePos, symbolPos;   // baselines
     bool latent = false;
     std::vector<PinSlot> in, out;
+    QRectF addRow;          // a "+ Add pin" row under the pins of Sequence, Switch and Parallel (null for other nodes)
+    QString addLabel;
 };
 
 NodeLayout layoutNode(const RGraphModel& model, QtNodes::NodeId id);
