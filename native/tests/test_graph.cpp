@@ -1601,3 +1601,43 @@ TEST_CASE("graph: a reroute splits a wire and undo joins it again") {
     CHECK(p.document().wires.size() == wires);
     CHECK(p.document().FindNode(k.toStdString()) == nullptr);
 }
+
+// P2-8: the node search remembers what was placed last.
+TEST_CASE("graph: the palette keeps recent picks first") {
+    graph::GraphPanel p;
+    CHECK(p.recentTitles().empty());
+    rgraph::PaletteEntry delay, branch;
+    for (const auto& e : p.library().Palette(p.document())) { if (e.kind == "flow.delay") delay = e; if (e.kind == "flow.branch") branch = e; }
+    REQUIRE(!delay.kind.empty());
+    REQUIRE(!branch.kind.empty());
+    p.placeEntry(delay, QPointF(0, 0));
+    p.placeEntry(branch, QPointF(0, 100));
+    p.placeEntry(delay, QPointF(0, 200));
+    const auto r = p.recentTitles();
+    REQUIRE(r.size() == 2);
+    CHECK(r[0] == delay.title);
+    CHECK(r[1] == branch.title);
+    bool listed = false;
+    QString open;
+    for (const auto& e : p.fullPalette(&open)) if (e.category == "Recent") listed = true;
+    CHECK(listed);
+    CHECK(open == "Recent");
+}
+
+// P2-5: Align lines selected nodes up on one edge; undo puts them back.
+TEST_CASE("graph: align moves the selected nodes onto one edge") {
+    graph::GraphPanel p;
+    const QString a = p.addNode("flow.delay", {}, QPointF(0, 0));
+    const QString b = p.addNode("flow.delay", {}, QPointF(130, 90));
+    auto* scene = dynamic_cast<graph::GraphScene*>(p.findChild<QGraphicsView*>()->scene());
+    auto* model = dynamic_cast<graph::RGraphModel*>(&scene->graphModel());
+    const auto pos = [&](const QString& g) { return model->nodeData(model->idOf(g.toStdString()), QtNodes::NodeRole::Position).toPointF(); };
+    const QPointF pa = pos(a), pb = pos(b);
+    for (QGraphicsItem* it : scene->items()) it->setSelected(false);
+    for (QGraphicsItem* it : scene->items()) if (auto* n = qgraphicsitem_cast<QtNodes::NodeGraphicsObject*>(it)) if (n->nodeId() == model->idOf(a.toStdString()) || n->nodeId() == model->idOf(b.toStdString())) n->setSelected(true);
+    p.alignSelection(graph::GraphPanel::Edge::Left);
+    CHECK(std::abs(pos(a).x() - pos(b).x()) < 1.0);
+    p.undo();
+    CHECK(std::abs(pos(a).x() - pa.x()) < 1.0);
+    CHECK(std::abs(pos(b).x() - pb.x()) < 1.0);
+}

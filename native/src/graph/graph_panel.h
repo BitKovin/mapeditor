@@ -114,6 +114,8 @@ public:
     /// at the drop point, like Unreal's Level Blueprint. Returns the reference node's guid, "" when the id is unknown.
     /// A node dragged out of the side list: the list entry at `index`, placed where it is dropped. Returns its guid.
     QString dropPaletteEntry(int index, QPointF scenePos);
+    /// Titles of the "Recent" entries, newest first (tests).
+    std::vector<std::string> recentTitles() const;
     /// Double-click on a wire: a reroute node of the wire's type where the wire is, splitting it in two (one undo step). Returns its guid.
     QString insertReroute(QtNodes::ConnectionId wire, QPointF scenePos);
     /// Home / F / C on the canvas: frame everything, frame the selection, put a comment box around the selection (also callable from tests).
@@ -182,6 +184,11 @@ public:
     QMenu* pinMenu(QtNodes::NodeId node, QtNodes::PortType type, QtNodes::PortIndex index);
     /// "Add pin" / "Remove last pin" for the nodes that have a count (Sequence, Switch, Parallel); one undo step each.
     void addPinActions(QMenu* menu, QtNodes::NodeId node);
+    void addAlignActions(QMenu* menu);   // Align left / right / top / bottom for two or more selected nodes
+    enum class Edge { Left, Right, Top, Bottom };
+    /// Moves the selected nodes so their `edge` lines up (one undo step).
+    void alignSelection(Edge edge);
+
     void setCount(const std::string& guid, int count);
     /// An input gets a new variable (its constant as the default) and a Get node wired in. Returns the variable's symbol.
     QString promoteInputToVariable(QtNodes::NodeId node, QtNodes::PortIndex index);
@@ -257,6 +264,8 @@ private:
     bool dirty_ = false;
     bool busy_ = false;   // programmatic changes (no feedback loops between selection, source view and forms)
     int heldKey_ = 0;   // B, D or S held on the canvas: the next click on empty ground places Branch, Delay or Sequence
+    std::vector<rgraph::PaletteEntry> recent_;   // the last nodes placed from the palette (newest first), offered under "Recent"
+    void noteRecent(const rgraph::PaletteEntry& e);
 };
 
 } // namespace native::graph

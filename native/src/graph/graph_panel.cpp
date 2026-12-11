@@ -37,6 +37,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QInputDialog>
 #include <QRegularExpression>
 #include <QSignalBlocker>
 #include <QIcon>
@@ -312,7 +313,7 @@ void GraphPanel::rebuildScene() {
     scene_->openCategory = [this] { QString c; fullPalette(&c); return c; };
     scene_->onChosen = [this](const rgraph::PaletteEntry& e, QPointF pos) { placeEntry(e, pos); };
     scene_->pinMenu = [this](QtNodes::NodeId n, QtNodes::PortType t, QtNodes::PortIndex i) { return pinMenu(n, t, i); };
-    scene_->extendNodeMenu = [this](QMenu* m, QtNodes::NodeId n) { addPinActions(m, n); };
+    scene_->extendNodeMenu = [this](QMenu* m, QtNodes::NodeId n) { addPinActions(m, n); addAlignActions(m); };
     view_->setScene(scene_.get());
     view_->viewport()->installEventFilter(this);   // clicks on the constants of nodes (editConstantAt)
     view_->installEventFilter(this);   // Home, F, C and the held B, D, S keys
@@ -326,7 +327,16 @@ void GraphPanel::rebuildScene() {
     connect(model_.get(), &QtNodes::AbstractGraphModel::connectionDeleted, this, touch);
     connect(model_.get(), &QtNodes::AbstractGraphModel::nodePositionUpdated, this, [this] { if (!busy_) { dirty_ = true; if (isLevelGraph()) autosaveTimer_->start(); Q_EMIT changed(); } });
     connect(scene_.get(), &QGraphicsScene::selectionChanged, this, [this] { onSelectionChanged(); });
-    connect(scene_.get(), &QtNodes::BasicGraphicsScene::nodeDoubleClicked, this, [this] { tabs_->setCurrentIndex(0); });
+    connect(scene_.get(), &QtNodes::BasicGraphicsScene::nodeDoubleClicked, this, [this](QtNodes::NodeId id) {
+        const rgraph::Node* n = model_->nodeOf(id);
+        if (n && n->kind == "util.comment") {   // a comment is edited where it is, like Unreal's
+            bool ok = false;
+            const QString text = QInputDialog::getMultiLineText(this, tr("Comment"), tr("Text"), QString::fromStdString(n->Prop("text")), &ok);
+            if (ok) setConstant(n->guid, "text", text.toStdString());
+            return;
+        }
+        tabs_->setCurrentIndex(0);
+    });
 }
 
 void GraphPanel::newGraph() {
@@ -790,6 +800,43 @@ void GraphPanel::addPinActions(QMenu* menu, QtNodes::NodeId id) {
     QAction* rem = menu->addAction(tr("Remove last pin"));
     rem->setEnabled(count > 1);
     connect(rem, &QAction::triggered, this, [this, guid, count] { setCount(guid, count - 1); });
+}
+
+void GraphPanel::addAlignActions(QMenu* menu) {
+    if (selectedGuids().size() < 2) return;
+    menu->addSeparator();
+    QMenu* sub = menu->addMenu(tr("Align"));
+    const struct { const char* text; Edge e; } items[] = {{"Left", Edge::Left}, {"Right", Edge::Right}, {"Top", Edge::Top}, {"Bottom", Edge::Bottom}};
+    for (const auto& it : items) {
+        const Edge e = it.e;
+        connect(sub->addAction(tr(it.text)), &QAction::triggered, this, [this, e] { alignSelection(e); });
+    }
+}
+
+void GraphPanel::alignSelection(Edge edge) {
+    std::vector<std::pair<QtNodes::NodeId, QRectF>> sel;
+    for (QGraphicsItem* it : scene_->selectedItems())
+        if (auto* n = qgraphicsitem_cast<QtNodes::NodeGraphicsObject*>(it)) sel.push_back({n->nodeId(), n->sceneBoundingRect()});
+    if (sel.size() < 2) return;
+    double target = 0;
+    for (size_t i = 0; i < sel.size(); ++i) {
+        const QRectF& r = sel[i].second;
+        const double v = edge == Edge::Left ? r.left() : edge == Edge::Right ? r.right() : edge == Edge::Top ? r.top() : r.bottom();
+        if (i == 0) target = v;
+        else if (edge == Edge::Left || edge == Edge::Top) target = std::min(target, v);
+        else target = std::max(target, v);
+    }
+    scene_->undoStack().beginMacro(tr("Align"));
+    for (const auto& s : sel) {
+        const QRectF& r = s.second;
+        const double cur = edge == Edge::Left ? r.left() : edge == Edge::Right ? r.right() : edge == Edge::Top ? r.top() : r.bottom();
+        const double d = target - cur;
+        if (std::abs(d) < 0.5) continue;
+        const QPointF diff = (edge == Edge::Left || edge == Edge::Right) ? QPointF(d, 0) : QPointF(0, d);
+        QtNodes::MoveNodeCommand::beginMove();
+        scene_->undoStack().push(new QtNodes::MoveNodeCommand(scene_.get(), std::unordered_set<QtNodes::NodeId>{s.first}, diff));
+    }
+    scene_->undoStack().endMacro();
 }
 
 void GraphPanel::setCount(const std::string& guid, int count) {
@@ -1429,11 +1476,31 @@ std::vector<rgraph::PaletteEntry> GraphPanel::fullPalette(QString* openCategory)
         all = entityEntries(info);
         if (openCategory) *openCategory = entityCategory(info);
     }
+    if (!recent_.empty()) {
+        for (const rgraph::PaletteEntry& r : recent_) { rgraph::PaletteEntry c = r; c.category = "Recent"; all.push_back(std::move(c)); }
+        if (openCategory && openCategory->isEmpty()) *openCategory = QStringLiteral("Recent");
+    }
     for (rgraph::PaletteEntry& e : lib_.Palette(*doc_)) all.push_back(std::move(e));
     return all;
 }
 
 void GraphPanel::levelSelectionChanged() { refreshPalette(); }
+
+void GraphPanel::noteRecent(const rgraph::PaletteEntry& e) {
+    if (e.kind.rfind("__", 0) == 0 || e.kind == "util.comment") return;
+    for (const auto& kv : e.props) if (kv.first.rfind("__", 0) == 0) return;   // entity-bound entries belong to one entity, not to the list
+    for (auto it = recent_.begin(); it != recent_.end(); ++it)
+        if (it->kind == e.kind && it->title == e.title && it->props == e.props) { recent_.erase(it); break; }
+    recent_.insert(recent_.begin(), e);
+    if (recent_.size() > 8) recent_.resize(8);
+    refreshPalette();
+}
+
+std::vector<std::string> GraphPanel::recentTitles() const {
+    std::vector<std::string> t;
+    for (const auto& e : recent_) t.push_back(e.title);
+    return t;
+}
 
 QString GraphPanel::placeEntry(const rgraph::PaletteEntry& entry, QPointF scenePos) {
     if (entry.kind == "__find_api") { findApiDialog(); return QString(); }
@@ -1441,6 +1508,7 @@ QString GraphPanel::placeEntry(const rgraph::PaletteEntry& entry, QPointF sceneP
     scene_->undoStack().beginMacro(tr("Add %1").arg(QString::fromStdString(entry.title)));
     const QString guid = placeEntryImpl(entry, scenePos);
     scene_->undoStack().endMacro();
+    if (!guid.isEmpty()) noteRecent(entry);
     return guid;
 }
 
