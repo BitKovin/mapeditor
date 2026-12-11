@@ -289,14 +289,14 @@ NodeLayout layoutNode(const RGraphModel& model, NodeId id) {
     double headW = titleX + std::max(m.title.horizontalAdvance(L.title), L.subtitle.isEmpty() ? 0.0 : m.sub.horizontalAdvance(L.subtitle)) + 14.0;
     if (L.shape == NodeLayout::Shape::Variable) headW = m.title.horizontalAdvance(L.title) + 2 * 40.0;   // clear of the exec pins
     const double width = even(std::max({headW, rowsWidth(L, gap), 84.0}));
-    const bool counted = k == "flow.sequence" || k == "flow.switch" || (k == "flow.parallel" && n->Prop("mode") != "branch");
+    const bool counted = k == "flow.sequence" || k == "flow.switch" || k == "event.custom" || (k == "flow.parallel" && n->Prop("mode") != "branch");
     const size_t shownRows = rows + (counted ? 1 : 0);
     const double height = shownRows == 0 ? L.headerH + 10.0 : L.headerH + look::kRowsTop + look::kRow * shownRows + look::kRowsBottom;
     L.size = QSizeF(width, height);
     placeRows(L, L.headerH + look::kRowsTop);
     if (counted) {
         L.addRow = QRectF(10.0, L.headerH + look::kRowsTop + look::kRow * rows + 2.0, width - 20.0, look::kRow - 4.0);
-        L.addLabel = k == "flow.switch" ? QStringLiteral("+ Add case") : QStringLiteral("+ Add pin");
+        L.addLabel = k == "flow.switch" ? QStringLiteral("+ Add case") : k == "event.custom" ? QStringLiteral("+ Add parameter") : QStringLiteral("+ Add pin");
     }
     if (L.shape == NodeLayout::Shape::Variable) {
         L.titlePos = QPointF(std::round((width - m.title.horizontalAdvance(L.title)) / 2.0), std::round(look::kBar + 9.0 + m.title.capHeight() / 2.0));

@@ -1727,3 +1727,22 @@ TEST_CASE("graph: the add-pin row on a sequence node adds a pin") {
     const QString d = p.addNode("flow.delay", {}, QPointF(300, 0));
     CHECK(graph::layoutNode(*model, model->idOf(d.toStdString())).addRow.isNull());
 }
+
+// P1-8: a Custom Event gets and loses parameters on the node; its Call nodes follow.
+TEST_CASE("graph: a custom event gets parameters from its add row") {
+    graph::GraphPanel p;
+    const QString ev = p.addNode("event.custom", {});
+    REQUIRE(!ev.isEmpty());
+    auto* scene = dynamic_cast<graph::GraphScene*>(p.findChild<QGraphicsView*>()->scene());
+    auto* model = dynamic_cast<graph::RGraphModel*>(&scene->graphModel());
+    const auto id = model->idOf(ev.toStdString());
+    CHECK(!graph::layoutNode(*model, id).addRow.isNull());
+    const size_t before = model->pinsOf(id, false).size();
+    p.addEventParameter(ev.toStdString());
+    p.addEventParameter(ev.toStdString());
+    CHECK(model->pinsOf(id, false).size() == before + 2);
+    p.removeEventParameter(ev.toStdString());
+    CHECK(model->pinsOf(id, false).size() == before + 1);
+    p.undo();
+    CHECK(model->pinsOf(id, false).size() == before + 2);
+}

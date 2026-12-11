@@ -796,6 +796,15 @@ QMenu* GraphPanel::pinMenu(QtNodes::NodeId id, QtNodes::PortType type, QtNodes::
 void GraphPanel::addPinActions(QMenu* menu, QtNodes::NodeId id) {
     const rgraph::Node* n = model_->nodeOf(id);
     if (!n) return;
+    if (n->kind == "event.custom") {
+        menu->addSeparator();
+        const std::string g = n->guid;
+        connect(menu->addAction(tr("Add parameter")), &QAction::triggered, this, [this, g] { addEventParameter(g); });
+        QAction* rem = menu->addAction(tr("Remove last parameter"));
+        rem->setEnabled(!rgraph::ParseParams(n->Prop("params")).empty());
+        connect(rem, &QAction::triggered, this, [this, g] { removeEventParameter(g); });
+        return;
+    }
     const bool counted = n->kind == "flow.sequence" || n->kind == "flow.switch" || (n->kind == "flow.parallel" && n->Prop("mode") != "branch");
     if (!counted) return;
     const std::string guid = n->guid;
@@ -844,6 +853,30 @@ void GraphPanel::alignSelection(Edge edge) {
         scene_->undoStack().push(new QtNodes::MoveNodeCommand(scene_.get(), std::unordered_set<QtNodes::NodeId>{s.first}, diff));
     }
     scene_->undoStack().endMacro();
+}
+
+void GraphPanel::addEventParameter(const std::string& guid) {
+    const rgraph::Node* n = doc_->FindNode(guid);
+    if (!n || n->kind != "event.custom") return;
+    const auto existing = rgraph::ParseParams(n->Prop("params"));
+    int i = static_cast<int>(existing.size()) + 1;
+    const auto taken = [&](const std::string& s) { for (const auto& e : existing) if (e.first == s) return true; return false; };
+    std::string name;
+    do { name = "param" + std::to_string(i++); } while (taken(name));
+    const std::string cur = n->Prop("params");
+    const std::string next = cur.empty() ? name + ":int32" : cur + ";" + name + ":int32";
+    editNode(guid, tr("Add parameter"), [next](rgraph::Node& x) { x.props["params"] = next; });
+}
+
+void GraphPanel::removeEventParameter(const std::string& guid) {
+    const rgraph::Node* n = doc_->FindNode(guid);
+    if (!n || n->kind != "event.custom") return;
+    auto params = rgraph::ParseParams(n->Prop("params"));
+    if (params.empty()) return;
+    params.pop_back();
+    std::string next;
+    for (const auto& p : params) next += (next.empty() ? "" : ";") + p.first + ":" + p.second;
+    editNode(guid, tr("Remove parameter"), [next](rgraph::Node& x) { x.props["params"] = next; });
 }
 
 void GraphPanel::setCount(const std::string& guid, int count) {
@@ -1038,6 +1071,7 @@ bool GraphPanel::editConstantAt(const QPoint& viewportPos) {
         const QPointF local = scenePos - ngo->pos();
         const NodeLayout L = layoutNode(*model_, id);
         if (!L.addRow.isNull() && L.addRow.contains(local)) {   // the "+ Add pin" row
+            if (n->kind == "event.custom") { addEventParameter(n->guid); return true; }
             const int count = std::max(1, std::min(16, std::atoi(n->Prop("count", "2").c_str())));
             if (count < 16) setCount(n->guid, count + 1);
             return true;

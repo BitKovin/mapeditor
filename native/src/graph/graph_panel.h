@@ -195,6 +195,9 @@ public:
     void alignSelection(Edge edge);
 
     void setCount(const std::string& guid, int count);
+    /// A new parameter (param1:int32 ...) on a Custom Event: its Call nodes get the input too. One undo step.
+    void addEventParameter(const std::string& guid);
+    void removeEventParameter(const std::string& guid);
     /// An input gets a new variable (its constant as the default) and a Get node wired in. Returns the variable's symbol.
     QString promoteInputToVariable(QtNodes::NodeId node, QtNodes::PortIndex index);
     void addNodeUndoable(const rgraph::PaletteEntry& e);   // what the palette does
