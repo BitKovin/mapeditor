@@ -1746,3 +1746,38 @@ TEST_CASE("graph: a custom event gets parameters from its add row") {
     p.undo();
     CHECK(model->pinsOf(id, false).size() == before + 2);
 }
+
+// Opt-in (GRAPH_SHOT=<png path>): renders a sample graph offscreen and saves it, to look at the real layout without a visible window.
+TEST_CASE("graph: screenshot of a sample graph (opt-in)") {
+    const QByteArray path = qgetenv("GRAPH_SHOT");
+    if (path.isEmpty()) return;
+    QTemporaryDir game;
+    QDir(game.path()).mkpath("GameData");
+    {
+        QFile f(QDir(game.path()).filePath("GameData/script_api.json"));
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(R"({"functions":[{"name":"Door.Open","ret":"void","method":true,"category":"Door","params":[{"name":"self","type":"Door"}]}],"events":[{"class":"Door","name":"OnOpened","params":[]}]})");
+    }
+    graph::GraphPanel p;
+    p.gameWorkingDir = [&game] { return game.path(); };
+    p.gameRoot = [&game] { return game.path() + "/none"; };
+    p.refreshApi();
+    graph::EntityInfo door{QStringLiteral("e_9"), QStringLiteral("func_door"), QStringLiteral("cellDoor")};
+    p.findEntity = [door](const QString&, graph::EntityInfo& info) { info = door; return true; };
+    p.pickEntity = [door](graph::EntityInfo& info) { info = door; return true; };
+    p.resize(1400, 800);
+    p.show();
+    (void)QTest::qWaitForWindowExposed(&p);
+    p.addVariable();
+    rgraph::PaletteEntry ev, open;
+    for (const auto& e : p.entityEntries(door)) { if (e.kind == "event.entity") ev = e; if (e.kind == "call") open = e; }
+    const QString a = p.placeEntry(ev, QPointF(0, 0));
+    const QString b = p.placeEntry(open, QPointF(420, 0));
+    p.connectPins(a, "Then", b, "In");
+    p.addNode("flow.sequence", {}, QPointF(0, 200));
+    p.addNode("event.custom", {}, QPointF(80, 120));
+    p.addNode("lit.int32", {}, QPointF(-80, 160));
+    p.regenerateNow();
+    QCoreApplication::processEvents();
+    p.grab().save(QString::fromLocal8Bit(path));
+}

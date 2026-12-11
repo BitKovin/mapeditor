@@ -259,7 +259,7 @@ void GraphPanel::buildUi() {
     mono.setStyleHint(QFont::Monospace);
     source_->setFont(mono);
     diagList_ = new QListWidget(this);   // Compiler Results: a strip under the canvas, there only while there is something to say
-    diagList_->setMaximumHeight(160);
+    diagList_->setMaximumHeight(110);
     diagList_->hide();
     srcLay->addWidget(source_, 1);
     tabs_->addTab(srcHost, tr("Source"));
@@ -278,11 +278,12 @@ void GraphPanel::buildUi() {
     // a node chosen in the palette lands at the middle of the view, nudged away from any node already there
     connect(palette_, &PaletteWidget::chosen, this, [this](const rgraph::PaletteEntry& e) { addNodeUndoable(e); });
     split->addWidget(left);
-    auto* mid = new QSplitter(Qt::Vertical, split);
-    mid->addWidget(view_);
-    mid->addWidget(diagList_);
-    mid->setStretchFactor(0, 1);
-    mid->setCollapsible(0, false);
+    auto* mid = new QWidget(split);   // the canvas with the messages strip under it
+    auto* midLay = new QVBoxLayout(mid);
+    midLay->setContentsMargins(0, 0, 0, 0);
+    midLay->setSpacing(2);
+    midLay->addWidget(view_, 1);
+    midLay->addWidget(diagList_);
     split->addWidget(mid);
     split->addWidget(tabs_);
     split->setStretchFactor(1, 1);
