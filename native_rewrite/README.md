@@ -45,6 +45,7 @@ estimator and layout rules as the export) refined live on the GPU into the very 
 12. [12_RT_VIEWPORT.md](12_RT_VIEWPORT.md) — the Lit viewport: per-pixel ray tracing with temporal accumulation (ReSTIR DI / RTXDI, SHaRC, DLSS-RR), replaces the live lightmap bake of 06.
 13. [13_CUTOVER_CHECKLIST.md](13_CUTOVER_CHECKLIST.md) — M13: REQUIREMENTS audit against the native editor, the remaining gaps.
 14. [14_UI_REDESIGN.md](14_UI_REDESIGN.md) — M14 plan: calmer layout, toolbar, viewport headers, one Properties panel, NetRadiant-custom style mouse workflows.
+15. [15_DEVELOPER_EXPERIENCE.md](15_DEVELOPER_EXPERIENCE.md) — feature audit + M16 plan: tool cursors and feedback, asset file picker, `graph` key type with a Graph Picker window, autosave, map problems.
 
 Background that stays authoritative: `DESIGN.md` (behaviour of every feature), `REQUIREMENTS.md` (what the user asked for,
 with the user's words), `MCP_DESIGN.md` (AI level design). When this folder and DESIGN.md disagree about *behaviour*, DESIGN.md

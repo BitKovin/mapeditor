@@ -1,0 +1,31 @@
+{
+  "id": "9439702c-30b4-4311-9e6d-eb90e9bbef53",
+  "includes": [],
+  "kind": "level",
+  "name": "engine_test",
+  "nodes": [
+    {
+      "guid": "n_29fe7261",
+      "kind": "event.start",
+      "symbol": "OnStart",
+      "title": "On Start",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "guid": "n_58e0ac01",
+      "kind": "entity.ref",
+      "props": {
+        "class": "Entity",
+        "id": "e_button"
+      },
+      "symbol": "ReferenceToFuncButton",
+      "title": "func_button",
+      "x": 3,
+      "y": 90.5
+    }
+  ],
+  "schema": 1,
+  "variables": [],
+  "wires": []
+}

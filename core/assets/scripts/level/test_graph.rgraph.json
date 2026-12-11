@@ -1,0 +1,49 @@
+{
+  "id": "3d86b160-b904-46b5-a57a-b9df808bfe9d",
+  "includes": [],
+  "kind": "level",
+  "name": "test_graph",
+  "nodes": [
+    {
+      "guid": "n_3aaeb86c",
+      "kind": "event.start",
+      "symbol": "OnStart",
+      "title": "On Start",
+      "x": -132.48,
+      "y": 363.6
+    },
+    {
+      "guid": "n_fe6197aa",
+      "kind": "flow.branch",
+      "props": {
+        "Condition": "true"
+      },
+      "symbol": "Branch",
+      "title": "Branch",
+      "x": 1.30666667,
+      "y": 361.82
+    },
+    {
+      "guid": "n_413f7f98",
+      "kind": "entity.ref",
+      "props": {
+        "class": "Entity",
+        "id": "e_f67e8dc9"
+      },
+      "symbol": "EntityReference",
+      "title": "Entity Reference",
+      "x": 108,
+      "y": 297.216
+    }
+  ],
+  "schema": 1,
+  "variables": [],
+  "wires": [
+    {
+      "from": "n_3aaeb86c",
+      "fromPin": "Then",
+      "to": "n_fe6197aa",
+      "toPin": "In"
+    }
+  ]
+}
