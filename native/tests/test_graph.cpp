@@ -15,6 +15,7 @@
 #include <QMimeData>
 #include <QDropEvent>
 #include <QTest>
+#include <QTimer>
 #include <QTreeWidget>
 #include <QDebug>
 #include <cstdio>
@@ -1658,4 +1659,21 @@ TEST_CASE("graph: the messages strip appears with the first message") {
     p.regenerateNow();
     CHECK(msgs->count() > 0);
     CHECK(msgs->isVisibleTo(&p));
+}
+
+// P1-3: "Add to Graph" on the selected entity (from the viewport's or the Outliner's menu) puts its reference in the view.
+TEST_CASE("graph: add to graph puts the selected entity's reference in the view") {
+    graph::GraphPanel p;
+    p.resize(900, 600);
+    p.show();
+    CHECK(p.referenceSelected().isEmpty());   // nothing selected
+    const graph::EntityInfo door{QStringLiteral("e_4"), QStringLiteral("func_door"), QStringLiteral("gate")};
+    p.pickEntity = [door](graph::EntityInfo& info) { info = door; return true; };
+    p.findEntity = [door](const QString&, graph::EntityInfo& info) { info = door; return true; };
+    // the menu it opens is a popup: close it as soon as it shows
+    QTimer::singleShot(0, [] { for (QWidget* w : QApplication::topLevelWidgets()) if (w->windowFlags().testFlag(Qt::Popup)) w->close(); });
+    const QString g = p.referenceSelected();
+    for (QWidget* w : QApplication::topLevelWidgets()) if (w->isVisible() && w->windowFlags().testFlag(Qt::Popup)) w->close();
+    REQUIRE(!g.isEmpty());
+    CHECK(p.document().FindNode(g.toStdString())->Prop("id") == "e_4");
 }

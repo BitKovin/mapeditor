@@ -246,3 +246,12 @@ bool MainWindow::placePrefab(const std::string& file) {
 }
 
 } // namespace native::ui
+
+namespace native::ui {
+void MainWindow::addSelectionToGraph() {
+    if (!graphPanel_ || !graphDock_) return;
+    graphDock_->toggleView(true);
+    graphDock_->setAsCurrentTab();
+    graphPanel_->referenceSelected();
+}
+} // namespace native::ui

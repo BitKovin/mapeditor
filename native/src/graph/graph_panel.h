@@ -114,6 +114,8 @@ public:
     /// at the drop point, like Unreal's Level Blueprint. Returns the reference node's guid, "" when the id is unknown.
     /// A node dragged out of the side list: the list entry at `index`, placed where it is dropped. Returns its guid.
     QString dropPaletteEntry(int index, QPointF scenePos);
+    /// "Add to Graph" on the selected entity: its reference node in the middle of the view, with its events and functions open beside it.
+    QString referenceSelected();
     /// Titles of the "Recent" entries, newest first (tests).
     std::vector<std::string> recentTitles() const;
     /// Double-click on a wire: a reroute node of the wire's type where the wire is, splitting it in two (one undo step). Returns its guid.

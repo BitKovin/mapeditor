@@ -1369,6 +1369,18 @@ QString GraphPanel::insertReroute(QtNodes::ConnectionId c, QPointF scenePos) {
     return guid;
 }
 
+QString GraphPanel::referenceSelected() {
+    EntityInfo info;
+    if (!pickEntity || !pickEntity(info) || info.levelId.isEmpty()) return QString();
+    QPointF at = view_->mapToScene(view_->viewport()->rect().center());
+    for (bool moved = true; moved;) {   // not on top of another node
+        moved = false;
+        for (const rgraph::Node& n : doc_->nodes)
+            if (std::abs(n.x - at.x()) < 150 && std::abs(n.y - at.y()) < 60) { at += QPointF(0, 90); moved = true; break; }
+    }
+    return dropEntity(info.levelId, at, true, view_->viewport()->mapToGlobal(view_->viewport()->rect().center() + QPoint(160, 0)));
+}
+
 QString GraphPanel::dropPaletteEntry(int index, QPointF scenePos) {
     const rgraph::PaletteEntry* e = palette_->entryAt(index);
     return e ? placeEntry(*e, scenePos) : QString();

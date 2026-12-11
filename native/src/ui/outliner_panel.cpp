@@ -20,6 +20,7 @@
 #include "doc/prefabs.h"
 #include "doc/selection.h"
 #include "ui/main_window.h"
+#include "graph/graph_panel.h"
 
 namespace native::ui {
 
@@ -238,6 +239,9 @@ OutlinerPanel::OutlinerPanel(MainWindow& window, QWidget* parent) : QWidget(pare
         QAction* unhide = menu.addAction(QStringLiteral("Unhide all"));
         unhide->setEnabled(!win_.hideState().keys.empty());
         QObject::connect(unhide, &QAction::triggered, this, [this] { win_.unhideAll(); });
+        graph::EntityInfo gi;
+        if (win_.graphPanel() && win_.graphPanel()->pickEntity && win_.graphPanel()->pickEntity(gi) && !gi.levelId.isEmpty())
+            QObject::connect(menu.addAction(QStringLiteral("Add selected entity to Graph")), &QAction::triggered, this, [this] { win_.addSelectionToGraph(); });
         QAction* collapse = menu.addAction(QStringLiteral("Collapse all"));
         QObject::connect(collapse, &QAction::triggered, this, [this] {
             state_.expanded.clear();

@@ -31,6 +31,7 @@
 #include "render/render_thread.h"
 #include "ui/hide_dialog.h"
 #include "ui/main_window.h"
+#include "graph/graph_panel.h"
 
 namespace native::ui {
 
@@ -257,6 +258,13 @@ void MainWindow::openContextMenu(render::ViewportWindow* vp, QPointF p) {
         if (!vp) return;
         std::unique_ptr<QMenu> menu = buildContextMenu(vp, p);
         if (!menu) return;
+        {   // an entity under the cursor: put it in the graph (Unreal: right-click an actor, Add Event / Reference in the Level Blueprint)
+            graph::EntityInfo info;
+            if (graphPanel_ && graphPanel_->pickEntity && graphPanel_->pickEntity(info) && !info.levelId.isEmpty()) {
+                menu->addSeparator();
+                QObject::connect(menu->addAction(QStringLiteral("Add to Graph")), &QAction::triggered, this, [this] { addSelectionToGraph(); });
+            }
+        }
         QMenu* raw = menu.release();
         raw->setAttribute(Qt::WA_DeleteOnClose);
         raw->popup(vp->mapToGlobal(p.toPoint()));

@@ -641,6 +641,8 @@ public:
     ads::CDockWidget* historyDock() const { return historyDock_; }
     MessagesPanel* messagesPanel() const { return messagesPanel_; }
     graph::GraphPanel* graphPanel() const { return graphPanel_; }
+    /// Shows the Graph dock and puts the selected entity in it (its reference, and its events and functions to pick from).
+    void addSelectionToGraph();
     AdjustPanel* adjustPanel() const { return adjustPanel_; }
     LightingPanel* lightingPanel() const { return lightingPanel_; }
     ads::CDockWidget* lightingDock() const { return lightingDock_; }
