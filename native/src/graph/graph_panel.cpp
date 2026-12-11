@@ -318,6 +318,7 @@ void GraphPanel::rebuildScene() {
     view_->installEventFilter(this);   // Home, F, C and the held B, D, S keys
     view_->viewport()->setAcceptDrops(true);   // an entity dragged from the Outliner
     connect(scene_.get(), &QtNodes::BasicGraphicsScene::connectionDroppedOnEmpty, this, &GraphPanel::offerNodesFor);
+    connect(scene_.get(), &QtNodes::BasicGraphicsScene::connectionDoubleClicked, this, [this](QtNodes::ConnectionId c) { insertReroute(c, view_->mapToScene(view_->viewport()->mapFromGlobal(QCursor::pos()))); });
     const auto touch = [this] { if (!busy_) markDirty(); };
     connect(model_.get(), &QtNodes::AbstractGraphModel::nodeCreated, this, touch);
     connect(model_.get(), &QtNodes::AbstractGraphModel::nodeDeleted, this, touch);
@@ -1287,6 +1288,32 @@ bool GraphPanel::canvasKey(int key, Qt::KeyboardModifiers mods) {
         case Qt::Key_C: return !commentSelection().isEmpty();
         default: return false;
     }
+}
+
+QString GraphPanel::insertReroute(QtNodes::ConnectionId c, QPointF scenePos) {
+    const auto outs = model_->pinsOf(c.outNodeId, false);
+    const auto ins = model_->pinsOf(c.inNodeId, true);
+    if (c.outPortIndex >= outs.size() || c.inPortIndex >= ins.size()) return QString();
+    const rgraph::PinInfo from = outs[c.outPortIndex], to = ins[c.inPortIndex];
+    const std::string fromGuid = model_->guidOf(c.outNodeId), toGuid = model_->guidOf(c.inNodeId);
+    rgraph::PaletteEntry knot;
+    for (const rgraph::PaletteEntry& e : lib_.Palette(*doc_)) if (e.kind == "util.reroute") { knot = e; break; }
+    if (knot.kind.empty()) return QString();
+    knot.props["type"] = from.type;
+    knot.title = "Reroute";
+    scene_->undoStack().beginMacro(tr("Add reroute"));
+    scene_->undoStack().push(new QtNodes::DisconnectCommand(scene_.get(), c));
+    const size_t before = doc_->nodes.size();
+    scene_->addEntry(knot, scenePos);
+    QString guid;
+    if (doc_->nodes.size() == before + 1) {
+        guid = QString::fromStdString(doc_->nodes.back().guid);
+        const std::string in = from.IsExec() ? "In" : "In", out = from.IsExec() ? "Then" : "Out";
+        connectPins(QString::fromStdString(fromGuid), QString::fromStdString(from.name), guid, QString::fromStdString(in));
+        connectPins(guid, QString::fromStdString(out), QString::fromStdString(toGuid), QString::fromStdString(to.name));
+    }
+    scene_->undoStack().endMacro();
+    return guid;
 }
 
 QString GraphPanel::dropPaletteEntry(int index, QPointF scenePos) {

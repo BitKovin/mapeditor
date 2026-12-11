@@ -114,6 +114,8 @@ public:
     /// at the drop point, like Unreal's Level Blueprint. Returns the reference node's guid, "" when the id is unknown.
     /// A node dragged out of the side list: the list entry at `index`, placed where it is dropped. Returns its guid.
     QString dropPaletteEntry(int index, QPointF scenePos);
+    /// Double-click on a wire: a reroute node of the wire's type where the wire is, splitting it in two (one undo step). Returns its guid.
+    QString insertReroute(QtNodes::ConnectionId wire, QPointF scenePos);
     /// Home / F / C on the canvas: frame everything, frame the selection, put a comment box around the selection (also callable from tests).
     void frameAll();
     void frameSelection();

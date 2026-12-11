@@ -1581,3 +1581,23 @@ TEST_CASE("graph: a pin's tooltip names it and gives its type") {
     const QString start = startGuid(p);
     CHECK(scene->pinTip(model->idOf(start.toStdString()), QtNodes::PortType::Out, 0).contains("execution"));
 }
+
+// P2-2: a double click on a wire puts a reroute node on it.
+TEST_CASE("graph: a reroute splits a wire and undo joins it again") {
+    graph::GraphPanel p;
+    p.document().variables.push_back({"N", "int32", "0", false});
+    const QString src = p.addNode("lit.int32", {});
+    const QString set = p.addNode("var.set", {{"var", "N"}}, QPointF(400, 0));
+    REQUIRE(p.connectPins(src, "Value", set, "Value"));
+    auto* scene = dynamic_cast<graph::GraphScene*>(p.findChild<QGraphicsView*>()->scene());
+    auto* model = dynamic_cast<graph::RGraphModel*>(&scene->graphModel());
+    const QtNodes::ConnectionId wire{model->idOf(src.toStdString()), 0, model->idOf(set.toStdString()), 1};
+    const size_t wires = p.document().wires.size();
+    const QString k = p.insertReroute(wire, QPointF(200, 50));
+    REQUIRE(!k.isEmpty());
+    CHECK(p.document().FindNode(k.toStdString())->kind == "util.reroute");
+    CHECK(p.document().wires.size() == wires + 1);
+    p.undo();
+    CHECK(p.document().wires.size() == wires);
+    CHECK(p.document().FindNode(k.toStdString()) == nullptr);
+}
