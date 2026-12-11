@@ -56,6 +56,8 @@ public:
     bool connectionPossible(QtNodes::ConnectionId c) const override;
     /// Why a wire cannot be made (in plain words), "" when it can or when the pins do not exist.
     QString whyNot(QtNodes::ConnectionId c) const;
+    /// The tooltip of a pin: its name and type, and the function's documentation on a call's pins.
+    QString pinTip(QtNodes::NodeId id, QtNodes::PortType type, QtNodes::PortIndex index) const;
     void addConnection(QtNodes::ConnectionId c) override;
     bool nodeExists(QtNodes::NodeId id) const override { return ids_.count(id) != 0; }
     QVariant nodeData(QtNodes::NodeId id, QtNodes::NodeRole role) const override;

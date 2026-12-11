@@ -261,9 +261,18 @@ NodeLayout layoutNode(const RGraphModel& model, NodeId id) {
             if (t.endsWith(QLatin1String(" (pure)"))) t.chop(7);
             const rgraph::FunctionSig* f = lib.FindFunction(fname);
             const size_t dot = fname.find('.');
-            if (f && f->method && dot != std::string::npos && t == q(fname)) {
-                t = q(fname.substr(dot + 1));
+            if (f && f->method && dot != std::string::npos) {
+                if (t == q(fname)) t = q(fname.substr(dot + 1));
                 L.subtitle = QStringLiteral("Target is ") + q(fname.substr(0, dot));
+                // a reference wired into the target: say which entity ("Target is door01"), like Unreal does
+                for (const PinSlot& s : L.in) {
+                    if (s.exec) continue;
+                    for (const auto& c : model.connections(id, PortType::In, static_cast<PortIndex>(s.index))) {
+                        const rgraph::Node* src = model.nodeOf(c.outNodeId);
+                        if (src && src->kind == "entity.ref" && !src->title.empty()) L.subtitle = QStringLiteral("Target is ") + q(src->title);
+                    }
+                    break;
+                }
             }
             L.title = t;
         }

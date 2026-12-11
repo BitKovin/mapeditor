@@ -478,6 +478,17 @@ void NodeGraphicsObject::hoverMoveEvent(QGraphicsSceneHoverEvent *event)
         setCursor(QCursor());
     }
 
+    // the pin under the mouse says what it is
+    QString tip;
+    if (nodeScene()->pinTip) {
+        for (PortType t : {PortType::In, PortType::Out}) {
+            PortIndex const i = geometry.checkPortHit(_nodeId, t, pos);
+            if (i != InvalidPortIndex) { tip = nodeScene()->pinTip(_nodeId, t, i); break; }
+        }
+    }
+    if (tip != toolTip())
+        setToolTip(tip);
+
     event->accept();
 }
 

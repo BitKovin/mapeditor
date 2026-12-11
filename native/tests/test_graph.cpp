@@ -1543,3 +1543,41 @@ TEST_CASE("graph: canvas keys place nodes, comment the selection and frame") {
     p.frameAll();
     p.frameSelection();
 }
+
+// P2-7: a method call whose target is a reference to a named entity says which one.
+TEST_CASE("graph: a call's subtitle names the entity wired into its target") {
+    QTemporaryDir game;
+    QDir(game.path()).mkpath("GameData");
+    {
+        QFile f(QDir(game.path()).filePath("GameData/script_api.json"));
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write(R"({"functions":[{"name":"Door.Open","ret":"void","method":true,"category":"Door","params":[{"name":"self","type":"Door"}]}],"events":[]})");
+    }
+    graph::GraphPanel p;
+    p.gameWorkingDir = [&game] { return game.path(); };
+    p.gameRoot = [&game] { return game.path() + "/none"; };
+    REQUIRE(p.refreshApi());
+    graph::EntityInfo door{QStringLiteral("e_9"), QStringLiteral("func_door"), QStringLiteral("cellDoor")};
+    p.findEntity = [door](const QString&, graph::EntityInfo& info) { info = door; return true; };
+    rgraph::PaletteEntry open;
+    for (const auto& e : p.entityEntries(door)) if (e.kind == "call") open = e;
+    REQUIRE(!open.kind.empty());
+    const QString call = p.placeEntry(open, QPointF(300, 0));
+    REQUIRE(!call.isEmpty());
+    auto* model = dynamic_cast<graph::RGraphModel*>(&dynamic_cast<graph::GraphScene*>(p.findChild<QGraphicsView*>()->scene())->graphModel());
+    CHECK(graph::layoutNode(*model, model->idOf(call.toStdString())).subtitle == "Target is cellDoor");
+}
+
+// P2-9: a pin has a tooltip with its name and type.
+TEST_CASE("graph: a pin's tooltip names it and gives its type") {
+    graph::GraphPanel p;
+    const QString lit = p.addNode("lit.int32", {});
+    auto* scene = dynamic_cast<graph::GraphScene*>(p.findChild<QGraphicsView*>()->scene());
+    auto* model = dynamic_cast<graph::RGraphModel*>(&scene->graphModel());
+    REQUIRE(scene->pinTip);
+    const QString tip = scene->pinTip(model->idOf(lit.toStdString()), QtNodes::PortType::Out, 0);
+    CHECK(tip.contains("Value"));
+    CHECK(tip.contains("int32"));
+    const QString start = startGuid(p);
+    CHECK(scene->pinTip(model->idOf(start.toStdString()), QtNodes::PortType::Out, 0).contains("execution"));
+}

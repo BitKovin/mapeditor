@@ -231,6 +231,18 @@ QString RGraphModel::whyNot(ConnectionId c) const {
     return QString::fromStdString(why);
 }
 
+QString RGraphModel::pinTip(NodeId id, PortType type, PortIndex index) const {
+    const rgraph::Node* n = nodeOf(id);
+    const auto pins = pinsOf(id, type == PortType::In);
+    if (!n || index >= pins.size()) return {};
+    const rgraph::PinInfo& p = pins[index];
+    QString text = QString::fromStdString(rgraph::PrettyName(p.name));
+    text += p.IsExec() ? QStringLiteral("  (execution)") : QStringLiteral("  (%1)").arg(QString::fromStdString(p.type));
+    if (n->kind == "call")
+        if (const rgraph::FunctionSig* f = lib_.FindFunction(n->Prop("function")); f && !f->doc.empty()) text += QStringLiteral("\n\n") + QString::fromStdString(f->doc);
+    return text;
+}
+
 void RGraphModel::addConnection(ConnectionId c) {
     rgraph::Wire w;
     if (!toWire(c, w)) return;

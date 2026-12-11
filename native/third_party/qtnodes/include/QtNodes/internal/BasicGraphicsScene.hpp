@@ -102,6 +102,9 @@ public:
     /// Why a wire from the dragged pin cannot end on the pin under the cursor (shown as a tooltip), "" when it can. Set by the host.
     std::function<QString(ConnectionId const &)> dragHint;
 
+    /// Tooltip of a pin while the mouse rests on it ("" = none). Set by the host.
+    std::function<QString(NodeId, PortType, PortIndex)> pinTip;
+
     /**
      * @brief Deletes "draft" connection.
      *
