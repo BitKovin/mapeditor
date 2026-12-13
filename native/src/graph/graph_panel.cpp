@@ -127,7 +127,7 @@ bool writeFile(const QString& path, const std::string& text, QString* error) {
 
 QString newGraphId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
 
-const char* const kTypes[] = {"bool", "int32", "float", "double", "string", "int64"};
+const char* const kTypes[] = {"bool", "int32", "float", "double", "string", "int64", "vec3", "Entity", "int32[]", "float[]", "string[]", "bool[]", "Entity[]"};
 
 } // namespace
 
@@ -1503,7 +1503,7 @@ std::vector<rgraph::PaletteEntry> GraphPanel::entityEntries(const EntityInfo& in
     const std::string cls = scriptClassFor(info.levelClass).toStdString();
     const std::string id = info.levelId.toStdString(), name = info.name.toStdString();
     const std::string cat = entityCategory(info).toStdString();
-    if (lib_.Functions().empty() && lib_.Events().empty()) {   // no API: say so where the events would be, and offer to find it
+    if (!lib_.HasGameApi()) {   // no API: say so where the events would be, and offer to find it
         rgraph::PaletteEntry find;
         find.kind = "__find_api";
         find.title = tr("Find the game's API (needed for events and functions)...").toStdString();
@@ -1682,7 +1682,7 @@ bool GraphPanel::pollRunFiles() {
 }
 
 QString GraphPanel::hintText() const {
-    if (lib_.Functions().empty())
+    if (!lib_.HasGameApi())
         return (gameExe && !gameExe().isEmpty())
                    ? tr("Reading the game's API (entities, functions, events) ... it appears in the palette in a moment.")
                    : tr("The game's API is not known yet, so entities show no events or functions. Select an entity and right-click: \"Find the game's API...\", or set the game in Settings > General > Run game.");
