@@ -1524,6 +1524,7 @@ std::vector<rgraph::PaletteEntry> GraphPanel::entityEntries(const EntityInfo& in
     }
     for (const rgraph::FunctionSig& f : lib_.Functions()) {
         if (!f.method || f.params.empty()) continue;
+        if (f.category == "Cast") continue;   // the casts have their own "Cast To ..." nodes in the general palette; here they would be a second node for the same call
         const std::string& t = f.params[0].type;
         if (!(t == "Entity" || t == "Entity<" + cls + ">")) continue;
         const size_t dot = f.name.find_last_of('.');

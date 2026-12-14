@@ -1830,3 +1830,19 @@ TEST_CASE("graph: right and middle drag pan the canvas") {
         CHECK(std::abs(after.y() - before.y()) > 10.0);
     }
 }
+
+// A cast is one node ("Cast To Door"), not also an "As<Door>" under the selected entity.
+TEST_CASE("graph: casts are not listed twice for a selected entity") {
+    graph::GraphPanel p;
+    std::string err;
+    REQUIRE(p.library().LoadFunctionsJson(R"({"functions":[{"name":"Entity.As<Door>","ret":"Entity<Door>","method":true,"pure":true,"category":"Cast","title":"Cast To Door","params":[{"name":"self","type":"Entity"}]},
+        {"name":"Entity.GetName","ret":"string","method":true,"pure":true,"category":"Entity","params":[{"name":"self","type":"Entity"}]}],"events":[]})", &err));
+    graph::EntityInfo gate{QStringLiteral("e_77"), QStringLiteral("func_door"), QStringLiteral("gate")};
+    bool hasName = false, hasCast = false;
+    for (const auto& e : p.entityEntries(gate)) {
+        if (e.title == "Get Name") hasName = true;
+        if (e.keywords.find("As<Door>") != std::string::npos) hasCast = true;
+    }
+    CHECK(hasName);
+    CHECK(!hasCast);
+}
