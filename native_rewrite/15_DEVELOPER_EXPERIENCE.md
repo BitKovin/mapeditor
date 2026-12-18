@@ -249,7 +249,7 @@ Graph   [ scripts/doors/vault.rgraph.json      ] [Choose…] [Open]
 - The preview reads the graph file with the existing pure `rgraph` model (`graph/rgraph_model`); no API load needed.
 
 **Graph editor as a window.** `GraphPanel` moves into a `GraphWindow` (top-level, remembers its geometry, title "vault —
-Graph"). `Open` and *New graph* show it; the Graph dock stays as an option for people who dock it (§10 Q5). When the window is
+Graph"). `Open` and *New graph* show it. Answer to §10 Q5 (2026-12-18): a separate window **with a docking option** (a Dock / Float toggle moves the same editor into the main window's dock area and back; the choice is remembered) and **minimizable** (a normal window with its own taskbar entry and minimize button, not a tool window that hides with the main window). When the window is
 open for an entity's graph, the panel's "Place in level" becomes "Assign to selected logic_graph" (or is hidden), so the old
 backwards flow is no longer the main one.
 
@@ -584,7 +584,7 @@ Each task is one commit `native: DX.n …` with offscreen tests (no visible wind
 | **DX.7** | `array` list editor | `ui/details_panel.cpp`, `tools/details.cpp` | lines round-trip | — |
 | **DX.8a** | `graph` key type, Details row with status line, `logic_graph` definition updated | `tools/properties.*`, `tools/details.*`, `core/assets/entities.ent` | field kind; status line from a temp graph | — |
 | **DX.8b** | Graph Picker window: list, search, use counts, compile state, preview, New / Duplicate / Rename | `tools/graph_catalog.*` (pure), `ui/graph_picker.*` | catalog of a temp folder; New writes a valid graph and sets the key (one undo step); rename updates references | — |
-| **DX.8c** | `GraphWindow` (top-level), Open from Details, "Assign to selected" instead of Place in level | `graph/graph_window.*`, `ui/main_window_panels.cpp` | opening from Details loads that file; assign writes the key | §10 Q5 |
+| **DX.8c** | `GraphWindow` (top-level), Open from Details, "Assign to selected" instead of Place in level | `graph/graph_window.*`, `ui/main_window_panels.cpp` | opening from Details loads that file; assign writes the key; Dock / Float toggle; window minimizes on its own | §10 Q5 answered |
 | **DX.8e** | Remove the "level graph" concept (§4.4): no Level graph button, no auto-open / autosave / publish special cases, migration offer for `scripts/levels/<map>` graphs | `graph/graph_panel.*`, `ui/main_window_panels.cpp` | no graph opens with a map; Ctrl+S saves the open file; migration places one `logic_graph` | engine side: ask |
 | **DX.16** | `positionOffset` (`targetLocation`) / `rotationOffset` key types with the engine's door formula, Details rows + progress scrub, translucent ghost at the end pose, offsets follow gizmo turns / mirrors / scales and prefab flatten (§4.5), angles → `rotationOffset` conversion | `core/entdef`, `core/src/prefab.cpp`, `tools/properties.*`, `tools/details.*`, transform tools, `render/` ghost pass | end pose = engine formula; turned / mirrored / scaled entity and prefab instance; conversion | Core change; renderer approved (Q13); engine reads `rotationOffset` (user changes the engine) |
 | **DX.17** | `choice` key type (documented), unknown values kept, choice for graph variables and exposed prefab parameters (§4.6) | `core/entdef`, `tools/properties.*`, `ui/details_panel.cpp`, `graph/` variables | parse; combo writes value; unknown value kept | — |
@@ -629,7 +629,7 @@ rest. DX.4 (hover outline) only after the yes; the DX.16 ghost and DX.19 face ti
 2. **Hover highlight** (DX.4) changes the selection outline renderer. Yes, or only the cursor badge + name in the tool line?
 3. **Graph folder**: list graphs from `scripts/` only (where *Place in level* writes them today), or the whole game folder?
 4. **Asset outside the game folder**: refuse with a reason, or offer to copy the file into the game folder?
-5. **Graph editor**: a separate top-level window only (as asked), or keep the Graph dock as an option too?
+5. **Graph editor**: a separate top-level window only (as asked), or keep the Graph dock as an option too? **Answer (2026-12-18):** separate window with a docking option, and minimizable.
 6. **Autosave**: interval (3 min proposed) and where (settings folder proposed; beside the map is the other choice)?
 7. **Other graph-capable classes**: should doors / triggers get an optional `graph` key now, or only `logic_graph` for now?
 8. **Entity labels in grouped submenus** (DX.13): the rest of the name (*light ▸ point*, proposed) or the full class name
