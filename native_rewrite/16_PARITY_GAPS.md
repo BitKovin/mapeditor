@@ -157,7 +157,7 @@ NEXT_STEPS "open" lists, and the 13 checklist's G1-G9.
 
 | Item | Earlier decision | What to ask |
 |---|---|---|
-| **Terrain tool and panel** (sculpt, paint, brush size keys `[` `]`, panel) | 13 G3: not ported, "terrain will be replaced" | Still skipped? The data model (`tools/terrain`) and a stash with the WIP exist |
+| **Terrain tool and panel** | 13 G3: not ported | **Final: dropped (user, 2026-12-19), the only feature allowed to be missing.** The data model (`tools/terrain`) and the stash can stay or go |
 | Ghost while dragging from Place (PG.12) | waits for an overlay pass | approve (DX.16b already added the overlay path) |
 | Core-bake performance settings | replaced by the RT viewport | fine unless the Lit export bake needs the same controls |
 | Single instance of the editor | not implemented (G7) | optional |
@@ -223,4 +223,4 @@ element types" (confirm: mesh grow / shrink and `mesh.element` exist).
 3. **PG.T** test-port pass in slices of one Shell test file each (cheap with the executor, finds real regressions).
 4. PG.9, PG.11, PG.12, PG.16, the [S] list of §4.2.
 5. §6.4 in the order of the groups (selection and visibility first, files and checks next: DX.9 and DX.10 are already specified).
-6. Decide with the user: terrain (6.2) and the ghost.
+6. Decide with the user: the ghost (terrain is dropped). Brush, selection and UV requirements are in `17_BRUSH_MODELING_REQUIREMENTS.md` (BR.1-BR.6), from the user's message of 2026-12-19; BR.1 and BR.2 rank with group 1.

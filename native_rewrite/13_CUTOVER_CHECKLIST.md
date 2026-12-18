@@ -14,7 +14,7 @@ makes it unnecessary) · **gap** = not in native yet, needs a task or the user's
 |---|---|---|---|---|
 | G1 (drop done, T13.4) | Drag from the Place tab into a viewport (entities, lights, prefabs), with the half-transparent ghost | §3 #147, §5 (d), §12 | small (drop) + renderer (ghost) | The drop works (mouse tracking, rests on the surface). The ghost preview is still open: it needs an overlay pass, ask |
 | G2 (done, T13.2) | Entity angle handle (the tip of the direction arrow drags the entity's `angles`) | §33 H2 | small | The arrow is drawn (`scene/arrows`); the drag is not wired |
-| G3 | Terrain tool (sculpt, paint, panel) | §39 | large | **Not ported, user decision**: the user skipped the terrain tool ("terrain will be replaced"); the data model (`tools/terrain`, T11.8a) is kept, the WIP of the tool is in `git stash` |
+| G3 | Terrain tool (sculpt, paint, panel) | §39 | large | **Not ported, final user decision (2026-12-19: only feature allowed to be missing)**: the user skipped the terrain tool ("terrain will be replaced"); the data model (`tools/terrain`, T11.8a) is kept, the WIP of the tool is in `git stash` |
 | G4 (done, T13.3) | Packaging: `release/native/` with the Qt DLLs (`windeployqt`) | M13 | small | `package_native.bat [nobuild]`: exe, DLLs, Qt plugins, keymap; checked: the packaged exe renders demo.map.json with `--screenshot` on its own (159 MB, needs the VC++ runtime installed) |
 | G5 | View cube / axis widget | 10 U6 (not in REQUIREMENTS) | medium | needs an overlay in the camera frame; ask |
 | G6 | Named selection sets, lasso select | 10 U9 (not in REQUIREMENTS) | medium | extras of the native plan, not Shell parity |
