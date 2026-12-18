@@ -97,6 +97,6 @@ Do not edit or delete existing test cases.
 
 ## Acceptance (run from F:\Git\mapeditor)
 
-1. `cmd /c build_native.bat Release` → exit 0
+1. `cmd /c "F:\Git\mapeditor\build_native.bat" Release` (full path: this machine sets NoDefaultCurrentDirectoryInExePath, so a bare batch name is not found) → exit 0
 2. `native\build\native_tests.exe -sf="*test_graph.cpp"` → exit 0
 3. `native\build\native_tests.exe -tc="graph snap*"` → exit 0 and at least 5 test cases ran

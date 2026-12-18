@@ -126,6 +126,6 @@ Do not edit any other test file, and do not edit or delete existing test cases.
 
 ## Acceptance (run from F:\Git\mapeditor)
 
-1. `cmd /c build_native.bat Release` → exit 0
+1. `cmd /c "F:\Git\mapeditor\build_native.bat" Release` (full path: this machine sets NoDefaultCurrentDirectoryInExePath, so a bare batch name is not found) → exit 0
 2. `native\build\native_tests.exe -sf="*test_tools_gizmo.cpp,*test_ui_brush.cpp"` → exit 0 (includes the new `alt face:` cases and the existing ones)
 3. `native\build\native_tests.exe -tc="alt face*"` → exit 0 and at least 2 test cases ran
