@@ -127,7 +127,7 @@ bool MainWindow::startClipper() {
         return false;
     }
     clip_ = ClipState{};
-    statusBar()->showMessage(QStringLiteral("Clipper: click 2-3 points (2 = plane along the view). Enter keeps the back side, Shift+Enter splits, Ctrl+Enter keeps the front, Esc cancels"), 10000);
+    emit toolLineChanged();
     setContextsFor(activeViewport());
     refreshGizmos();
     refreshCursorUnderPointer();   // DX.1: the cursor follows the clipper
@@ -137,6 +137,7 @@ bool MainWindow::startClipper() {
 void MainWindow::stopClipper(const QString& message) {
     if (!clip_) return;
     clip_.reset();
+    emit toolLineChanged();
     if (!message.isEmpty()) statusBar()->showMessage(message, 3000);
     setContextsFor(activeViewport());
     refreshGizmos();
@@ -152,6 +153,7 @@ void MainWindow::addClipperPoint(const core::Vec3& point, const render::Vec3& vi
             return;
         }
     clip_->pts.push_back({point, viewDir});
+    emit toolLineChanged();
     refreshGizmos();
 }
 

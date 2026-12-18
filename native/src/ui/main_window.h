@@ -51,6 +51,7 @@
 #include "tools/texturing/ftt.h"
 #include "tools/texturing/tileset_edit.h"
 #include "tools/shapes.h"
+#include "tools/tool_line.h"
 #include "exporting/launch.h"
 #include "tools/brush_edit.h"
 #include "tools/mesh/cut.h"
@@ -777,6 +778,9 @@ public:
     // The context of the mode that owns the keys now: "modal:transform" while a transform runs, else "tool:box" / "tool:select". Its bindings are the status bar hints.
     std::string modeContext() const;
     std::string hintText() const;
+    // The step of the permanent tool line (DX.2): what the next click does, from the tool state; the status bar shows it with the keys of the step's context.
+    tools::ToolStep toolStep() const;
+    tools::ToolLineInfo toolLineInfo() const;
 
 signals:
     // The game folder was changed.
@@ -795,6 +799,8 @@ signals:
     void hiddenChanged();
     // The tool, the shape or its parameters changed.
     void toolChanged();
+    // The tool line step changed (the box phase or size, a clipper / measure / knife point, the mesh element): the status bar refreshes the hint.
+    void toolLineChanged();
     // A modal transform started or ended (the keys that are active change with it).
     void transformChanged();
     // The current document changed (opened, saved under a new path, replaced): panels refresh their title and contents.
@@ -921,7 +927,6 @@ private:
     bool boxMouse(size_t panelIndex, const actions::InputEvent& e);
     void boxMove(QPointF p);
     void updateBoxPreview();
-    void statusBox();
     void refreshHidden();
     void createToolDocks();                          // main_window_panels.cpp
     void layoutToolDocks(ads::CDockAreaWidget* statsArea);

@@ -17,6 +17,7 @@
 #include "tools/resize2d.h"
 #include "ui/app_actions.h"
 #include "ui/main_window.h"
+#include "ui/status_bar.h"
 
 using namespace native;
 using doc::SelRef;
@@ -413,4 +414,30 @@ TEST_CASE("cursor: the state hook behind the viewport cursor follows the tool") 
     const tools::CursorState sel = f.window.cursorStateFor(nullptr, QPointF(10, 10));
     CHECK(sel.tool == tools::CursorState::Tool::Select);
     CHECK(tools::cursorFor(sel) == tools::CursorId::Arrow);
+}
+
+// DX.2: the permanent tool line in the main window: the hint names the step of the tool and carries the keys of its context.
+TEST_CASE("tool line: the hint says the step of the tool and carries the keys of its context") {
+    Fixture f;
+    const std::string select = f.window.hintText();
+    CHECK(select.rfind("Select:", 0) == 0);
+    const std::string keys = actions::hintFor(f.window.registry(), f.window.keymap(), "tool:select");
+    REQUIRE_FALSE(keys.empty());
+    CHECK(select.size() > keys.size());
+    CHECK(select.compare(select.size() - keys.size(), keys.size(), keys) == 0);   // the keys are the suffix of the line
+    f.window.setTool(ui::MainWindow::Tool::Box);
+    CHECK(f.window.hintText().rfind("Box: press", 0) == 0);
+    if (ui::StatusFields* status = f.window.statusFields()) {
+        status->refreshNow();
+        CHECK(status->hintText() == QString::fromStdString(f.window.hintText()));   // the label shows exactly hintText()
+    }
+}
+
+TEST_CASE("tool line: the clipper replaces the select hint while it runs and the select hint returns") {
+    Fixture f;
+    f.window.selection().select(SelRef::brush("w", "room"));
+    REQUIRE(f.window.startClipper());
+    CHECK(f.window.hintText().rfind("Clipper: click 2 or 3 points", 0) == 0);
+    f.window.stopClipper();
+    CHECK(f.window.hintText().rfind("Select:", 0) == 0);
 }

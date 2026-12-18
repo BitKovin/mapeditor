@@ -58,7 +58,8 @@ StatusFields::StatusFields(MainWindow& window) : QObject(&window), win_(window) 
     timer_->setInterval(0);
     QObject::connect(timer_, &QTimer::timeout, this, [this] { refreshNow(); });
     for (const auto signal : {&MainWindow::selectionChanged, &MainWindow::toolChanged, &MainWindow::documentChanged, &MainWindow::assetsRootChanged,
-                              &MainWindow::viewportsChanged, &MainWindow::entityDefinitionsChanged, &MainWindow::keymapChanged, &MainWindow::transformChanged})
+                              &MainWindow::viewportsChanged, &MainWindow::entityDefinitionsChanged, &MainWindow::keymapChanged, &MainWindow::transformChanged,
+                              &MainWindow::toolLineChanged})
         QObject::connect(&window, signal, this, [this] { schedule(); });
     QObject::connect(&window, &MainWindow::documentEdited, this, [this] { schedule(); });
     refreshNow();

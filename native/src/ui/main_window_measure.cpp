@@ -32,7 +32,7 @@ render::Vec3 toRender(const core::Vec3& v) { return {v.x, v.y, v.z}; }
 bool MainWindow::startMeasure() {
     if (!canSelectItems() || measure_) return false;
     measure_ = MeasureState{};
-    statusBar()->showMessage(QStringLiteral("Measure: click two points (Esc ends)"), 8000);
+    emit toolLineChanged();
     setContextsFor(activeViewport());
     refreshGizmos();
     refreshCursorUnderPointer();   // DX.1: the cursor follows the measure tool
@@ -42,6 +42,7 @@ bool MainWindow::startMeasure() {
 void MainWindow::stopMeasure() {
     if (!measure_) return;
     measure_.reset();
+    emit toolLineChanged();
     statusBar()->showMessage(QStringLiteral("Measure ended"), 3000);
     setContextsFor(activeViewport());
     refreshGizmos();
@@ -60,7 +61,7 @@ void MainWindow::addMeasurePoint(const core::Vec3& p) {
     measure_->pts.push_back(p);
     measure_->hover.reset();
     if (measure_->pts.size() == 2) statusBar()->showMessage(QString::fromStdString(measureReading()), 0);
-    else statusBar()->showMessage(QStringLiteral("Measure: click the second point"), 0);
+    emit toolLineChanged();
     refreshGizmos();
 }
 

@@ -1,6 +1,11 @@
 // ui/main_window_help -- MainWindow: running actions by id, the command palette, the status bar hint source and the key help sheet (T4.7).
+#include <QGuiApplication>
 #include <QSettings>
 
+#include <cmath>
+
+#include "tools/tool_line.h"
+#include "ui/box_drawing.h"
 #include "ui/command_palette.h"
 #include "ui/key_help_overlay.h"
 #include "ui/main_window.h"
@@ -38,7 +43,57 @@ std::string MainWindow::modeContext() const {
     return tool_ == Tool::Box ? "tool:box" : tool_ == Tool::Decal ? "tool:decal" : "tool:select";
 }
 
-std::string MainWindow::hintText() const { return actions::hintFor(registry_, keymap_, modeContext()); }
+// The step of the permanent tool line, from the state, in this priority: transform, knife, clipper, measure, mesh mode, the box tool (its phase), decal, select.
+tools::ToolStep MainWindow::toolStep() const {
+    if (transform_) return tools::ToolStep::Transform;
+    if (knife_) return tools::ToolStep::Knife;
+    if (clip_) return tools::ToolStep::Clipper;
+    if (measure_) return tools::ToolStep::Measure;
+    if (meshMode()) return tools::ToolStep::Mesh;
+    if (tool_ == Tool::Box) {
+        if (!box_) return tools::ToolStep::BoxStart;
+        return box_->phase == BoxDrawing::Phase::Rect ? tools::ToolStep::BoxRect : tools::ToolStep::BoxHeight;
+    }
+    if (tool_ == Tool::Decal) return tools::ToolStep::Decal;
+    return tools::ToolStep::Select;
+}
+
+// The numbers of the step text: the points placed, the box's rectangle and height, the decal's size, the mesh element, the transform's label.
+tools::ToolLineInfo MainWindow::toolLineInfo() const {
+    tools::ToolLineInfo info;
+    if (transform_) {
+        info.label = transform_->label;
+    } else if (knife_) {
+        info.points = static_cast<int>(knife_->points.size());
+    } else if (clip_) {
+        info.points = static_cast<int>(clip_->pts.size());
+    } else if (measure_) {
+        info.points = static_cast<int>(measure_->pts.size());
+    } else if (meshMode()) {
+        info.element = meshElement();
+    } else if (tool_ == Tool::Box && box_) {
+        if (box_->phase == BoxDrawing::Phase::Rect) {   // the drag in progress: the rectangle from the press to the pointer (Shift keeps it square)
+            const bool square = QGuiApplication::queryKeyboardModifiers().testFlag(Qt::ShiftModifier);
+            const tools::Rect r = tools::rectFromDrag(box_->plane, box_->start, box_->current, square);
+            info.w = std::fabs(r.du);
+            info.d = std::fabs(r.dv);
+        } else {
+            info.w = std::fabs(box_->rect.du);
+            info.d = std::fabs(box_->rect.dv);
+            info.h = std::fabs(box_->height);
+        }
+    } else if (tool_ == Tool::Decal) {
+        info.decalW = decalParams_.width;
+        info.decalH = decalParams_.height;
+    }
+    return info;
+}
+
+// The permanent tool line: what the next click does, then the keys of the step's context (DX.2).
+std::string MainWindow::hintText() const {
+    const tools::ToolStep step = toolStep();
+    return tools::toolLine(tools::toolStepText(step, toolLineInfo()), actions::hintFor(registry_, keymap_, tools::toolStepContext(step)));
+}
 
 bool MainWindow::keyHelpShown() const { return keyHelp_ && keyHelp_->isVisible(); }
 

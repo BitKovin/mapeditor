@@ -39,10 +39,6 @@ void MainWindow::setTool(Tool tool) {
     updateAltHover(nullptr, std::nullopt, false);   // the preview belongs to the select tool
     refreshGizmos();
     emit toolChanged();
-    statusBar()->showMessage(tool == Tool::Box     ? QStringLiteral("Box tool: drag a rectangle, move for the height, click to finish (Shift: square / cube, Esc cancels)")
-                             : tool == Tool::Decal ? QStringLiteral("Decal tool: click a surface. The texture is the active one (use one with an alpha channel)")
-                                                   : QStringLiteral("Select tool"),
-                             5000);
     refreshCursorUnderPointer();   // DX.1: the cursor follows the new tool
 }
 
@@ -115,6 +111,7 @@ void MainWindow::boxInput(render::ViewportWindow* vp, const actions::InputEvent&
         box_->plane = plane;
         box_->start = box_->current = p0;
         updateBoxPreview();
+        emit toolLineChanged();
         return;
     }
     if (!box_ || box_->viewport != vp || box_->phase != BoxDrawing::Phase::Rect) return;
@@ -148,6 +145,7 @@ void MainWindow::boxMove(QPointF p) {
         if (const auto raw = tools::lineDistance(ray, centre, box_->plane.normal)) box_->height = tools::heightFor(*raw, r, shiftHeld(), step);
     }
     updateBoxPreview();
+    emit toolLineChanged();
 }
 
 bool MainWindow::boxMouse(size_t index, const actions::InputEvent& e) {
@@ -173,15 +171,14 @@ void MainWindow::cancelBox() {
     if (!box_) return;
     box_.reset();
     updateBoxPreview();
-    statusBox();
+    emit toolLineChanged();
 }
-
-void MainWindow::statusBox() { statusBar()->showMessage(QStringLiteral("Box tool"), 2000); }
 
 bool MainWindow::commitBox() {
     if (!box_ || box_->phase != BoxDrawing::Phase::Height || !document_) return false;
     const BoxDrawing d = *box_;
     box_.reset();
+    emit toolLineChanged();
     std::vector<core::Brush> brushes;
     std::string label = "Draw box";
     if (shape_ == tools::ShapeId::Box) {

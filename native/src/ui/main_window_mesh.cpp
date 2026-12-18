@@ -131,6 +131,7 @@ bool MainWindow::setMeshElement(tm::SelMode element) {
     selection_->setMeshElement(tm::toDocElement(element));   // drops the picked elements
     setMeshSelection(converted);
     meshActive_.reset();
+    emit toolLineChanged();
     return true;
 }
 
@@ -497,6 +498,7 @@ bool MainWindow::startKnife() {
     const auto t = meshTarget();
     if (!t || transform_ || knife_) return false;
     knife_ = KnifeState{t->node, {}, std::nullopt};
+    emit toolLineChanged();
     statusBar()->showMessage(QStringLiteral("Knife: click points on edges or vertices (Ctrl = edge middle); Enter or right-click cuts, Esc cancels"), 8000);
     setContextsFor(activeViewport());
     refreshGizmos();
@@ -507,6 +509,7 @@ bool MainWindow::startKnife() {
 void MainWindow::addKnifePoint(const tm::KnifePoint& p) {
     if (!knife_) return;
     knife_->points.push_back(p);
+    emit toolLineChanged();
     statusBar()->showMessage(QString("Knife: %1 point(s); Enter or right-click cuts, Esc cancels").arg(knife_->points.size()), 8000);
     refreshGizmos();
 }
@@ -514,6 +517,7 @@ void MainWindow::addKnifePoint(const tm::KnifePoint& p) {
 void MainWindow::cancelKnife(const QString& message) {
     if (!knife_) return;
     knife_.reset();
+    emit toolLineChanged();
     statusBar()->showMessage(message.isEmpty() ? QStringLiteral("Knife cancelled") : message, 4000);
     setContextsFor(activeViewport());
     refreshGizmos();
@@ -524,6 +528,7 @@ bool MainWindow::finishKnife() {
     if (!knife_) return false;
     const KnifeState k = *knife_;
     knife_.reset();
+    emit toolLineChanged();
     refreshGizmos();
     refreshCursorUnderPointer();   // DX.1: the cursor follows the ended knife
     const auto t = meshTarget();
