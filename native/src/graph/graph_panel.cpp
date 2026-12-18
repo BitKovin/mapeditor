@@ -165,10 +165,17 @@ void GraphPanel::buildUi() {
         connect(b, &QPushButton::clicked, this, [this, b] { showEntityMenu(b->mapToGlobal(QPoint(0, b->height()))); });
         b->setToolTip(tr("Events and functions of the entity selected in the level (also at the top of the right-click menu)"));
     }
-    button(tr("Place in level"), [this] {
+    placeButton_ = button(tr("Place in level"), [this] {
         QString err;
-        if (!placeInLevelNow(&err)) status_->setText(err.isEmpty() ? tr("Could not place the entity") : err);
-    })->setToolTip(tr("Save the graph and put a logic_graph entity that runs it into the level"));
+        if (canAssign && canAssign()) {   // one logic_graph selected: the graph goes to it instead of a new entity (DX.8c)
+            if (!assignToSelectedNow(&err)) status_->setText(err.isEmpty() ? tr("Could not assign the graph") : err);
+        } else if (!placeInLevelNow(&err)) status_->setText(err.isEmpty() ? tr("Could not place the entity") : err);
+    });
+    placeButton_->setObjectName(QStringLiteral("placeButton"));
+    placeButton_->setToolTip(tr("Save the graph and put a logic_graph entity that runs it into the level"));
+    dockButton_ = button(tr("Dock"), [this] { if (setDocked) setDocked(!(isDocked && isDocked())); });
+    dockButton_->setObjectName(QStringLiteral("dockButton"));
+    dockButton_->setToolTip(tr("Move the graph editor between its own window and the dock area of the main window"));
     button(tr("Group"), [this] { groupSelection(); })->setToolTip(tr("Collapse the selected nodes into one Subgraph node"));
     button(tr("Ungroup"), [this] { ungroupSelection(); })->setToolTip(tr("Expand the selected Subgraph node"));
     snapAction_ = new QAction(tr("Snap"), this);
@@ -1683,7 +1690,26 @@ std::vector<rgraph::PaletteEntry> GraphPanel::fullPalette(QString* openCategory)
     return all;
 }
 
-void GraphPanel::levelSelectionChanged() { refreshPalette(); }
+void GraphPanel::levelSelectionChanged() {
+    refreshPalette();
+    updatePlaceButton();
+}
+
+// "Place in level" becomes "Assign to selected" while exactly one logic_graph entity is selected (DX.8c).
+void GraphPanel::updatePlaceButton() {
+    if (!placeButton_) return;
+    const bool assign = canAssign && canAssign();
+    placeButton_->setText(assign ? tr("Assign to selected") : tr("Place in level"));
+    placeButton_->setToolTip(assign ? tr("Save the graph and make the selected logic_graph run it")
+                                    : tr("Save the graph and put a logic_graph entity that runs it into the level"));
+}
+
+// The "Dock / Float" button follows the host's isDocked(); it is hidden while the host sets no setDocked (DX.8c).
+void GraphPanel::dockStateChanged() {
+    if (!dockButton_) return;
+    dockButton_->setText(isDocked && isDocked() ? tr("Float") : tr("Dock"));
+    dockButton_->setVisible(setDocked != nullptr);
+}
 
 void GraphPanel::noteRecent(const rgraph::PaletteEntry& e) {
     if (e.kind.rfind("__", 0) == 0 || e.kind == "util.comment") return;
@@ -1960,6 +1986,22 @@ bool GraphPanel::placeInLevelNow(QString* error) {
     if (!placeInLevel(levelKeyvalues())) return fail(tr("The level refused the entity"));
     if (error) *error = tr("logic_graph placed (graph %1)").arg(QString::fromStdString(levelKeyvalues().front().second));
     return true;
+}
+
+// Like placeInLevelNow, but the graph goes to the selected logic_graph entity instead of a new one (DX.8c).
+bool GraphPanel::assignToSelectedNow(QString* error) {
+    const auto fail = [error](const QString& m) { if (error) *error = m; return false; };
+    if (!assignToSelected) return fail(tr("No level is open"));
+    if (path_.isEmpty()) return fail(tr("Save the graph first (the entity names the graph file)"));
+    QString saveErr;
+    if (!saveFile(path_, &saveErr)) return fail(saveErr.isEmpty() ? tr("Save failed") : saveErr);
+    for (const auto& [key, value] : levelKeyvalues()) {
+        if (key != "graph") continue;
+        if (!assignToSelected(value)) return fail(tr("The level refused the entity"));
+        if (error) *error = tr("Assigned to the selected entity (graph %1)").arg(QString::fromStdString(value));
+        return true;
+    }
+    return fail(tr("The graph has no path"));
 }
 
 int GraphPanel::loadFaultsFile(const QString& path, QString* error) {

@@ -12,6 +12,7 @@
 #include <QMainWindow>
 #include <QPointer>
 #include <QPointF>
+#include <QSize>
 #include <QString>
 #include <QTimer>
 
@@ -706,6 +707,11 @@ public:
     ads::CDockWidget* meshDock() const { return meshDock_; }
     ads::CDockWidget* adjustDock() const { return adjustDock_; }
     ads::CDockWidget* graphDock() const { return graphDock_; }
+    // ---- the graph editor as its own window (DX.8c) ----
+    /// Whether the graph editor sits in the dock area of the main window (the setting "graph/docked"; false by default: it is a window).
+    bool graphDocked() const;
+    /// Puts the graph editor back into the Details area (docked) or floats it as its own window (not docked); keeps "graph/docked" in step.
+    void setGraphDocked(bool docked);
     // The operation that can be adjusted now (null once something else was done, or after an undo of it; redo makes it adjustable again).
     const LastOperation* lastOperation() const;
     // Records an operation that was just committed (`op.after` is filled here); tells the Adjust panel.
@@ -1014,6 +1020,9 @@ private:
     ads::CDockWidget* messagesDock_ = nullptr;
     ads::CDockWidget* adjustDock_ = nullptr;
     ads::CDockWidget* graphDock_ = nullptr;
+    QSize graphWinSize_ = QSize(1100, 720);   // the floating graph window's size, kept in "graph/windowSize" (DX.8c)
+    QPointer<QWidget> graphWinWatch_;   // the floating graph window whose resizes are recorded (DX.8c)
+    void makeGraphWindowStandalone();   // the floating graph window gets the minimize button, the taskbar entry and the size recorder
     ads::CDockWidget* lightingDock_ = nullptr;
     ads::CDockWidget* toolOptionsDock_ = nullptr;
     ads::CDockWidget* meshDock_ = nullptr;

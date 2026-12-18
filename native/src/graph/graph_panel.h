@@ -65,6 +65,14 @@ public:
     std::function<bool(const QString& levelId, EntityInfo&)> findEntity;
     /// Set by the host: puts a logic_graph entity into the level with these keyvalues ("script" and one "var_<symbol>" per exposed variable).
     std::function<bool(const std::vector<std::pair<std::string, std::string>>& keyvalues)> placeInLevel;
+    /// Set by the host: whether the graph editor is docked in the main window's dock area (the "Dock / Float" toolbar button, DX.8c).
+    std::function<bool()> isDocked;
+    /// Set by the host: docks (true) or floats (false) the graph editor as its own window; keeps the setting in step.
+    std::function<void(bool)> setDocked;
+    /// Set by the host: true when exactly one logic_graph entity is selected -- the "Place in level" button becomes "Assign to selected".
+    std::function<bool()> canAssign;
+    /// Set by the host: saves the graph and gives the selected logic_graph entity this graph (its "graph" keyvalue).
+    std::function<bool(const std::string& graphPath)> assignToSelected;
     /// The keyvalues of the logic_graph entity for this graph: the generated script's file name and the exposed variables with their defaults.
     std::vector<std::pair<std::string, std::string>> levelKeyvalues() const;
     QString graphPathInGame() const;   // the graph file relative to the game folder
@@ -181,6 +189,11 @@ public:
     void setSnapEnabled(bool on);
     /// Saves, then asks the host to place the entity. False when the graph has errors or no host is attached.
     bool placeInLevelNow(QString* error = nullptr);
+    /// Saves, then asks the host to give the selected logic_graph entity this graph. False when the graph has errors or no host is attached.
+    bool assignToSelectedNow(QString* error = nullptr);
+    /// The host calls this when the graph dock floats or docks: the toolbar button's text follows isDocked(); it is hidden while the
+    /// host sets no setDocked.
+    void dockStateChanged();
     QString filePath() const { return path_; }
     bool dirty() const { return dirty_; }
 
@@ -290,6 +303,9 @@ private:
     bool dirty_ = false;
     bool snapEnabled_ = true;   // nodes snap to the grid when placed and dragged (Alt while dragging = free position)
     QAction* snapAction_ = nullptr;   // the tool bar toggle
+    QPushButton* placeButton_ = nullptr;   // "Place in level" / "Assign to selected" (DX.8c)
+    QPushButton* dockButton_ = nullptr;   // "Dock" / "Float" (DX.8c)
+    void updatePlaceButton();
     bool busy_ = false;   // programmatic changes (no feedback loops between selection, source view and forms)
     int heldKey_ = 0;   // B, D or S held on the canvas: the next click on empty ground places Branch, Delay or Sequence
     std::vector<rgraph::Diagnostic> entityFaults_;   // entities the nodes point at that the level no longer has

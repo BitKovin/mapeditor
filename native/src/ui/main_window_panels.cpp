@@ -5,6 +5,7 @@
 #include <DockWidget.h>
 
 #include <QFileInfo>
+#include <QResizeEvent>
 #include <QSettings>
 #include <QStatusBar>
 
@@ -18,6 +19,7 @@
 #include "scene/point_box.h"
 #include "tools/entity_edit.h"
 #include "ui/details_panel.h"
+#include "ui/graph_window.h"
 #include "ui/main_window.h"
 #include "ui/view_helpers.h"
 #include "ui/outliner_panel.h"
@@ -39,7 +41,50 @@ namespace native::ui {
 namespace {
 constexpr int kLeftWidth = 250;
 constexpr int kRightWidth = 380;
+
+// The dock title (which ADS also shows on the floating window, DX.8c): "Graph", "Graph — <file name without .rgraph.json>" and
+// " *" while the open graph has unsaved changes.
+void updateGraphTitle(MainWindow& w) {
+    ads::CDockWidget* dock = w.graphDock();
+    graph::GraphPanel* panel = w.graphPanel();
+    if (!dock || !panel) return;
+    QString title = QStringLiteral("Graph");
+    const QString path = panel->filePath();
+    if (!path.isEmpty()) {
+        QString name = QFileInfo(path).fileName();
+        if (name.endsWith(QStringLiteral(".rgraph.json"))) name.chop(12);
+        title += QStringLiteral(" — ") + name;
+    }
+    if (panel->dirty()) title += QStringLiteral(" *");
+    dock->setWindowTitle(title);
+}
+
+// Records the size of the floating graph window while it is resized (DX.8c): the last size goes into "graph/windowSize" when the
+// window is docked or closed again. It lives as long as the floating window it watches.
+class GraphWinSizeRecorder : public QObject {
+public:
+    GraphWinSizeRecorder(std::function<void(const QSize&)> fn, QObject* parent) : QObject(parent), fn_(std::move(fn)) {}
+    bool eventFilter(QObject*, QEvent* e) override {
+        if (e->type() == QEvent::Resize) fn_(static_cast<QResizeEvent*>(e)->size());
+        return false;
+    }
+
+private:
+    std::function<void(const QSize&)> fn_;
+};
 } // namespace
+
+// The floating graph window behaves like an application window (DX.8c): a minimize button and (on Windows) a taskbar entry, and
+// its size is recorded for "graph/windowSize". Does nothing while the dock is not floating; safe to call again.
+void MainWindow::makeGraphWindowStandalone() {
+    auto* box = graphDock_ ? graphDock_->floatingDockContainer() : nullptr;
+    if (!box) return;
+    if (!box->windowFlags().testFlag(Qt::WindowMinimizeButtonHint)) makeStandaloneWindow(box);
+    if (graphWinWatch_ != box) {   // record its size while it is up (once per window)
+        graphWinWatch_ = box;
+        box->installEventFilter(new GraphWinSizeRecorder([this](const QSize& size) { graphWinSize_ = size; }, box));
+    }
+}
 
 void MainWindow::createToolDocks() {
     const auto make = [this](const char* title, const char* objectName, QWidget* w) {
@@ -117,6 +162,52 @@ void MainWindow::createToolDocks() {
     graphPanel_->refreshApi();   // GameData/script_api.json, when the game has written it
     QObject::connect(this, &MainWindow::selectionChanged, graphPanel_, [this] { graphPanel_->levelSelectionChanged(); });   // the palette's entity section
     graphDock_ = make("Graph", "graphDock", graphPanel_);
+    // The graph editor is its own window (DX.8c): shown and not floating, it floats unless the user docked it ("graph/docked");
+    // the floating window opens with the size it was last given ("graph/windowSize") and gets a minimize button and a taskbar entry.
+    graphPanel_->isDocked = [this] { return graphDocked(); };
+    graphPanel_->setDocked = [this](bool docked) { setGraphDocked(docked); };
+    graphPanel_->canAssign = [this] {   // exactly one logic_graph entity selected: the button becomes "Assign to selected"
+        const doc::SelRef* p = document_ && selection_ ? selection_->primary() : nullptr;
+        if (!p || !p->instancePath.empty() || p->entityId.empty()) return false;
+        const int i = document_->findEntity(p->entityId);
+        if (i < 0) return false;
+        return document_->entities[static_cast<size_t>(i)]->typed.classname == "logic_graph";
+    };
+    graphPanel_->assignToSelected = [this](const std::string& graphPath) {   // one undo step "Assign graph"
+        const doc::SelRef* p = document_ && selection_ ? selection_->primary() : nullptr;
+        if (!p || p->entityId.empty()) return false;
+        const std::string entityId = p->entityId;   // applyEdit changes the selection: the pointer must not be used afterwards
+        QString err;   // the game runs the script compiled beside the graph, as Place in level does
+        if (!graphPanel_->publishScript(QString::fromStdString(assetsRoot_), &err) && !err.isEmpty()) statusBar()->showMessage(err, 6000);
+        tools::EditResult r = tools::setKeyvalue(document(), entityId, "graph", graphPath);
+        r.label = "Assign graph";
+        if (!applyEdit(r)) return false;
+        statusBar()->showMessage(QString::fromStdString("Assigned " + graphPath + " to " + entityId), 5000);
+        return true;
+    };
+    QObject::connect(graphPanel_, &graph::GraphPanel::changed, graphDock_, [this] { updateGraphTitle(*this); });
+    QObject::connect(graphDock_, &ads::CDockWidget::visibilityChanged, graphDock_, [this](bool open) {
+        if (!open) {   // closed (also from the floating window): remember its size
+            if (settings()) settings()->setValue(QStringLiteral("graph/windowSize"), graphWinSize_);
+            return;
+        }
+        makeGraphWindowStandalone();   // the floating window is an application window whenever it is shown (DX.8c)
+        if (graphDock_->isFloating() || graphDocked()) return;
+        graphDock_->setFloating();
+        makeGraphWindowStandalone();
+        if (auto* box = graphDock_->floatingDockContainer()) box->resize(graphWinSize_);
+    });
+    QObject::connect(graphDock_, &ads::CDockWidget::topLevelChanged, graphDock_, [this](bool floating) {
+        if (floating) {
+            if (settings()) graphWinSize_ = settings()->value(QStringLiteral("graph/windowSize"), graphWinSize_).toSize();
+            makeGraphWindowStandalone();
+        } else if (settings()) {
+            settings()->setValue(QStringLiteral("graph/windowSize"), graphWinSize_);
+        }
+        if (settings()) settings()->setValue(QStringLiteral("graph/docked"), !floating);
+        if (graphPanel_) graphPanel_->dockStateChanged();
+    });
+    graphPanel_->dockStateChanged();
     adjustPanel_ = new AdjustPanel(*this);
     adjustDock_ = make("Adjust", "adjustDock", adjustPanel_);
     lightingPanel_ = new LightingPanel(*this);
@@ -138,14 +229,6 @@ void MainWindow::layoutToolDocks(ads::CDockAreaWidget* statsArea) {
     dockManager_->addDockWidget(ads::CenterDockWidgetArea, historyDock_, detailsArea);
     dockManager_->addDockWidget(ads::CenterDockWidgetArea, messagesDock_, detailsArea);
     dockManager_->addDockWidget(ads::CenterDockWidgetArea, graphDock_, detailsArea);
-    // A graph needs room: the right-hand column is a narrow strip, so opening the Graph dock there floats it as a large window instead
-    // (a dock the user already made wide, or put in a floating window, stays as it is).
-    QObject::connect(graphDock_, &ads::CDockWidget::visibilityChanged, graphDock_, [this](bool open) {
-        auto* area = graphDock_->dockAreaWidget();
-        if (!open || graphDock_->isFloating() || (area && area->width() >= 700)) return;
-        graphDock_->setFloating();
-        if (auto* box = graphDock_->floatingDockContainer()) box->resize(1100, 720);
-    });
     dockManager_->addDockWidget(ads::CenterDockWidgetArea, adjustDock_, detailsArea);
     dockManager_->addDockWidget(ads::CenterDockWidgetArea, lightingDock_, detailsArea);
     dockManager_->addDockWidget(ads::CenterDockWidgetArea, toolOptionsDock_, detailsArea);
@@ -154,6 +237,26 @@ void MainWindow::layoutToolDocks(ads::CDockAreaWidget* statsArea) {
     ads::CDockAreaWidget* outlinerArea = dockManager_->addDockWidget(ads::TopDockWidgetArea, outlinerDock_, detailsArea);
     dockManager_->setSplitterSizes(outlinerArea, {360, 440});
     (void)kRightWidth;
+}
+
+// The graph editor as its own window (DX.8c): docked means it sits in the Details area like the other tool docks; not docked
+// (the default) it floats as a window with a minimize button. The choice is kept in "graph/docked".
+bool MainWindow::graphDocked() const {
+    return settings() && settings()->value(QStringLiteral("graph/docked"), false).toBool();
+}
+
+void MainWindow::setGraphDocked(bool docked) {
+    if (settings()) settings()->setValue(QStringLiteral("graph/docked"), docked);
+    if (!graphDock_) return;
+    if (docked) {
+        if (graphDock_->isFloating())
+            dockManager_->addDockWidget(ads::CenterDockWidgetArea, graphDock_, detailsDock_ ? detailsDock_->dockAreaWidget() : nullptr);
+    } else if (!graphDock_->isFloating()) {
+        graphDock_->setFloating();
+        makeGraphWindowStandalone();
+        if (auto* box = graphDock_->floatingDockContainer()) box->resize(graphWinSize_);
+    }
+    if (graphPanel_) graphPanel_->dockStateChanged();
 }
 
 // ---- what the panels ask for -------------------------------------------------------------------------------------------------------
@@ -290,11 +393,16 @@ bool MainWindow::openGraph(const std::string& rel) {
         }
     }
     graphDock_->toggleView(true);
+    // The graph editor is a window by default (DX.8c): not docked, it floats. toggleView does not show a dock that claims to be
+    // open inside a not yet shown window (the offscreen tests), so float it here; the visibilityChanged rule covers the rest.
+    if (!graphDocked() && !graphDock_->isFloating()) graphDock_->setFloating();
+    makeGraphWindowStandalone();
     QString err;
     if (!graphPanel_->openFile(QString::fromStdString(full.string()), &err)) {
         if (!err.isEmpty()) statusBar()->showMessage(err, 6000);
         return false;
     }
+    updateGraphTitle(*this);
     statusBar()->showMessage(QString::fromStdString("Opened " + rel), 5000);
     return true;
 }

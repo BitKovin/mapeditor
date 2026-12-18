@@ -1097,6 +1097,23 @@ void registerAppActions(actions::Registry& r) {
             add(r, std::move(d));
         }
     }
+    {   // the graph editor as its own window (DX.8c)
+        ActionDef d;
+        d.id = "view.graph.dock";
+        d.label = "Dock / float the graph editor";
+        d.category = "View";
+        d.kind = ActionKind::Trigger;
+        d.menu = "&View";
+        d.description = "Moves the graph editor between its own window and the dock area of the main window; the choice is remembered.";
+        d.enabled = [](const ActionEnv& env, const json&) { auto* u = env.as<UiEnv>(); return u && u->window && u->window->graphDock() != nullptr; };
+        d.run = [](ActionEnv& env, const Invocation&) {
+            auto* u = env.as<UiEnv>();
+            if (!u || !u->window) return;
+            u->window->setGraphDocked(!u->window->graphDocked());
+            u->window->graphDock()->toggleView(true);
+        };
+        add(r, std::move(d));
+    }
     {
         ActionDef d;
         d.id = "view.stats.toggle";
