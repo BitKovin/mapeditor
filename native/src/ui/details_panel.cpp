@@ -601,6 +601,11 @@ QWidget* DetailsPanel::makeRow(const tools::DetailsRow& row) {
             choose->setObjectName(QStringLiteral("choose:") + qs(row.label));
             choose->setToolTip(QStringLiteral("Pick a .rgraph.json of the game folder"));
             QObject::connect(choose, &QToolButton::clicked, choose, [this, r, e] {
+                if (r.edit.kind == tools::DetailsEdit::Kind::Keyvalue && !r.edit.entityId.empty()) {
+                    win_.chooseGraph(r.edit.entityId, r.edit.key);   // the Graph Picker window (DX.8b)
+                    return;
+                }
+                // Several entities at once (MultiKeyvalue): the plain file picker keeps the simple behaviour.
                 AssetPicker picker(qs(win_.assetsRoot()), {".rgraph.json"}, e->text(), this);
                 if (picker.exec() != QDialog::Accepted) return;
                 const QString chosen = picker.chosen();

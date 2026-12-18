@@ -659,6 +659,23 @@ public:
     /// graph panel is saved to its file first; refuses (status message, false) when there is no game folder, the file is missing, or
     /// the open graph has unsaved changes without a file ("Save the open graph first").
     bool openGraph(const std::string& rel);
+    // ---- the Graph Picker window (DX.8b) ----
+    /// Sets the graph keyvalue of one entity to `rel`: one undo step "Set graph".
+    bool useGraph(const std::string& entityId, const std::string& key, const std::string& rel);
+    /// Creates a new graph file and assigns it to the key (one undo step "New graph"), then shows the graph dock with it. The name
+    /// defaults to defaultGraphName (the entity's targetname, else "<map>_logic"); the path is uniqueGraphPath under "scripts".
+    /// Refuses (status message, nullopt) without a game folder or when the open graph panel is dirty without a file; a dirty panel
+    /// that has a file is saved first.
+    std::optional<std::string> newGraphFor(const std::string& entityId, const std::string& key, const std::string& name = {});
+    /// Copies the graph `rel` to "<name>_copy" in the same folder (status message, the copy's rel; nullopt when refused). The
+    /// document is not changed.
+    std::optional<std::string> duplicateGraph(const std::string& rel);
+    /// Renames the graph `rel` to newName (same folder, graphFileName) and gives every entity whose "graph" keyvalue is `rel` the
+    /// new path as ONE undo step "Rename graph"; the graph panel reopens the file from its new path. Other maps are not changed.
+    bool renameGraph(const std::string& rel, const std::string& newName);
+    /// The Graph Picker window for the graph keyvalue of one entity: Use / Open / New / Duplicate / Rename, modal; Duplicate and
+    /// Rename reopen the picker, the rest ends it.
+    void chooseGraph(const std::string& entityId, const std::string& key);
     AdjustPanel* adjustPanel() const { return adjustPanel_; }
     LightingPanel* lightingPanel() const { return lightingPanel_; }
     ads::CDockWidget* lightingDock() const { return lightingDock_; }
