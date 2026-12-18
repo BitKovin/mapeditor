@@ -136,6 +136,7 @@ class HistoryPanel;
 class AdjustPanel;
 class LightingPanel;
 class ToolOptionsPanel;
+class MeshPanel;
 class MessagesPanel;
 }
 namespace native::graph { class GraphPanel; }
@@ -691,6 +692,9 @@ public:
     void clearLightFilter();
     ToolOptionsPanel* toolOptionsPanel() const { return toolOptionsPanel_; }
     ads::CDockWidget* toolOptionsDock() const { return toolOptionsDock_; }
+    // The Mesh operations panel (DX.19b) and its dock; the window opens the dock when mesh mode starts.
+    MeshPanel* meshPanel() const { return meshPanel_; }
+    ads::CDockWidget* meshDock() const { return meshDock_; }
     ads::CDockWidget* adjustDock() const { return adjustDock_; }
     ads::CDockWidget* graphDock() const { return graphDock_; }
     // The operation that can be adjusted now (null once something else was done, or after an undo of it; redo makes it adjustable again).
@@ -975,6 +979,7 @@ private:
     LightingPanel* lightingPanel_ = nullptr;
     std::shared_ptr<const light::LightFilter> lightFilter_;
     ToolOptionsPanel* toolOptionsPanel_ = nullptr;
+    MeshPanel* meshPanel_ = nullptr;
     std::optional<LastOperation> lastOp_;
     std::map<std::string, std::vector<std::string>> textureLists_;   // used when there are no settings (tests)
     bool uvLock_ = true;   // textures stay on the faces when brushes are moved, rotated, scaled or their vertices are dragged
@@ -988,6 +993,7 @@ private:
     ads::CDockWidget* graphDock_ = nullptr;
     ads::CDockWidget* lightingDock_ = nullptr;
     ads::CDockWidget* toolOptionsDock_ = nullptr;
+    ads::CDockWidget* meshDock_ = nullptr;
     ads::CDockWidget* groupsDock_ = nullptr;
     OutlinerPanel* outliner_ = nullptr;
     DetailsPanel* details_ = nullptr;

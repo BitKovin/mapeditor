@@ -1,5 +1,7 @@
 // ui/main_window_mesh -- MainWindow: mesh mode (T11.1f): entering it, the element kind, picking elements in a viewport, the instant tools and the overlay lines.
 // The operations are tools/mesh (pure); here they become edits of the document (one undo step each) and the doc::Selection's mesh selection follows.
+#include <DockWidget.h>
+
 #include <QStatusBar>
 
 #include <core/texplan.h>
@@ -86,6 +88,10 @@ bool MainWindow::enterMeshMode() {
     if (tool_ != Tool::Select) setTool(Tool::Select);
     meshActive_.reset();
     emit toolChanged();
+    if (meshDock_) {   // DX.19b: the Mesh operations panel comes up with the mode (once per entry; leaving the mode keeps it open)
+        meshDock_->toggleView(true);
+        meshDock_->setAsCurrentTab();
+    }
     return true;
 }
 

@@ -28,6 +28,7 @@
 #include "ui/adjust_panel.h"
 #include "ui/lighting_panel.h"
 #include "ui/tool_options_panel.h"
+#include "ui/mesh_panel.h"
 #include "ui/level_settings_panel.h"
 #include "ui/place_panel.h"
 #include "ui/surface_panel.h"
@@ -122,6 +123,8 @@ void MainWindow::createToolDocks() {
     lightingDock_ = make("Lighting", "lightingDock", lightingPanel_);
     toolOptionsPanel_ = new ToolOptionsPanel(*this);
     toolOptionsDock_ = make("Tool", "toolOptionsDock", toolOptionsPanel_);
+    meshPanel_ = new MeshPanel(*this);
+    meshDock_ = make("Mesh", "meshDock", meshPanel_);
     place_ = new PlacePanel(*this);
     placeDock_ = make("Place", "placeDock", place_);
 }
@@ -146,6 +149,7 @@ void MainWindow::layoutToolDocks(ads::CDockAreaWidget* statsArea) {
     dockManager_->addDockWidget(ads::CenterDockWidgetArea, adjustDock_, detailsArea);
     dockManager_->addDockWidget(ads::CenterDockWidgetArea, lightingDock_, detailsArea);
     dockManager_->addDockWidget(ads::CenterDockWidgetArea, toolOptionsDock_, detailsArea);
+    dockManager_->addDockWidget(ads::CenterDockWidgetArea, meshDock_, detailsArea);
     detailsDock_->setAsCurrentTab();
     ads::CDockAreaWidget* outlinerArea = dockManager_->addDockWidget(ads::TopDockWidgetArea, outlinerDock_, detailsArea);
     dockManager_->setSplitterSizes(outlinerArea, {360, 440});

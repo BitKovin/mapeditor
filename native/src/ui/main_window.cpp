@@ -176,6 +176,7 @@ MainWindow::MainWindow(const Services& services, QWidget* parent) : QMainWindow(
         dockManager_->addDockWidget(ads::CenterDockWidgetArea, adjustDock_);
         dockManager_->addDockWidget(ads::CenterDockWidgetArea, lightingDock_);
         dockManager_->addDockWidget(ads::CenterDockWidgetArea, toolOptionsDock_);
+        dockManager_->addDockWidget(ads::CenterDockWidgetArea, meshDock_);
     }
     // Documents: the assets root (--assets, else the saved one), the recent list, the job results timer.
     assetsRoot_ = services_.assetsRoot;
@@ -494,6 +495,7 @@ void MainWindow::setLayoutPreset(LayoutPreset preset) {
     dockManager_->removeDockWidget(adjustDock_);
     dockManager_->removeDockWidget(lightingDock_);
     dockManager_->removeDockWidget(toolOptionsDock_);
+    dockManager_->removeDockWidget(meshDock_);
     destroyViewports();
     buildViewports(preset, saved);
     if (menus_) menus_->refresh();
