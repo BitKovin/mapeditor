@@ -18,7 +18,7 @@ click does, with the keys of that step, instead of a 2–10 s message that disap
 - The GUI test `tests/test_gui_palette.cpp:129` (not run by you, keep it true): for the Select tool `hintText()` contains "LMB drag"
   and "select" and does NOT contain "draw"; for Box it contains "draw", "Escape cancel", "T turn shape"; after rebinding box.cancel
   to F9 it contains "F9 cancel"; and `window.hintText() == status.hintText()` must hold (the label shows exactly `hintText()`).
-- Tool state: `tool_` (`Tool { Select, Box, Decal }`), `box_` (`std::optional<BoxDrawing>`? check the member; `BoxDrawing` in
+- Tool state: `tool_` (`Tool { Select, Box, Decal }`), `box_` (`std::unique_ptr<BoxDrawing>`, main_window.h:1061; `BoxDrawing` in
   ui/box_drawing.h has `phase` Rect / Height, `rect` (`tools::Rect{origin, du, dv}`), `height`, `start`, `current`; no box_ = the tool
   waits for the first press), `clip_` (`ClipState{pts, drag}`), `measure_` (`MeasureState{pts, hover}`), `knife_`
   (`KnifeState{node, points, hover}`), `meshMode()`, `meshElement()` (`tools::mesh::SelMode { Vertex, Edge, Face }`),
