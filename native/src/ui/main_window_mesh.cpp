@@ -409,6 +409,7 @@ bool MainWindow::startMeshTransform(render::ViewportWindow* vp, tools::ModalKind
     updateTransform();   // a loop cut shows at the pointer at once
     showTransformStatus();
     emit transformChanged();
+    refreshCursorUnderPointer();   // DX.1: the cursor follows the running transform
     return true;
 }
 
@@ -499,6 +500,7 @@ bool MainWindow::startKnife() {
     statusBar()->showMessage(QStringLiteral("Knife: click points on edges or vertices (Ctrl = edge middle); Enter or right-click cuts, Esc cancels"), 8000);
     setContextsFor(activeViewport());
     refreshGizmos();
+    refreshCursorUnderPointer();   // DX.1: the cursor follows the knife
     return true;
 }
 
@@ -515,6 +517,7 @@ void MainWindow::cancelKnife(const QString& message) {
     statusBar()->showMessage(message.isEmpty() ? QStringLiteral("Knife cancelled") : message, 4000);
     setContextsFor(activeViewport());
     refreshGizmos();
+    refreshCursorUnderPointer();   // DX.1: the cursor follows the ended knife
 }
 
 bool MainWindow::finishKnife() {
@@ -522,6 +525,7 @@ bool MainWindow::finishKnife() {
     const KnifeState k = *knife_;
     knife_.reset();
     refreshGizmos();
+    refreshCursorUnderPointer();   // DX.1: the cursor follows the ended knife
     const auto t = meshTarget();
     if (!t || t->node != k.node) {
         statusBar()->showMessage(QStringLiteral("Knife cancelled: the brush changed while cutting"), 5000);

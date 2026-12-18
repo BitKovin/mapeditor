@@ -1,6 +1,7 @@
 // M14 T14.2: the icon set: every name draws something, in the colours of the theme; unknown names give nothing.
 #include <doctest.h>
 
+#include "ui/cursors.h"
 #include "ui/icons.h"
 
 #include <QApplication>
@@ -52,4 +53,29 @@ TEST_CASE("icons: the stroke colour comes from the theme") {
     const QImage a = ui::icon("move", t).pixmap(24, 24, QIcon::Normal, QIcon::Off).toImage();
     const QImage b = ui::icon("move", t).pixmap(24, 24, QIcon::Active, QIcon::Off).toImage();
     CHECK(a != b);
+}
+
+TEST_CASE("cursor: the painted cursors are 32 x 32 with ink, the standard shapes have no pixmap") {
+    for (qreal dpr : {1.0, 2.0}) {
+        for (tools::CursorId id : {tools::CursorId::ArrowPlus, tools::CursorId::CrosshairRuler, tools::CursorId::CrosshairKnife, tools::CursorId::Rotate}) {
+            CAPTURE(int(id));
+            CAPTURE(dpr);
+            const QPixmap pm = ui::cursorPixmap(id, dpr);
+            REQUIRE_FALSE(pm.isNull());
+            CHECK(pm.width() == 32 * dpr);
+            CHECK(pm.height() == 32 * dpr);
+            CHECK(pm.devicePixelRatio() == dpr);
+            CHECK(hasInk(pm));
+        }
+    }
+    for (tools::CursorId id : {tools::CursorId::Arrow, tools::CursorId::Crosshair, tools::CursorId::Move, tools::CursorId::Scale,
+                               tools::CursorId::SizeHor, tools::CursorId::SizeVer, tools::CursorId::SizeFDiag, tools::CursorId::SizeBDiag,
+                               tools::CursorId::Forbidden, tools::CursorId::Busy}) {
+        CHECK(ui::cursorPixmap(id, 1.0).isNull());
+    }
+    // the cursor itself comes with the id; the cache gives the same cursor back
+    CHECK(ui::cursorFor(tools::CursorId::Arrow, 1.0).shape() == Qt::ArrowCursor);
+    const QCursor plus = ui::cursorFor(tools::CursorId::ArrowPlus, 1.0);
+    CHECK(ui::cursorFor(tools::CursorId::ArrowPlus, 1.0) == plus);
+    CHECK(ui::cursorFor(tools::CursorId::Rotate, 2.0) == ui::cursorFor(tools::CursorId::Rotate, 2.0));
 }

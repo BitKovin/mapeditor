@@ -142,10 +142,12 @@ void MainWindow::addRecent(const std::string& absolutePath) {
 void MainWindow::runJob(std::function<void()> work, std::function<void()> done) {
     ++pendingJobs_;
     if (menus()) menus()->refresh();
+    refreshCursorUnderPointer();   // DX.1: the busy cursor while a job runs
     if (!services_.jobs) {
         work();
         --pendingJobs_;
         done();
+        refreshCursorUnderPointer();
         return;
     }
     std::shared_ptr<Completed> completed = completed_;
@@ -157,6 +159,7 @@ void MainWindow::runJob(std::function<void()> work, std::function<void()> done) 
         },
         /*priority*/ 5);
     completedTimer_.start();
+    refreshCursorUnderPointer();
 }
 
 void MainWindow::runBackground(std::function<void()> work, std::function<void()> done) {
@@ -195,6 +198,7 @@ void MainWindow::drainCompleted() {
     if (pendingJobs_ <= 0) pendingJobs_ = 0;
     if (backgroundJobs_ <= 0) backgroundJobs_ = 0;
     if (pendingJobs_ == 0 && backgroundJobs_ == 0) completedTimer_.stop();
+    refreshCursorUnderPointer();   // DX.1: the busy cursor when the job count changed
 }
 
 // ---- document ------------------------------------------------------------------------------------------------------------------

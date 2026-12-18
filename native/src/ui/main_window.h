@@ -39,6 +39,7 @@
 #include "scene/snapshot.h"
 #include "tools/context_menu.h"
 #include "tools/details.h"
+#include "tools/cursor_rule.h"
 #include "tools/face_drag.h"
 #include "tools/resize2d.h"
 #include "tools/edit_ops.h"
@@ -398,6 +399,8 @@ public:
         double metresPerPixel = 0;
     };
     std::optional<ResizeInfo> resizeInfo(const render::ViewportWindow* viewport) const;
+    // DX.1: the cursor state behind the viewport's cursor (the input of tools::cursorFor); public so a test can check it without a window, and refreshCursor uses it.
+    tools::CursorState cursorStateFor(render::ViewportWindow* viewport, std::optional<QPointF> p);
     // The face of the brush under `p` is selected and dragged along its normal (Alt + left button), or the arrow of the selected face is dragged (`alt` false). False when
     // nothing was hit.
     bool beginFaceDrag(render::ViewportWindow* viewport, QPointF p, bool alt);
@@ -827,6 +830,7 @@ private:
     void setContextsFor(render::ViewportWindow* viewport);
     bool routeKey(const QKeyEvent& e, bool press);
     bool routeViewportEvent(size_t index, QEvent* e, QPointF delta);
+    bool routeViewportEventImpl(size_t index, QEvent* e, QPointF delta);
     void cancelInput();
     // documents
     struct ResolvedPath {
@@ -889,10 +893,16 @@ private:
         FaceHandle face;
     };
     std::optional<AltHover> altHover_;
-    bool altCursorSet_ = false;
-    render::ViewportWindow* altCursorWindow_ = nullptr;
+    std::optional<tools::CursorId> altCursor_;   // DX.1: the cursor the Alt face hover wants (nullopt = the hover asks for none)
     std::string altHoverMessage_;   // the status text this hover set ("" = none); cleared again only while it is still shown
     void updateAltHover(render::ViewportWindow* vp, std::optional<QPointF> p, bool altHeld);
+    // DX.1 (ui/main_window_cursor.cpp): the cursor over a viewport always says what a click will do.
+    QPointer<render::ViewportWindow> cursorWindow_;   // the window the last refreshCursor touched
+    std::optional<tools::CursorId> cursorShown_;      // the cursor id that window shows (nullopt = unknown)
+    QPointF cursorPickAt_{-1e9, -1e9};                // where the pickable check last picked (re-pick only after 3 px)
+    bool cursorPickHit_ = false;
+    void refreshCursor(render::ViewportWindow* vp, std::optional<QPointF> p);
+    void refreshCursorUnderPointer();
     std::vector<render::LineVertex> altHoverLines(size_t panelIndex) const;
     // The angle handle of the one selected point entity: the diamond at the tip of its direction arrow (main_window_angle.cpp).
     struct AngleHandle {

@@ -100,6 +100,7 @@ bool MainWindow::startTransform(render::ViewportWindow* vp, tools::ModalKind kin
     refreshGizmos();
     showTransformStatus();
     emit transformChanged();
+    refreshCursorUnderPointer();   // DX.1: the cursor follows the running transform
     return true;
 }
 
@@ -346,6 +347,7 @@ void MainWindow::endTransform(bool confirm) {
     statusBar()->showMessage(confirm ? QString::fromStdString(label) : QStringLiteral("Cancelled"), 3000);
     refreshGizmos();
     emit transformChanged();
+    refreshCursorUnderPointer();   // DX.1: the cursor follows the ended transform
 }
 
 void MainWindow::toggleTransformAxis(int axis) {

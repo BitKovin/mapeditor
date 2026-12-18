@@ -4,6 +4,7 @@
 #include <optional>
 #include <vector>
 
+#include "tools/cursor_rule.h"
 #include "tools/gizmo_overlay.h"
 #include "tools/status_text.h"
 
@@ -89,4 +90,71 @@ TEST_CASE("alt face: the direction label, the hint and the refusals") {
     CHECK(tools::altFaceRefusal(false, true, true) == "Alt + drag resizes brushes: this is inside a prefab instance");
     CHECK(tools::altFaceRefusal(false, false, false) == "Alt + drag resizes brushes: this surface has no editable face");
     CHECK(tools::altFaceRefusal(false, false, true).empty());
+}
+
+TEST_CASE("cursor: the priority table picks the cursor of the state") {
+    using namespace tools;
+    // the idle select tool: the plain arrow
+    CHECK(cursorFor(CursorState{}) == CursorId::Arrow);
+    // something pickable under the pointer: the arrow with a plus
+    CursorState pickable;
+    pickable.overSelectable = true;
+    CHECK(cursorFor(pickable) == CursorId::ArrowPlus);
+    // the drawing tools
+    CursorState box;
+    box.tool = CursorState::Tool::Box;
+    CHECK(cursorFor(box) == CursorId::Crosshair);
+    box.tool = CursorState::Tool::Decal;
+    CHECK(cursorFor(box) == CursorId::Crosshair);
+    // the clipper keeps the select tool but still shows the crosshair
+    CursorState clip;
+    clip.clipper = true;
+    CHECK(cursorFor(clip) == CursorId::Crosshair);
+    CursorState meas;
+    meas.measure = true;
+    CHECK(cursorFor(meas) == CursorId::CrosshairRuler);
+    CursorState kn;
+    kn.knife = true;
+    CHECK(cursorFor(kn) == CursorId::CrosshairKnife);
+    // a gizmo handle under the pointer
+    CursorState gz;
+    gz.gizmoHover = CursorState::Gizmo::Rotate;
+    CHECK(cursorFor(gz) == CursorId::Rotate);
+    // the face arrow or a 2D resize handle under the pointer
+    CursorState hh;
+    hh.handleHover = ResizeCursor::DiagonalUp;
+    CHECK(cursorFor(hh) == CursorId::SizeBDiag);
+    // a running transform beats the box tool
+    CursorState op;
+    op.tool = CursorState::Tool::Box;
+    op.op = CursorState::Op::Scale;
+    CHECK(cursorFor(op) == CursorId::Scale);
+    CursorState face;
+    face.op = CursorState::Op::FaceDrag;
+    face.opDirection = ResizeCursor::Vertical;
+    CHECK(cursorFor(face) == CursorId::SizeVer);
+    // the Alt hover beats the box tool
+    CursorState alt;
+    alt.tool = CursorState::Tool::Box;
+    alt.altHover = CursorId::Forbidden;
+    CHECK(cursorFor(alt) == CursorId::Forbidden);
+    // busy, and the box tool beats busy
+    CursorState busy;
+    busy.busy = true;
+    CHECK(cursorFor(busy) == CursorId::Busy);
+    busy.tool = CursorState::Tool::Box;
+    CHECK(cursorFor(busy) == CursorId::Crosshair);
+}
+
+TEST_CASE("cursor: resizeCursorOfHandle and cursorOf map the handles to the resize cursors") {
+    using namespace tools;
+    CHECK(resizeCursorOfHandle(1, 0) == ResizeCursor::Horizontal);
+    CHECK(resizeCursorOfHandle(0, -1) == ResizeCursor::Vertical);
+    CHECK(resizeCursorOfHandle(1, 1) == ResizeCursor::DiagonalUp);
+    CHECK(resizeCursorOfHandle(-1, -1) == ResizeCursor::DiagonalUp);
+    CHECK(resizeCursorOfHandle(1, -1) == ResizeCursor::DiagonalDown);
+    CHECK(cursorOf(ResizeCursor::Horizontal) == CursorId::SizeHor);
+    CHECK(cursorOf(ResizeCursor::Vertical) == CursorId::SizeVer);
+    CHECK(cursorOf(ResizeCursor::DiagonalDown) == CursorId::SizeFDiag);
+    CHECK(cursorOf(ResizeCursor::DiagonalUp) == CursorId::SizeBDiag);
 }

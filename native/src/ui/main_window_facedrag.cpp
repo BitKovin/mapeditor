@@ -110,10 +110,9 @@ MainWindow::AltFaceTarget MainWindow::altFaceFromHit(const render::PickHit& hit)
 void MainWindow::updateAltHover(render::ViewportWindow* vp, std::optional<QPointF> p, bool altHeld) {
     const auto clearHover = [&] {
         altHover_.reset();
-        if (altCursorSet_) {
-            if (altCursorWindow_) altCursorWindow_->unsetCursor();
-            altCursorSet_ = false;
-            altCursorWindow_ = nullptr;
+        if (altCursor_) {   // DX.1: the hover asked for a cursor; recompute what the window shows without it
+            altCursor_.reset();
+            if (render::ViewportWindow* w = cursorWindow_) refreshCursor(w, std::nullopt);
         }
         if (!altHoverMessage_.empty()) {
             if (statusBar()->currentMessage() == QString::fromStdString(altHoverMessage_)) statusBar()->showMessage(QString());
@@ -140,18 +139,8 @@ void MainWindow::updateAltHover(render::ViewportWindow* vp, std::optional<QPoint
         const tools::Pixel a = screenOf(view, size, target.face->pivot);
         const tools::Pixel b = screenOf(view, size, target.face->pivot + target.face->dir * len);
         const auto kind = tools::resizeCursorFor(b.x - a.x, b.y - a.y);
-        Qt::CursorShape shape = Qt::SizeAllCursor;   // nullopt (the face looks straight at the camera): the move cursor
-        if (kind) {
-            switch (*kind) {
-                case tools::ResizeCursor::Horizontal: shape = Qt::SizeHorCursor; break;
-                case tools::ResizeCursor::Vertical: shape = Qt::SizeVerCursor; break;
-                case tools::ResizeCursor::DiagonalDown: shape = Qt::SizeFDiagCursor; break;
-                case tools::ResizeCursor::DiagonalUp: shape = Qt::SizeBDiagCursor; break;
-            }
-        }
-        vp->setCursor(QCursor(shape));
-        altCursorSet_ = true;
-        altCursorWindow_ = vp;
+        altCursor_ = kind ? tools::cursorOf(*kind) : tools::CursorId::Move;   // nullopt (the face looks straight at the camera): the move cursor
+        refreshCursor(vp, p);
         const std::string text = tools::altFaceHint(tools::faceDirectionLabel(target.face->dir.x, target.face->dir.y, target.face->dir.z));
         statusBar()->showMessage(QString::fromStdString(text));
         altHoverMessage_ = text;
@@ -159,9 +148,8 @@ void MainWindow::updateAltHover(render::ViewportWindow* vp, std::optional<QPoint
     } else if (hit) {   // a refusal: the forbidden cursor and the reason
         const bool had = altHover_.has_value();
         clearHover();
-        vp->setCursor(QCursor(Qt::ForbiddenCursor));
-        altCursorSet_ = true;
-        altCursorWindow_ = vp;
+        altCursor_ = tools::CursorId::Forbidden;
+        refreshCursor(vp, p);
         statusBar()->showMessage(QString::fromStdString(target.refusal));
         altHoverMessage_ = target.refusal;
         if (had) refreshGizmos();

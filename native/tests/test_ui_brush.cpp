@@ -13,6 +13,7 @@
 #include "doc/selection.h"
 #include "render/picking.h"
 #include "tools/brush_edit.h"
+#include "tools/cursor_rule.h"
 #include "tools/resize2d.h"
 #include "ui/app_actions.h"
 #include "ui/main_window.h"
@@ -399,4 +400,17 @@ TEST_CASE("alt face: altFaceFromHit decides the face and the refusals without to
     unknown.brushId = "nowhere";
     const auto tUnknown = f.window.altFaceFromHit(unknown);
     CHECK_FALSE(tUnknown.face.has_value());
+}
+
+TEST_CASE("cursor: the state hook behind the viewport cursor follows the tool") {
+    Fixture f;   // no viewport window in this fixture (no GPU): refreshCursor is checked through the state it feeds to tools::cursorFor
+    f.window.setTool(ui::MainWindow::Tool::Box);
+    const tools::CursorState box = f.window.cursorStateFor(nullptr, QPointF(10, 10));
+    CHECK(box.tool == tools::CursorState::Tool::Box);
+    CHECK(box.op == tools::CursorState::Op::None);
+    CHECK(tools::cursorFor(box) == tools::CursorId::Crosshair);
+    f.window.setTool(ui::MainWindow::Tool::Select);
+    const tools::CursorState sel = f.window.cursorStateFor(nullptr, QPointF(10, 10));
+    CHECK(sel.tool == tools::CursorState::Tool::Select);
+    CHECK(tools::cursorFor(sel) == tools::CursorId::Arrow);
 }

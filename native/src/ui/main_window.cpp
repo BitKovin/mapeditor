@@ -631,6 +631,17 @@ bool MainWindow::routeKey(const QKeyEvent& e, bool press) {
 }
 
 bool MainWindow::routeViewportEvent(size_t index, QEvent* e, QPointF delta) {
+    const bool handled = routeViewportEventImpl(index, e, delta);
+    if (e->type() == QEvent::MouseMove || e->type() == QEvent::MouseButtonPress || e->type() == QEvent::MouseButtonRelease) {
+        if (index < panels_.size() && panels_[index].window) {   // DX.1: the cursor follows what a click here will do
+            const auto* me = static_cast<const QMouseEvent*>(e);
+            refreshCursor(panels_[index].window, QPointF(me->position()));
+        }
+    }
+    return handled;
+}
+
+bool MainWindow::routeViewportEventImpl(size_t index, QEvent* e, QPointF delta) {
     if (index >= panels_.size()) return false;
     render::ViewportWindow* vp = panels_[index].window;
     actions::InputEvent ev;

@@ -43,6 +43,7 @@ void MainWindow::setTool(Tool tool) {
                              : tool == Tool::Decal ? QStringLiteral("Decal tool: click a surface. The texture is the active one (use one with an alpha channel)")
                                                    : QStringLiteral("Select tool"),
                              5000);
+    refreshCursorUnderPointer();   // DX.1: the cursor follows the new tool
 }
 
 void MainWindow::setShape(tools::ShapeId shape) {

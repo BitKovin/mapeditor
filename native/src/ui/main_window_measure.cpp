@@ -35,6 +35,7 @@ bool MainWindow::startMeasure() {
     statusBar()->showMessage(QStringLiteral("Measure: click two points (Esc ends)"), 8000);
     setContextsFor(activeViewport());
     refreshGizmos();
+    refreshCursorUnderPointer();   // DX.1: the cursor follows the measure tool
     return true;
 }
 
@@ -44,6 +45,7 @@ void MainWindow::stopMeasure() {
     statusBar()->showMessage(QStringLiteral("Measure ended"), 3000);
     setContextsFor(activeViewport());
     refreshGizmos();
+    refreshCursorUnderPointer();   // DX.1: the cursor follows the ended measure tool
 }
 
 std::vector<core::Vec3> MainWindow::measurePoints() const {
