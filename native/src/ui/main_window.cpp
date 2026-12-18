@@ -133,6 +133,7 @@ MainWindow::MainWindow(const Services& services, QWidget* parent) : QMainWindow(
     QSettings* st = services_.settings;
     if (st) prefs_ = tools::prefsFromJson(st->value("prefs/editor").toString().toStdString());
     if (st) uvLock_ = st->value("edit/uvLock", true).toBool();
+    if (st) for (const QString& c : st->value("edit/recentAddClasses").toStringList()) recentAddClasses_.push_back(c.toStdString());
     if (st && services_.forceViewports == 0) {
         const QByteArray geom = st->value(kGeometry).toByteArray();
         if (!geom.isEmpty()) restoreGeometry(geom);

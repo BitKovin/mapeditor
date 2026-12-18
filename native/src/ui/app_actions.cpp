@@ -489,6 +489,25 @@ void editActions(actions::Registry& r) {
     }
     {
         ActionDef d;
+        d.id = "entity.add_at";
+        d.label = "Add entity here";
+        d.category = "Edit";
+        d.description = "Adds an entity of the given class where the right-click was (else where the camera looks): a point entity resting on the surface, or the selected "
+                        "brushes as an entity of a brush class.";
+        d.params = json{{"classname", ""}};
+        d.contexts = {"area:viewport"};
+        d.enabled = [windowOf](const ActionEnv& env, const json& params) {
+            auto* w = windowOf(env);
+            return w && w->document() && !params.value("classname", std::string()).empty();
+        };
+        d.run = [windowOf](ActionEnv& env, const Invocation& inv) {
+            // the ray of the right-click that opened the menu, taken once: a later run (the palette) falls back to the camera
+            if (auto* w = windowOf(env)) w->addEntityAt(inv.params.value("classname", std::string()), w->takeAddAtRay());
+        };
+        add(r, std::move(d));
+    }
+    {
+        ActionDef d;
         d.id = "view.properties";
         d.label = "Properties";
         d.category = "View";

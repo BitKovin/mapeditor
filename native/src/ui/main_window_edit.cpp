@@ -12,7 +12,9 @@
 #include <QTimer>
 #include <QSettings>
 #include <QStatusBar>
+#include <QStringList>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 
@@ -21,6 +23,7 @@
 #include "doc/io.h"
 #include "doc/level_settings.h"
 #include "tools/context_menu.h"
+#include "tools/entity_edit.h"
 #include "tools/texturing/face_edit.h"
 #include "ui/app_actions.h"
 #include "render/viewport_window.h"
@@ -152,6 +155,82 @@ bool MainWindow::makeEntitySelected(const std::string& classname) {
     return applyEdit(tools::makeEntityFromSelection(document_, selection_->items(), classname));
 }
 
+namespace {
+
+// The axis a normal points along (0 = x, 1 = y, 2 = z): the surface's own axis, the one an entity is not snapped on.
+int dominantAxis(const render::Vec3& n) {
+    const double ax = std::fabs(n.x), ay = std::fabs(n.y), az = std::fabs(n.z);
+    if (ax >= ay && ax >= az) return 0;
+    return ay >= az ? 1 : 2;
+}
+
+} // namespace
+
+void MainWindow::rememberAddClass(const std::string& classname) {
+    recentAddClasses_.erase(std::remove(recentAddClasses_.begin(), recentAddClasses_.end(), classname), recentAddClasses_.end());
+    recentAddClasses_.insert(recentAddClasses_.begin(), classname);
+    if (recentAddClasses_.size() > 5) recentAddClasses_.resize(5);
+    if (!services_.settings) return;
+    QStringList list;
+    for (const std::string& c : recentAddClasses_) list << QString::fromStdString(c);
+    services_.settings->setValue("edit/recentAddClasses", list);
+}
+
+bool MainWindow::addEntityAt(const std::string& classname, const std::optional<render::Ray>& ray) {
+    if (!document_) {
+        statusBar()->showMessage(QStringLiteral("Open a map first"), 4000);
+        return false;
+    }
+    if (classname.empty()) {
+        statusBar()->showMessage(QStringLiteral("Add entity: no class was chosen"), 4000);
+        return false;
+    }
+    // the grid of the viewport the right-click belonged to, else the active one, else the default (0.5 m, snapping on: the offscreen tests have no viewport)
+    render::ViewportWindow* vp = addAtViewport_ ? addAtViewport_.data() : activeViewport();
+    const double step = render::snapStep(vp ? vp->rig().settings() : render::ViewportSettings{});
+    const core::EntClass* cls = entityDefs_ ? entityDefs_->find(classname) : nullptr;
+    const bool brushClass = cls && cls->kind == core::EntClass::Kind::Group;
+    render::Vec3 normal{0, 1, 0};
+    if (brushClass && selection_ && !selection_->empty()) {   // the selected brushes become the entity (Make entity)
+        size_t brushes = 0;
+        for (const doc::SelRef& sel : selection_->items()) {
+            if (!sel.brushId.empty()) ++brushes;
+            else {
+                const int ei = document_->findEntity(sel.entityId);
+                if (ei >= 0) brushes += document_->entities[static_cast<size_t>(ei)]->brushes.size();
+            }
+        }
+        if (!makeEntitySelected(classname)) return false;
+        rememberAddClass(classname);
+        statusBar()->showMessage(QString("Made %1 from %2 brush%3").arg(qs(classname)).arg(brushes).arg(brushes == 1 ? QString() : QStringLiteral("es")), 3000);
+        return true;
+    }
+    if (brushClass) {   // no brushes selected: a box brush of the active texture in a new entity of that class
+        const render::Vec3 point = placementPoint("", ray ? &*ray : nullptr, &normal);
+        const double size = step > 0.25 ? 4 * step : 1.0;   // four grid cells when the grid is coarse, else a metre
+        const int dom = dominantAxis(normal);
+        render::Vec3 o = point;
+        for (int i = 0; i < 3; ++i)
+            if (i != dom) o[i] = tools::snapTo(o[i], step);
+        for (int i = 0; i < 3; ++i) {   // the box rests on the surface: half of it on the side the normal points to
+            if (normal[i] > 0.5) o[i] += size / 2;
+            else if (normal[i] < -0.5) o[i] -= size / 2;
+        }
+        const core::Vec3 lo{o.x - size / 2, o.y - size / 2, o.z - size / 2}, hi{o.x + size / 2, o.y + size / 2, o.z + size / 2};
+        if (!applyEdit(tools::addBrushEntity(document_, classname, lo, hi, activeTexture()))) return false;
+    } else {   // a point class: a point entity resting on the surface, snapped to the grid on the axes the surface does not face along
+        const render::Vec3 o = placementPoint(classname, ray ? &*ray : nullptr, &normal);
+        const int dom = dominantAxis(normal);
+        render::Vec3 p = o;
+        for (int i = 0; i < 3; ++i)
+            if (i != dom) p[i] = tools::snapTo(p[i], step);
+        if (!applyEdit(tools::addPointEntity(document_, classname, {p.x, p.y, p.z}))) return false;
+    }
+    rememberAddClass(classname);
+    statusBar()->showMessage(QString("Added %1").arg(qs(classname)), 3000);
+    return true;
+}
+
 void MainWindow::showProperties() {
     if (!detailsDock_) return;
     detailsDock_->toggleView(true);
@@ -170,12 +249,16 @@ bool MainWindow::surfaceOnto(bool flow, const tools::tex::FaceRef& to) {
 
 std::unique_ptr<QMenu> MainWindow::buildContextMenu(render::ViewportWindow* vp, QPointF p) {
     if (!vp || !document_ || !picker_ || transforming() || knifing() || clipperActive() || box_) return nullptr;
+    addAtRay_.reset();
+    addAtViewport_.clear();
     std::optional<render::PickHit> hit;
     if (!meshMode()) {
         const QSizeF size = vp->size();
         if (size.width() < 1 || size.height() < 1) return nullptr;
         const render::Ray ray = render::rayThrough(vp->currentView().viewProj, p.x() / size.width() * 2.0 - 1.0, p.y() / size.height() * 2.0 - 1.0);
         hit = picker_->pick(ray, pickOptions());
+        addAtRay_ = ray;   // where "Add entity" of this menu puts the new entity
+        addAtViewport_ = vp;
     } else if (!meshTarget()) {
         return nullptr;
     }
@@ -197,15 +280,34 @@ std::vector<tools::MenuEntry> MainWindow::contextEntries(const std::optional<ren
         if (!selected) selectHit(*hit);
     }
     std::vector<std::string> groups;
-    if (entityDefs_)
-        for (const core::EntClass& c : entityDefs_->classes)
+    std::vector<tools::MenuEntry> entries;
+    if (entityDefs_) {
+        std::vector<std::string> names;
+        for (const core::EntClass& c : entityDefs_->classes) {
+            names.push_back(c.name);
             if (c.kind == core::EntClass::Kind::Group) groups.push_back(c.name);
-    return tools::objectContextMenu(groups, hide_.keys.size());
+        }
+        const auto describe = [this](const std::string& name) -> std::string {
+            const core::EntClass* c = entityDefs_ ? entityDefs_->find(name) : nullptr;
+            return c ? c->description : std::string();
+        };
+        const tools::MenuEntry add = tools::addEntityMenu(names, recentAddClasses_, describe);
+        if (!add.sub.empty()) {   // no entity definitions loaded: no "Add entity"
+            tools::MenuEntry separator;
+            separator.separator = true;
+            entries.push_back(add);
+            entries.push_back(separator);
+        }
+    }
+    auto rest = tools::objectContextMenu(groups, hide_.keys.size());
+    entries.insert(entries.end(), rest.begin(), rest.end());
+    return entries;
 }
 
 std::unique_ptr<QMenu> MainWindow::contextMenuOf(const std::vector<tools::MenuEntry>& entries, render::ViewportWindow* vp) {
     auto menu = std::make_unique<QMenu>();
     menu->setObjectName(QStringLiteral("contextMenu"));
+    menu->setToolTipsVisible(true);
     UiEnv ui{this, vp};
     const actions::ActionEnv env{&ui};
     std::function<void(QMenu*, const std::vector<tools::MenuEntry>&)> fill = [&](QMenu* into, const std::vector<tools::MenuEntry>& list) {
@@ -219,6 +321,8 @@ std::unique_ptr<QMenu> MainWindow::contextMenuOf(const std::vector<tools::MenuEn
                 QAction* a = into->addAction(qs(e.label));
                 const actions::ActionDef* def = registry_.find(e.action);
                 a->setObjectName(qs(e.action));
+                a->setToolTip(qs(e.tooltip));
+                a->setStatusTip(qs(e.tooltip));
                 a->setEnabled(def && registry_.isEnabled(*def, env, e.params));
                 const std::string action = e.action;
                 const nlohmann::json params = e.params;

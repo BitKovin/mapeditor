@@ -3,6 +3,10 @@
 
 #include <QAction>
 #include <QMenu>
+#include <QTemporaryDir>
+
+#include <filesystem>
+#include <fstream>
 
 #include "doc/edit.h"
 #include "doc/io.h"
@@ -168,4 +172,223 @@ TEST_CASE("lift material: Shift + right-click is bound to an action that needs a
     window.setDocument(oneBox(), true);
     CHECK_FALSE(window.liftMaterialAt(nullptr, QPointF(10, 10)));   // no viewport: nothing happens, nothing lifted
     CHECK(window.activeTexture() == "dev/grey");
+}
+
+// ---- DX.13: "Add entity" in the right-click menu --------------------------------------------------------------------------------
+
+namespace {
+
+// The game's classes of these tests: three lights, two doors, a logic class, a player start and one class without an underscore.
+const char* kAddEnt = R"(<classes>
+<point name="light_point" color="1 1 0" box="-8 -8 -8 8 8 8">
+A point light.
+It shines in every direction.
+</point>
+<point name="light_spot" color="1 1 0" box="-8 -8 -8 8 8 8">A spot light.</point>
+<point name="light_sky" color="1 1 0">The sky seen through a window.</point>
+<group name="func_door" color="0 0.4 0.7">A door.</group>
+<group name="func_door_rotating" color="0 0.4 0.7">A rotating door.</group>
+<group name="logic_graph" color="0.5 0.5 0.5">Logic.</group>
+<point name="info_player_start" color="0 1 0" box="-16 -16 -24 16 16 32">The player start.</point>
+<point name="transformPoint" color="1 0 0">A transform point.</point>
+</classes>
+)";
+
+// A window with those definitions: the offscreen tests have no render thread, so setupScene does not read them (loadEntityDefinitions does).
+struct WithDefs {
+    QTemporaryDir dir;
+    ui::MainWindow window;
+    WithDefs() : window(services()) {
+        REQUIRE(dir.isValid());
+        const std::string root = dir.path().toStdString();
+        {
+            std::ofstream out(root + "/entities.ent", std::ios::binary);
+            REQUIRE(out.good());
+            out << kAddEnt;
+        }
+        window.setAssetsRoot(root);
+        window.loadEntityDefinitions();
+        REQUIRE(window.entityDefinitions());
+        window.setDocument(oneBox(), true);
+    }
+};
+
+// The entity of `classname` (the worldspawn is skipped), null when there is none.
+const doc::EntityNode* entityOfClass(ui::MainWindow& w, const std::string& classname) {
+    for (const auto& e : w.document()->entities)
+        if (e->typed.classname == classname) return e.get();
+    return nullptr;
+}
+
+// Every leaf of a menu tree, in order.
+void leaves(const std::vector<tools::MenuEntry>& entries, std::vector<const tools::MenuEntry*>& out) {
+    for (const tools::MenuEntry& e : entries) {
+        if (e.separator) continue;
+        if (!e.sub.empty()) leaves(e.sub, out);
+        else out.push_back(&e);
+    }
+}
+
+} // namespace
+
+TEST_CASE("add entity: the classes are grouped by the text before their first underscore, the recent ones first") {
+    const std::vector<std::string> classes = {"light_point", "light_spot", "light_sky", "func_door", "func_door_rotating", "logic_graph", "info_player_start", "transformPoint"};
+    const auto menu = tools::addEntityMenu(classes, {"logic_graph", "missing_class"});
+    CHECK(menu.label == "Add entity");
+    REQUIRE(menu.sub.size() == 8);   // the recent class, a separator, the two groups, the two single classes, a separator, the class without an underscore
+    CHECK(menu.sub[0].label == "logic_graph");   // recent; "missing_class" is not a class and is dropped
+    CHECK(menu.sub[0].action == "entity.add_at");
+    CHECK(menu.sub[0].params["classname"] == "logic_graph");
+    CHECK(menu.sub[1].separator);
+    CHECK(menu.sub[2].label == "func");
+    REQUIRE(menu.sub[2].sub.size() == 2);
+    CHECK(menu.sub[2].sub[0].label == "door");
+    CHECK(menu.sub[2].sub[1].label == "door_rotating");
+    CHECK(menu.sub[3].label == "light");
+    REQUIRE(menu.sub[3].sub.size() == 3);
+    CHECK(menu.sub[3].sub[0].label == "point");
+    CHECK(menu.sub[3].sub[1].label == "sky");
+    CHECK(menu.sub[3].sub[2].label == "spot");
+    CHECK(menu.sub[4].label == "info_player_start");   // a group of one class is listed under its full name
+    CHECK(menu.sub[5].label == "logic_graph");
+    CHECK(menu.sub[6].separator);
+    CHECK(menu.sub[7].label == "transformPoint");
+    std::vector<const tools::MenuEntry*> all;
+    leaves(menu.sub, all);
+    REQUIRE(all.size() == 9);   // the recent class, the two doors, the three lights, the two single classes and the class without an underscore
+    for (const tools::MenuEntry* e : all) {
+        INFO("leaf " << e->label);
+        CHECK(e->action == "entity.add_at");
+        CHECK(e->params["classname"] == (e->label == "door" ? "func_door" : e->label == "door_rotating" ? "func_door_rotating"
+                                                                                   : e->label == "point" ? "light_point"
+                                                                                   : e->label == "sky" ? "light_sky"
+                                                                                   : e->label == "spot" ? "light_spot" : e->label));
+    }
+    CHECK(tools::addEntityMenu({}, {}).sub.empty());   // no classes: nothing to add
+    // the tooltip is the class and the first line of its description
+    const auto described = tools::addEntityMenu({"light_point"}, {}, [](const std::string& name) {
+        return name == "light_point" ? std::string("A point light.\nIt shines in every direction.") : std::string();
+    });
+    REQUIRE(described.sub.size() == 1);
+    CHECK(described.sub[0].tooltip == "light_point: A point light.");
+    CHECK(tools::addEntityMenu({"light_point"}, {}).sub[0].tooltip == "light_point");
+}
+
+TEST_CASE("add entity: the object menu starts with it when the game's classes are loaded, the mesh menu does not") {
+    WithDefs f;
+    const auto entries = f.window.contextEntries(std::nullopt);
+    REQUIRE(entries.size() > 2);
+    CHECK(entries[0].label == "Add entity");
+    REQUIRE_FALSE(entries[0].sub.empty());
+    CHECK(entries[1].separator);
+    CHECK(entries[2].label == "Make entity");   // the entries that were there stay as they were
+    bool inMesh = false;
+    for (const tools::MenuEntry& e : tools::meshContextMenu()) inMesh = inMesh || e.label == "Add entity";
+    CHECK_FALSE(inMesh);
+    auto menu = f.window.contextMenuOf(entries, nullptr);
+    CHECK(menu->toolTipsVisible());
+    QAction* a = find(*menu, "entity.add_at", "point");
+    REQUIRE(a);
+    CHECK(a->toolTip() == QStringLiteral("light_point: A point light."));
+    CHECK(a->statusTip() == a->toolTip());
+    CHECK(a->isEnabled());   // a document is open and the leaf names a class
+}
+
+TEST_CASE("add entity: a point class rests on the surface where the right-click was, snapped to the grid, one undo step") {
+    WithDefs f;
+    ui::MainWindow& w = f.window;
+    const render::Ray ray{{2.3, 10, 4.7}, {0, -1, 0}};   // straight down: with no picker the ground at y = 0 is what it hits
+    CHECK(w.addEntityAt("light_point", ray));
+    REQUIRE(w.document()->entities.size() == 2);
+    const doc::EntityNode* e = entityOfClass(w, "light_point");
+    REQUIRE(e);
+    CHECK(e->typed.origin.x == doctest::Approx(2.5));   // snapped to the 0.5 m grid ...
+    CHECK(e->typed.origin.z == doctest::Approx(4.5));
+    CHECK(e->typed.origin.y == doctest::Approx(0.25));   // ... and resting on y = 0: the class box pushed up
+    REQUIRE(w.selection().items().size() == 1);
+    CHECK(w.selection().items()[0].entityId == e->typed.id);
+    w.undo();
+    CHECK(w.document()->entities.size() == 1);
+    REQUIRE(w.recentAddClasses().size() == 1);
+    CHECK(w.recentAddClasses()[0] == "light_point");
+    const auto entries = w.contextEntries(std::nullopt);   // the class just added is offered first
+    REQUIRE_FALSE(entries.empty());
+    CHECK(entries[0].label == "Add entity");
+    CHECK(entries[0].sub[0].label == "light_point");
+}
+
+TEST_CASE("add entity: a brush class takes the selected brushes, or gets a box brush of the active texture") {
+    WithDefs f;
+    ui::MainWindow& w = f.window;
+    const render::Ray ray{{2.3, 10, 4.7}, {0, -1, 0}};
+    w.setActiveTexture("dev/blue");
+    CHECK(w.addEntityAt("func_door", ray));   // nothing selected: a new entity with one box brush
+    REQUIRE(w.document()->entities.size() == 2);
+    const doc::EntityNode* e = entityOfClass(w, "func_door");
+    REQUIRE(e);
+    REQUIRE(e->brushes.size() == 1);
+    const core::Brush& brush = e->brushes[0]->brush;
+    CHECK(brush.faces.size() == 6);
+    for (const core::BrushFace& face : brush.faces) CHECK(face.texture == "dev/blue");
+    core::Vec3 lo, hi;
+    REQUIRE(brush.bounds(lo, hi));
+    CHECK(lo.x == doctest::Approx(1.5));   // two metres on the 0.5 m grid, centred on the snapped point, resting on y = 0
+    CHECK(hi.x == doctest::Approx(3.5));
+    CHECK(lo.y == doctest::Approx(0));
+    CHECK(hi.y == doctest::Approx(2));
+    CHECK(lo.z == doctest::Approx(3.5));
+    CHECK(hi.z == doctest::Approx(5.5));
+    REQUIRE(w.selection().items().size() == 1);
+    CHECK(w.selection().items()[0].entityId == e->typed.id);
+    w.undo();
+    CHECK(w.document()->entities.size() == 1);
+    // two brushes selected: they become the func_door (today's Make entity), one undo step
+    w.selection().selectMany(*w.document(), {doc::SelRef::brush("w", "a"), doc::SelRef::brush("w", "b")});
+    CHECK(w.addEntityAt("func_door", ray));
+    REQUIRE(w.document()->entities.size() == 2);
+    CHECK(brushCount(w, "w") == 0);
+    const doc::EntityNode* door = entityOfClass(w, "func_door");
+    REQUIRE(door);
+    CHECK(door->brushes.size() == 2);
+    w.undo();
+    CHECK(brushCount(w, "w") == 2);
+    CHECK(w.document()->entities.size() == 1);
+    REQUIRE(w.recentAddClasses().size() == 1);
+    CHECK(w.recentAddClasses()[0] == "func_door");
+}
+
+TEST_CASE("add entity: the registry action needs a class and a map and adds where the right-click was") {
+    WithDefs f;
+    ui::MainWindow& w = f.window;
+    const actions::ActionDef* def = w.registry().find("entity.add_at");
+    REQUIRE(def);
+    CHECK(def->label == "Add entity here");
+    CHECK(def->category == "Edit");
+    ui::UiEnv ui{&w, nullptr};
+    actions::ActionEnv env;
+    env.app = &ui;
+    CHECK_FALSE(w.registry().isEnabled(*def, env, nlohmann::json{{"classname", ""}}));
+    CHECK(w.registry().isEnabled(*def, env, nlohmann::json{{"classname", "light_point"}}));
+    CHECK_FALSE(w.registry().run("entity.add_at", env, nlohmann::json{{"classname", ""}}));
+    CHECK(w.document()->entities.size() == 1);
+    // no right-click happened, so the action has no ray and falls back to the camera (here: no viewport, the origin)
+    CHECK_FALSE(w.takeAddAtRay().has_value());
+    CHECK(w.registry().run("entity.add_at", env, nlohmann::json{{"classname", "light_point"}}));
+    REQUIRE(w.document()->entities.size() == 2);
+    const doc::EntityNode* added = entityOfClass(w, "light_point");
+    REQUIRE(added);
+    CHECK(added->typed.origin.x == doctest::Approx(0));
+    CHECK(added->typed.origin.y == doctest::Approx(0.25));
+}
+
+TEST_CASE("add entity: worldspawn is never offered, not even from the recent list") {
+    const auto menu = tools::addEntityMenu({"worldspawn", "func_door", "func_button", "light"}, {"worldspawn"});
+    const std::function<bool(const std::vector<tools::MenuEntry>&)> has = [&](const std::vector<tools::MenuEntry>& list) {
+        for (const tools::MenuEntry& e : list)
+            if (e.label == "worldspawn" || e.params.value("classname", std::string()) == "worldspawn" || has(e.sub)) return true;
+        return false;
+    };
+    CHECK_FALSE(has(menu.sub));
+    REQUIRE_FALSE(menu.sub.empty());
+    CHECK(menu.sub.front().label == "func");   // no recent entry, so no leading separator
 }

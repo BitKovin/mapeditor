@@ -8,6 +8,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -17,6 +18,7 @@ struct MenuEntry {
     std::string label;
     std::string action;                                  // registry action id; empty for a separator or a submenu
     nlohmann::json params = nlohmann::json::object();    // the parameters it runs with
+    std::string tooltip;                                 // the tool tip and status text of the entry (the class description of an "Add entity" leaf)
     bool separator = false;
     std::vector<MenuEntry> sub;                          // a submenu (no action of its own)
 };
@@ -28,6 +30,13 @@ std::vector<std::string> makeEntityClasses(const std::vector<std::string>& group
 std::vector<MenuEntry> objectContextMenu(const std::vector<std::string>& groupClasses, size_t hiddenCount);
 /// Right-click in mesh mode: the tools that work on the mesh selection as it is.
 std::vector<MenuEntry> meshContextMenu();
+/// The "Add entity" submenu (DX.13): `recent` first (full names, at most 5, only the ones in `classes`), a separator, then the classes grouped by the text before their
+/// first '_' ("func_door_rotating" -> the group "func", the label "door_rotating"); a group of a single class is listed under its full name among the groups, and the names
+/// without an '_' come after a separator. Groups and labels are sorted case-insensitively; every leaf runs "entity.add_at" with {"classname": <full name>} and carries
+/// "<full name>: <first line of the description>" as its tooltip (`describe` gives the description of a class; empty = none). Empty `classes` -> no items; worldspawn is never listed.
+MenuEntry addEntityMenu(const std::vector<std::string>& classes, const std::vector<std::string>& recent,
+                        const std::function<std::string(const std::string&)>& describe = {});
+
 /// Right-click on another face while one face is selected: copy its texture and UV onto the clicked face, or flow the texture onto it. The two actions take {entityId, brushId, faceId}.
 std::vector<MenuEntry> surfaceContextMenu(const std::string& entityId, const std::string& brushId, unsigned faceId);
 

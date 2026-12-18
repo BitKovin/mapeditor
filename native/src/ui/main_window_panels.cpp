@@ -175,7 +175,7 @@ bool MainWindow::editDetails(const tools::DetailsEdit& edit, const tools::EditVa
     return applyEdit(tools::applyDetailsEdit(document_, entityDefs_.get(), edit, value), false);
 }
 
-render::Vec3 MainWindow::placementPoint(const std::string& classname, const render::Ray* through) const {
+render::Vec3 MainWindow::placementPoint(const std::string& classname, const render::Ray* through, render::Vec3* surfaceNormal) const {
     render::Vec3 point{0, 0, 0}, normal{0, 1, 0};
     std::optional<render::Ray> ray;
     if (through) {   // a drop: the ray through the pointer
@@ -203,6 +203,7 @@ render::Vec3 MainWindow::placementPoint(const std::string& classname, const rend
             }
         }
     }
+    if (surfaceNormal) *surfaceNormal = normal;
     // the entity rests on the surface it lands on: its box is pushed out along the normal
     if (classname.empty()) return point;   // a prefab: the point itself
     const scene::Box box = scene::classBoxes(entityDefs_.get())(classname);

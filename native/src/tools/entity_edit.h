@@ -42,6 +42,9 @@ std::optional<std::array<double, 3>> defaultLightAngles(const std::string& class
 EditResult addPointEntity(const BasePtr& base, const std::string& classname, const core::Vec3& origin, const std::vector<std::pair<std::string, std::string>>& keyvalues = {},
                           const std::optional<core::Vec3>& angles = std::nullopt);
 
+// A new entity of a brush class that holds the one box brush from `min` to `max`, textured `texture` (the pivot is the centre of the box; selected afterwards).
+EditResult addBrushEntity(const BasePtr& base, const std::string& classname, const core::Vec3& min, const core::Vec3& max, const std::string& texture);
+
 // The angles (degrees, pitch yaw roll 0) of a decal that projects INTO a surface whose outward normal is `normal` (core/decal.h: dir = Ry(yaw) Rx(pitch) * (0,-1,0)).
 core::Vec3 decalAnglesFor(const core::Vec3& normal);
 // A new decal projector (class `decal`) lying on a surface at `point` with that outward normal; selected afterwards. Sizes in metres.

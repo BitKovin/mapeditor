@@ -608,6 +608,7 @@ public:
     bool liftMaterialAt(render::ViewportWindow* viewport, QPointF p);
     void openContextMenu(render::ViewportWindow* viewport, QPointF p);   // builds it and shows it at the pointer (does not block)
     bool makeEntitySelected(const std::string& classname);
+    void rememberAddClass(const std::string& classname);   // the class of an "Add entity" goes to the front of the recent list (and to the settings)
     void showProperties();   // brings the Details dock forward
     // The selected face's texture and UV (or its texture flowing on) onto another face.
     bool surfaceOnto(bool flow, const tools::tex::FaceRef& to);
@@ -679,6 +680,9 @@ public:
     PlacePanel* place() const { return place_; }
     // The game profile's entity definitions (null until an assets root with a profile is set) and its prefab folder (assets-relative).
     const core::EntityDefinitions* entityDefinitions() const { return entityDefs_.get(); }
+    // Reads the game's entity definitions (class boxes, colours, keys) from the assets root and gives them to the picker. setupScene does it when a viewport exists;
+    // the offscreen tests call it themselves (they have no render thread). Nothing happens without an assets root.
+    void loadEntityDefinitions();
     std::string prefabRoot() const { return prefabRoot_; }
     // Hide / show what an Outliner row stands for (its key, see tools/visibility). A view setting, not an undo step.
     void toggleHiddenKey(const std::string& key);
@@ -687,7 +691,17 @@ public:
     // A Details edit (one undo step; refusals go to the status bar). The primary selection stays.
     bool editDetails(const tools::DetailsEdit& edit, const tools::EditValue& value);
     // Where a new entity of `classname` goes: resting on the surface in the middle of the active view (else on the ground, else at the camera's target).
-    render::Vec3 placementPoint(const std::string& classname, const render::Ray* through = nullptr) const;   // `through`: the ray of a drop, else where the camera looks
+    // `surfaceNormal`: the normal of the surface it lands on ((0, 1, 0) for the ground and for the fallback), so the caller knows which axis is the surface's.
+    render::Vec3 placementPoint(const std::string& classname, const render::Ray* through = nullptr, render::Vec3* surfaceNormal = nullptr) const;   // `through`: the ray of a drop, else where the camera looks
+    // "Add entity" of the right-click menu (DX.13): adds `classname` where the right-click happened (`ray`, the press ray of the menu) or, without one, where the active
+    // camera looks. A point class becomes a point entity resting on the surface, its origin snapped to the viewport's grid on the two axes the surface is not facing
+    // along; a brush class takes the selected brushes (Make entity) or gets a box brush of the active texture in a new entity. One undo step, the new entity is selected,
+    // the class goes to the front of `recentAddClasses`. False when nothing could be added (the status bar says why).
+    bool addEntityAt(const std::string& classname, const std::optional<render::Ray>& ray);
+    // The ray of the last right-click (buildContextMenu), taken once: a later run of the same action (the palette) falls back to the camera.
+    std::optional<render::Ray> takeAddAtRay() { auto r = addAtRay_; addAtRay_.reset(); return r; }
+    // The classes added last through the "Add entity" menu (the menu shows them first).
+    const std::vector<std::string>& recentAddClasses() const { return recentAddClasses_; }
     // A click in the Place panel: adds a point entity / a prefab instance there and selects it.
     bool placeEntity(const std::string& classname, const std::vector<std::pair<std::string, std::string>>& keyvalues = {});
     bool placePrefab(const std::string& file);
@@ -1068,6 +1082,9 @@ private:
     std::shared_ptr<core::texplan::TexEnvironment> texEnv_;
     double glyphScale_ = 0;                                  // the pixel ratio the glyph atlas was made for
     std::shared_ptr<core::EntityDefinitions> entityDefs_;   // the game profile's entity definitions (class boxes, colours, keys)
+    std::vector<std::string> recentAddClasses_;   // the classes of the last "Add entity" additions, newest first (saved in "edit/recentAddClasses")
+    std::optional<render::Ray> addAtRay_;   // the ray of the right-click that opened the menu: where "Add entity" puts the new entity
+    QPointer<render::ViewportWindow> addAtViewport_;   // the viewport that ray belongs to (its grid snaps the new entity)
     uint64_t reliefRevision_ = 0;
     QTimer prefabTimer_;
     void finishExport();

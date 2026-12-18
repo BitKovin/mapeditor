@@ -457,6 +457,32 @@ void MainWindow::saveAsWithDialog() {
 
 // ---- the scene (T3.4) ----------------------------------------------------------------------------------------------------------
 
+// The game's entity definitions of the assets root (class boxes for picking and drawing, colours, keys) and the picker's boxes. setupScene reads them once a viewport
+// exists; the offscreen tests call it themselves (they have no render thread). Without an assets root, or without a readable profile, nothing changes.
+void MainWindow::loadEntityDefinitions() {
+    if (assetsRoot_.empty()) return;
+    const fs::path root(assetsRoot_);
+    std::string file;
+    try {
+        file = core::loadProfile(root).entityDefinitions;
+    } catch (const std::exception&) {
+        return;   // no profile: no definitions (setupScene reports the broken one)
+    }
+    entityDefs_ = std::make_shared<core::EntityDefinitions>(core::loadEntityDefinitions(root / file));
+    if (!picker_) picker_ = std::make_unique<render::Picker>();
+    picker_->setBoxOf(scene::classBoxes(entityDefs_.get()));
+    {   // the game's default of a key (the .ent's model_path of a class) for entities that do not set it
+        const auto defs = entityDefs_;
+        scene::setKeyDefaultProvider([defs](const std::string& classname, const std::string& key) -> std::string {
+            const core::EntClass* c = defs ? defs->find(classname) : nullptr;
+            if (!c) return {};
+            for (const core::EntKey& k : c->keys)
+                if (k.key == key && k.defaultValue) return *k.defaultValue;
+            return {};
+        });
+    }
+}
+
 void MainWindow::setupScene() {
     if (!services_.renderThread || !services_.jobs) return;
     if (!builder_) {
@@ -507,20 +533,7 @@ void MainWindow::setupScene() {
         });
         modelStore_->install();
     }
-    // the game's entity definitions: class boxes (picking, drawing), colours
-    entityDefs_ = std::make_shared<core::EntityDefinitions>(core::loadEntityDefinitions(root / profile.entityDefinitions));
-    if (!picker_) picker_ = std::make_unique<render::Picker>();
-    picker_->setBoxOf(scene::classBoxes(entityDefs_.get()));
-    {   // the game's default of a key (the .ent's model_path of a class) for entities that do not set it
-        const auto defs = entityDefs_;
-        scene::setKeyDefaultProvider([defs](const std::string& classname, const std::string& key) -> std::string {
-            const core::EntClass* c = defs ? defs->find(classname) : nullptr;
-            if (!c) return {};
-            for (const core::EntKey& k : c->keys)
-                if (k.key == key && k.defaultValue) return *k.defaultValue;
-            return {};
-        });
-    }
+    loadEntityDefinitions();
     prefabRoot_ = profile.prefabRoot;
     refreshOverlays();
     emit entityDefinitionsChanged();

@@ -260,6 +260,19 @@ EditResult addPointEntity(const BasePtr& base, const std::string& classname, con
     return done(ed, "Add " + classname, {doc::SelRef::entity(e.id)});
 }
 
+EditResult addBrushEntity(const BasePtr& base, const std::string& classname, const core::Vec3& min, const core::Vec3& max, const std::string& texture) {
+    if (!base) return refused("no document");
+    if (classname.empty()) return refused("Add entity: no class name");
+    core::Entity e;
+    e.id = newId("e");
+    e.classname = classname;
+    e.origin = {(min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2};   // the pivot is the centre of the box, as Make entity puts it
+    e.brushes.push_back(core::Brush::makeBox(newId("b"), min, max, texture));
+    doc::VersionEditor ed(base);
+    ed.addEntity(e);
+    return done(ed, "Add " + classname, {doc::SelRef::entity(e.id)});
+}
+
 core::Vec3 decalAnglesFor(const core::Vec3& normal) {
     constexpr double kDeg = 180.0 / 3.14159265358979323846;
     const double len = std::sqrt(normal.x * normal.x + normal.y * normal.y + normal.z * normal.z);
