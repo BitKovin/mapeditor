@@ -110,8 +110,8 @@ Acceptance: dragging the biggest brush of lvl2 with the mouse (a recorded move s
 ### 4.3 Replaced or decided, no work
 
 Settings dialog: folders with browse buttons, Clear recent maps, export format, run-game arguments and the unsaved-changes prompt are all in
-native (strings checked); only the Core-bake performance settings differ: (CPU / GPU texels per step, atlas size, chunk size, passes, denoise): the RT viewport replaced the
-chunked bake (12_RT_VIEWPORT.md). Terrain tool and panel: user decision (13 G3). Electron-only items: 13 G7. "Add viewport / max 10":
+native (strings checked); only the Core-bake performance settings (CPU / GPU texels per step, atlas size, chunk size, passes, denoise) differ: the RT viewport
+replaced the chunked bake (12_RT_VIEWPORT.md). Terrain tool and panel: user decision (13 G3). Electron-only items: 13 G7. "Add viewport / max 10":
 the layout presets cover it. Everything in the viewport *View* menu (grid, selection size, entity origins, direction / link arrows,
 light gizmos, face outlines, subtractive shapes, editor volumes, backface culling, lightvol samples, visibility, lightmap density,
 texel heat) exists as per-viewport settings in native (`render/viewport_settings.h`). The right-click menu items are all present.
