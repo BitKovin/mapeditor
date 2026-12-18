@@ -91,7 +91,7 @@ struct DetailsRow {
     bool open = false;                                       // Content: its override editor is shown below
     std::vector<std::string> paths;                          // Ref: the targets
     std::string excludePath;                                 // Ref: an entity that cannot be its own target
-    std::string warning;                                     // Ref: the targets have different names
+    std::string warning;                                     // Ref: the targets have different names; Choice: the stored value is not one of the options
     bool canShare = false;                                   // Ref: "Share first name" works
     std::string path;                                        // Content / Summary: the entity path inside the instance
     std::string assetType, assetKey;                         // Asset: the .ent type and key name (the picker's extensions)

@@ -215,7 +215,10 @@ DetailsRow typedRow(const core::EntKey& k, const core::Entity& e, bool ro) {
                 r.choices.push_back({name, v});
                 if (v == value) listed = true;
             }
-            if (!listed) r.choices.insert(r.choices.begin(), {isSet ? value : std::string("\xE2\x80\x94"), value});   // keep a value the definition does not list
+            if (!listed) {   // keep a value the definition does not list (no silent rewrite): shown as such until the user picks an option
+                r.choices.insert(r.choices.begin(), {isSet ? value + " (not in the list)" : std::string("\xE2\x80\x94"), value});
+                if (isSet) r.warning = "\"" + value + "\" is not one of the options of " + k.key;
+            }
             r.edit.emptyRemoves = !isSet;
             return r;
         }

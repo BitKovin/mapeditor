@@ -749,6 +749,10 @@ QWidget* DetailsPanel::makeRow(const tools::DetailsRow& row) {
             c->setEnabled(!row.readOnly);
             for (const auto& [name, value] : row.choices) c->addItem(qs(name), qs(value));
             c->setCurrentIndex(std::max(0, c->findData(qs(row.value))));
+            if (!row.warning.empty()) {   // a stored value that is not one of the options (DX.17): marked like a missing asset
+                c->setProperty("missing", true);
+                c->setStyleSheet(QStringLiteral("QComboBox { border: 1px solid #d0473f; }"));
+            }
             const tools::DetailsRow r = row;
             QObject::connect(c, &QComboBox::activated, c, [this, r, c](int) {
                 tools::EditValue v;
@@ -766,7 +770,9 @@ QWidget* DetailsPanel::makeRow(const tools::DetailsRow& row) {
                 QObject::connect(b, &QPushButton::clicked, b, [this, r] { apply(r.reset, {}); });
                 reset = b;
             }
-            return rowWidget(row, c, reset);
+            QWidget* w = rowWidget(row, c, reset);
+            if (!row.warning.empty()) c->setToolTip(qs(row.warning));
+            return w;
         }
         case RowKind::Color: {
             auto* b = new QPushButton;
