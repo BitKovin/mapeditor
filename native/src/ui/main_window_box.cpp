@@ -36,6 +36,7 @@ void MainWindow::setTool(Tool tool) {
     if (tool != Tool::Box) cancelBox();
     if ((tool == Tool::Box || tool == Tool::Decal) && meshMode()) leaveMeshMode();   // drawing a new solid ends the mesh editing of the brush
     tool_ = tool;
+    updateAltHover(nullptr, std::nullopt, false);   // the preview belongs to the select tool
     refreshGizmos();
     emit toolChanged();
     statusBar()->showMessage(tool == Tool::Box     ? QStringLiteral("Box tool: drag a rectangle, move for the height, click to finish (Shift: square / cube, Esc cancels)")

@@ -401,6 +401,13 @@ public:
     // The face of the brush under `p` is selected and dragged along its normal (Alt + left button), or the arrow of the selected face is dragged (`alt` false). False when
     // nothing was hit.
     bool beginFaceDrag(render::ViewportWindow* viewport, QPointF p, bool alt);
+    // The face Alt + drag would resize under the pointer (the hover preview and the drag share this decision; the selection is not changed);
+    // `refusal` says why it cannot start ("" = it can).
+    struct AltFaceTarget {
+        std::optional<FaceHandle> face;
+        std::string refusal;
+    };
+    AltFaceTarget altFaceFromHit(const render::PickHit& hit) const;
     // A press on a handle of the 2D resize of `viewport`.
     bool beginResizeDrag(render::ViewportWindow* viewport, QPointF p);
 
@@ -861,6 +868,18 @@ private:
     void updateFaceDrag(TransformSession& t);     // main_window_facedrag.cpp
     void updateResize(TransformSession& t);
     std::vector<render::LineVertex> faceDragLines(size_t panelIndex) const;
+    // The Alt hover preview: the face under the pointer while Alt is held in the select tool (its outline and arrow, altHoverLines) and the
+    // resize cursor and status text that go with it.
+    struct AltHover {
+        size_t panel = 0;
+        FaceHandle face;
+    };
+    std::optional<AltHover> altHover_;
+    bool altCursorSet_ = false;
+    render::ViewportWindow* altCursorWindow_ = nullptr;
+    std::string altHoverMessage_;   // the status text this hover set ("" = none); cleared again only while it is still shown
+    void updateAltHover(render::ViewportWindow* vp, std::optional<QPointF> p, bool altHeld);
+    std::vector<render::LineVertex> altHoverLines(size_t panelIndex) const;
     // The angle handle of the one selected point entity: the diamond at the tip of its direction arrow (main_window_angle.cpp).
     struct AngleHandle {
         std::string entityId;

@@ -1,6 +1,8 @@
 // tools/gizmo_overlay -- see gizmo_overlay.h.
 #include "tools/gizmo_overlay.h"
 
+#include <cmath>
+
 namespace native::tools {
 
 namespace {
@@ -87,6 +89,34 @@ std::vector<LineVertex> originHandleLines(const Vec3& origin, const Vec3& right,
     line(out, origin - r * 0.5, origin + r * 0.5, c);
     line(out, origin - u * 0.5, origin + u * 0.5, c);
     return out;
+}
+
+std::vector<LineVertex> faceHoverLines(const std::vector<Vec3>& polygon, const Vec3& centre, const Vec3& normal,
+                                       double arrowLength, uint32_t color) {
+    std::vector<LineVertex> out;
+    if (polygon.size() < 3) return out;
+    for (size_t i = 0; i < polygon.size(); ++i) line(out, polygon[i], polygon[(i + 1) % polygon.size()], color);
+    // the arrow: the same shape MainWindow::faceDragLines draws for a face drag
+    const Vec3 tip = centre + normal * arrowLength;
+    const Vec3 ref = std::abs(normal.y) < 0.9 ? Vec3{0, 1, 0} : Vec3{1, 0, 0};
+    const Vec3 u = render::normalize(render::cross(normal, ref));
+    const Vec3 v = render::cross(normal, u);
+    const Vec3 base = tip - normal * (arrowLength * 0.18);
+    line(out, centre, tip, color);
+    for (const Vec3& s : {u * (arrowLength * 0.07), u * (-arrowLength * 0.07), v * (arrowLength * 0.07), v * (-arrowLength * 0.07)})
+        line(out, tip, base + s, color);
+    return out;
+}
+
+std::optional<ResizeCursor> resizeCursorFor(double dx, double dy) {
+    if (std::hypot(dx, dy) < 2.0) return std::nullopt;
+    double deg = std::atan2(dy, dx) * 180.0 / 3.14159265358979323846;
+    while (deg < 0) deg += 180.0;
+    while (deg >= 180.0) deg -= 180.0;
+    if (deg < 22.5 || deg >= 157.5) return ResizeCursor::Horizontal;
+    if (deg >= 67.5 && deg < 112.5) return ResizeCursor::Vertical;
+    if (deg < 67.5) return ResizeCursor::DiagonalDown;
+    return ResizeCursor::DiagonalUp;
 }
 
 } // namespace native::tools

@@ -394,7 +394,11 @@ bool MainWindow::transformMouse(size_t index, const actions::InputEvent& e) {
         return false;   // modal: a click confirms, a right click cancels (keymap, context modal:transform)
     }
     if (e.type == Type::MouseMove) {
-        if (router_.holding()) return false;   // a camera drag or a box select owns the move
+        if (router_.holding()) {
+            updateAltHover(nullptr, std::nullopt, false);   // a camera drag or a box select owns the move
+            return false;
+        }
+        updateAltHover(vp, QPointF(e.x, e.y), e.mods == actions::kAlt);
         const GizmoTarget g = gizmoTarget(vp);
         const tools::Axis axis = g.valid ? gizmoAxisAt(vp, g, QPointF(e.x, e.y)) : -1;
         if (axis != gizmoHover_.axis || index != gizmoHover_.panel) {
@@ -545,6 +549,8 @@ std::vector<render::LineVertex> MainWindow::gizmoLinesOnly(size_t index) {
         handle.insert(handle.end(), extra.begin(), extra.end());
         const std::vector<render::LineVertex> angle = angleHandleLinesFor(index);   // the diamond of a selected point entity
         handle.insert(handle.end(), angle.begin(), angle.end());
+        const std::vector<render::LineVertex> hover = altHoverLines(index);   // the face under the pointer while Alt is held
+        handle.insert(handle.end(), hover.begin(), hover.end());
         g = gizmoTarget(vp);
         if (!g.valid) return handle;
         if (gizmoHover_.panel == index) active = gizmoHover_.axis;

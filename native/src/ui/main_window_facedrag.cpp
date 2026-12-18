@@ -1,6 +1,7 @@
 // ui/main_window_facedrag -- MainWindow: dragging one face along its normal and the 2D resize handles of an orthographic view (T11.2c).
 // The geometry is tools/face_drag and tools/resize2d (pure); here the pointer becomes a distance / a pair of pixel offsets, every move is a document version computed from the
 // version the drag began on, and the whole drag is one undo step (the same session machinery as the gizmo, ui/main_window_transform.cpp).
+#include <QCursor>
 #include <QStatusBar>
 
 #include <algorithm>
@@ -14,6 +15,8 @@
 #include "render/viewport_window.h"
 #include "tools/face_drag.h"
 #include "tools/gizmo.h"
+#include "tools/gizmo_overlay.h"
+#include "tools/status_text.h"
 #include "ui/main_window.h"
 #include "ui/transform_session.h"
 #include "ui/view_helpers.h"
@@ -80,6 +83,115 @@ std::optional<MainWindow::FaceHandle> MainWindow::faceHandle() const {
     return h;
 }
 
+MainWindow::AltFaceTarget MainWindow::altFaceFromHit(const render::PickHit& hit) const {
+    AltFaceTarget target;
+    if (!document_) return target;
+    if (!hit.instance.empty()) {
+        target.refusal = tools::altFaceRefusal(false, true, false);
+    } else if (hit.pointEntity) {
+        target.refusal = tools::altFaceRefusal(true, false, false);
+    } else if (hit.brushId.empty() || !hit.faceId) {
+        target.refusal = tools::altFaceRefusal(false, false, false);
+    } else {
+        const core::Brush* b = findBrush(*document_, hit.entityId, hit.brushId);
+        FaceHandle f;
+        if (!b) target.refusal = tools::altFaceRefusal(false, false, false);
+        else if (!faceFrame(*b, *hit.faceId, f.pivot, f.dir)) target.refusal = tools::altFaceRefusal(false, false, false);
+        else {
+            f.entityId = hit.entityId;
+            f.brushId = hit.brushId;
+            f.faceId = *hit.faceId;
+            target.face = f;
+        }
+    }
+    return target;
+}
+
+void MainWindow::updateAltHover(render::ViewportWindow* vp, std::optional<QPointF> p, bool altHeld) {
+    const auto clearHover = [&] {
+        altHover_.reset();
+        if (altCursorSet_) {
+            if (altCursorWindow_) altCursorWindow_->unsetCursor();
+            altCursorSet_ = false;
+            altCursorWindow_ = nullptr;
+        }
+        if (!altHoverMessage_.empty()) {
+            if (statusBar()->currentMessage() == QString::fromStdString(altHoverMessage_)) statusBar()->showMessage(QString());
+            altHoverMessage_.clear();
+        }
+    };
+    const bool blocked = !altHeld || !vp || !p || tool_ != Tool::Select || meshMode() || transform_ || box_ || knife_ || clip_ || measure_ || router_.holding() || !picker_;
+    if (blocked) {
+        const bool had = altHover_.has_value();
+        clearHover();
+        if (had) refreshGizmos();
+        return;
+    }
+    const auto hit = picker_->pick(rayAt(vp->currentView(), vp->size(), *p), pickOptions());
+    const AltFaceTarget target = hit ? altFaceFromHit(*hit) : AltFaceTarget{};
+    if (target.face) {   // a face can be dragged: the outline, the resize cursor and the hint
+        const size_t index = panelIndexOf(vp);
+        const bool same = altHover_ && altHover_->panel == index && altHover_->face.entityId == target.face->entityId &&
+                          altHover_->face.brushId == target.face->brushId && altHover_->face.faceId == target.face->faceId;
+        altHover_ = AltHover{index, *target.face};
+        const render::ViewState view = vp->currentView();
+        const QSizeF size = vp->size();
+        const double len = tools::gizmoLength(vp->rig().active().distanceTo(target.face->pivot));
+        const tools::Pixel a = screenOf(view, size, target.face->pivot);
+        const tools::Pixel b = screenOf(view, size, target.face->pivot + target.face->dir * len);
+        const auto kind = tools::resizeCursorFor(b.x - a.x, b.y - a.y);
+        Qt::CursorShape shape = Qt::SizeAllCursor;   // nullopt (the face looks straight at the camera): the move cursor
+        if (kind) {
+            switch (*kind) {
+                case tools::ResizeCursor::Horizontal: shape = Qt::SizeHorCursor; break;
+                case tools::ResizeCursor::Vertical: shape = Qt::SizeVerCursor; break;
+                case tools::ResizeCursor::DiagonalDown: shape = Qt::SizeFDiagCursor; break;
+                case tools::ResizeCursor::DiagonalUp: shape = Qt::SizeBDiagCursor; break;
+            }
+        }
+        vp->setCursor(QCursor(shape));
+        altCursorSet_ = true;
+        altCursorWindow_ = vp;
+        const std::string text = tools::altFaceHint(tools::faceDirectionLabel(target.face->dir.x, target.face->dir.y, target.face->dir.z));
+        statusBar()->showMessage(QString::fromStdString(text));
+        altHoverMessage_ = text;
+        if (!same) refreshGizmos();
+    } else if (hit) {   // a refusal: the forbidden cursor and the reason
+        const bool had = altHover_.has_value();
+        clearHover();
+        vp->setCursor(QCursor(Qt::ForbiddenCursor));
+        altCursorSet_ = true;
+        altCursorWindow_ = vp;
+        statusBar()->showMessage(QString::fromStdString(target.refusal));
+        altHoverMessage_ = target.refusal;
+        if (had) refreshGizmos();
+    } else {   // nothing under the pointer
+        const bool had = altHover_.has_value();
+        clearHover();
+        statusBar()->showMessage(QStringLiteral("Alt + drag a brush face to resize the brush"));
+        altHoverMessage_ = "Alt + drag a brush face to resize the brush";
+        if (had) refreshGizmos();
+    }
+}
+
+std::vector<render::LineVertex> MainWindow::altHoverLines(size_t index) const {
+    std::vector<render::LineVertex> out;
+    if (!altHover_ || altHover_->panel != index || !document_ || index >= panels_.size() || !panels_[index].window) return out;
+    const core::Brush* b = findBrush(*document_, altHover_->face.entityId, altHover_->face.brushId);
+    if (!b) return out;
+    const core::BrushFace* face = nullptr;
+    for (const core::BrushFace& f : b->faces)
+        if (f.id == altHover_->face.faceId) face = &f;
+    if (!face || face->loop.size() < 3) return out;
+    std::vector<render::Vec3> polygon;
+    polygon.reserve(face->loop.size());
+    for (uint32_t i : face->loop) polygon.push_back({b->vertices[i].x, b->vertices[i].y, b->vertices[i].z});
+    render::Vec3 pivot, dir;
+    if (!faceFrame(*b, altHover_->face.faceId, pivot, dir)) return out;
+    const double len = tools::gizmoLength(panels_[index].window->rig().active().distanceTo(pivot));
+    return tools::faceHoverLines(polygon, pivot, dir, len, render::packColor(1.0f, 0.55f, 0.1f, 1.0f));
+}
+
 std::optional<MainWindow::ResizeInfo> MainWindow::resizeInfo(const render::ViewportWindow* vp) const {
     if (!document_ || !selection_ || !vp || transform_ || tool_ != Tool::Select || box_ || knife_ || clip_ || meshMode()) return std::nullopt;
     if (!render::isOrthoMode(vp->rig().mode()) || faceHandle()) return std::nullopt;
@@ -109,8 +221,14 @@ bool MainWindow::beginFaceDrag(render::ViewportWindow* vp, QPointF p, bool alt) 
     if (alt) {   // Alt + left button on any face: that face is selected and dragged
         if (!picker_) return false;
         const auto hit = picker_->pick(ray, pickOptions());
-        if (!hit || !hit->instance.empty() || hit->pointEntity || hit->brushId.empty() || !hit->faceId) return false;
-        selection_->select(doc::SelRef::face(hit->entityId, hit->brushId, *hit->faceId));
+        if (!hit) return false;
+        const AltFaceTarget target = altFaceFromHit(*hit);
+        if (!target.refusal.empty()) {   // the click gets the reason in the status bar
+            statusBar()->showMessage(QString::fromStdString(target.refusal), 4000);
+            return false;
+        }
+        if (!target.face) return false;
+        selection_->select(doc::SelRef::face(target.face->entityId, target.face->brushId, target.face->faceId));
         refreshOutline();
         h = faceHandle();
     } else {
@@ -143,6 +261,7 @@ bool MainWindow::beginFaceDrag(render::ViewportWindow* vp, QPointF p, bool alt) 
     transform_ = std::move(t);
     refreshGizmos();
     statusBar()->showMessage(QStringLiteral("Drag the face along its normal"), 4000);
+    updateAltHover(nullptr, std::nullopt, false);   // the drag owns the pointer now: the preview goes away
     return true;
 }
 

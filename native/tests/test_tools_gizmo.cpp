@@ -1,7 +1,11 @@
 // Tests of tools/gizmo_overlay: the lines of the three gizmo modes.
 #include <doctest.h>
 
+#include <optional>
+#include <vector>
+
 #include "tools/gizmo_overlay.h"
+#include "tools/status_text.h"
 
 using namespace native;
 
@@ -21,4 +25,68 @@ TEST_CASE("gizmo overlay: line counts per mode and the active axis is yellow") {
     const auto hot = tools::gizmoLines(pivot, 2.0, render::GizmoMode::Move, 1);
     CHECK(hot[0].rgba == move[0].rgba);                // x unchanged
     CHECK(hot[10].rgba != move[10].rgba);              // y highlighted (second axis starts at vertex 10)
+}
+
+TEST_CASE("alt face: faceHoverLines draws the face outline and the drag arrow") {
+    const std::vector<render::Vec3> polygon = {{10, 0, 0}, {10, 1, 0}, {10, 1, 1}, {10, 0, 1}};
+    const render::Vec3 centre{10, 0.5, 0.5}, normal{1, 0, 0};
+    const uint32_t color = render::packColor(1.0f, 0.55f, 0.1f, 1.0f);
+    const auto lines = tools::faceHoverLines(polygon, centre, normal, 2.0, color);
+    REQUIRE(lines.size() == 2 * (4 + 5));   // four edges, a shaft and four head lines
+    for (const auto& v : lines) CHECK(v.rgba == color);
+    // the four edges connect the corners in order, the last back to the first
+    const render::Vec3 corners[4] = {{10, 0, 0}, {10, 1, 0}, {10, 1, 1}, {10, 0, 1}};
+    for (int i = 0; i < 4; ++i) {
+        CHECK(lines[2 * i].pos[0] == doctest::Approx(corners[i].x));
+        CHECK(lines[2 * i].pos[1] == doctest::Approx(corners[i].y));
+        CHECK(lines[2 * i].pos[2] == doctest::Approx(corners[i].z));
+        const render::Vec3& next = corners[(i + 1) % 4];
+        CHECK(lines[2 * i + 1].pos[0] == doctest::Approx(next.x));
+        CHECK(lines[2 * i + 1].pos[1] == doctest::Approx(next.y));
+        CHECK(lines[2 * i + 1].pos[2] == doctest::Approx(next.z));
+    }
+    // the shaft runs from the centre to centre + normal * 2
+    CHECK(lines[8].pos[0] == doctest::Approx(10));
+    CHECK(lines[8].pos[1] == doctest::Approx(0.5));
+    CHECK(lines[8].pos[2] == doctest::Approx(0.5));
+    CHECK(lines[9].pos[0] == doctest::Approx(12));
+    CHECK(lines[9].pos[1] == doctest::Approx(0.5));
+    CHECK(lines[9].pos[2] == doctest::Approx(0.5));
+    // the head: four lines from the tip (12, 0.5, 0.5) back to the square base at 11.64 with offsets +-0.14 in
+    // u = (0, 0, 1) and v = (0, -1, 0); every head line starts at the tip
+    const render::Vec3 tip{12, 0.5, 0.5};
+    const render::Vec3 ends[4] = {{11.64, 0.5, 0.64}, {11.64, 0.5, 0.36}, {11.64, 0.36, 0.5}, {11.64, 0.64, 0.5}};
+    for (int i = 0; i < 4; ++i) {
+        CHECK(lines[10 + 2 * i].pos[0] == doctest::Approx(tip.x));
+        CHECK(lines[10 + 2 * i].pos[1] == doctest::Approx(tip.y));
+        CHECK(lines[10 + 2 * i].pos[2] == doctest::Approx(tip.z));
+        CHECK(lines[11 + 2 * i].pos[0] == doctest::Approx(ends[i].x));
+        CHECK(lines[11 + 2 * i].pos[1] == doctest::Approx(ends[i].y));
+        CHECK(lines[11 + 2 * i].pos[2] == doctest::Approx(ends[i].z));
+    }
+    // a polygon with fewer than three points draws nothing
+    CHECK(tools::faceHoverLines({{10, 0, 0}, {10, 1, 0}}, centre, normal, 2.0, color).empty());
+}
+
+TEST_CASE("alt face: resizeCursorFor picks the cursor of the screen direction") {
+    CHECK(tools::resizeCursorFor(10, 0) == std::optional<tools::ResizeCursor>{tools::ResizeCursor::Horizontal});
+    CHECK(tools::resizeCursorFor(-10, 0) == std::optional<tools::ResizeCursor>{tools::ResizeCursor::Horizontal});
+    CHECK(tools::resizeCursorFor(0, 10) == std::optional<tools::ResizeCursor>{tools::ResizeCursor::Vertical});
+    CHECK(tools::resizeCursorFor(0, -10) == std::optional<tools::ResizeCursor>{tools::ResizeCursor::Vertical});
+    CHECK(tools::resizeCursorFor(10, 10) == std::optional<tools::ResizeCursor>{tools::ResizeCursor::DiagonalDown});
+    CHECK(tools::resizeCursorFor(10, -10) == std::optional<tools::ResizeCursor>{tools::ResizeCursor::DiagonalUp});
+    CHECK(tools::resizeCursorFor(-10, -10) == std::optional<tools::ResizeCursor>{tools::ResizeCursor::DiagonalDown});
+    CHECK_FALSE(tools::resizeCursorFor(1, 1).has_value());
+}
+
+TEST_CASE("alt face: the direction label, the hint and the refusals") {
+    CHECK(tools::faceDirectionLabel(1, 0, 0) == "+X");
+    CHECK(tools::faceDirectionLabel(0, -1, 0) == "-Y");
+    CHECK(tools::faceDirectionLabel(0, 0, 1) == "+Z");
+    CHECK(tools::faceDirectionLabel(0.7, 0.7, 0) == "slanted");
+    CHECK(tools::altFaceHint("+X") == "Alt + drag: resize the brush by this face (+X)");
+    CHECK(tools::altFaceRefusal(true, false, true) == "Alt + drag resizes brushes: a point entity has no faces");
+    CHECK(tools::altFaceRefusal(false, true, true) == "Alt + drag resizes brushes: this is inside a prefab instance");
+    CHECK(tools::altFaceRefusal(false, false, false) == "Alt + drag resizes brushes: this surface has no editable face");
+    CHECK(tools::altFaceRefusal(false, false, true).empty());
 }

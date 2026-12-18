@@ -11,6 +11,7 @@
 #include "doc/edit.h"
 #include "doc/io.h"
 #include "doc/selection.h"
+#include "render/picking.h"
 #include "tools/brush_edit.h"
 #include "tools/resize2d.h"
 #include "ui/app_actions.h"
@@ -354,4 +355,48 @@ TEST_CASE("2D resize on the document: the dragged side moves, the opposite side 
             CHECK(minCoord(&n->brush, 0) == doctest::Approx(3));
             CHECK(maxCoord(&n->brush, 0) == doctest::Approx(10));
         }
+}
+
+TEST_CASE("alt face: altFaceFromHit decides the face and the refusals without touching the selection") {
+    Fixture f;
+    render::PickHit hit;
+    hit.entityId = "w";
+    hit.brushId = "room";
+    hit.faceId = 3;   // the +X face of the room box
+    const auto target = f.window.altFaceFromHit(hit);
+    REQUIRE(target.face);
+    CHECK(target.refusal.empty());
+    CHECK(target.face->entityId == "w");
+    CHECK(target.face->brushId == "room");
+    CHECK(target.face->faceId == 3u);
+    CHECK(target.face->pivot.x == doctest::Approx(10));
+    CHECK(target.face->pivot.y == doctest::Approx(5));
+    CHECK(target.face->pivot.z == doctest::Approx(5));
+    CHECK(target.face->dir.x == doctest::Approx(1));
+    CHECK(target.face->dir.y == doctest::Approx(0));
+    CHECK(target.face->dir.z == doctest::Approx(0));
+    CHECK(f.window.selection().items().empty());   // the decision changes nothing
+
+    auto point = hit;
+    point.pointEntity = true;
+    const auto tPoint = f.window.altFaceFromHit(point);
+    CHECK_FALSE(tPoint.face.has_value());
+    CHECK(tPoint.refusal == "Alt + drag resizes brushes: a point entity has no faces");
+
+    auto inst = hit;
+    inst.instance = "x";
+    const auto tInst = f.window.altFaceFromHit(inst);
+    CHECK_FALSE(tInst.face.has_value());
+    CHECK(tInst.refusal == "Alt + drag resizes brushes: this is inside a prefab instance");
+
+    auto noFace = hit;
+    noFace.faceId.reset();
+    const auto tNoFace = f.window.altFaceFromHit(noFace);
+    CHECK_FALSE(tNoFace.face.has_value());
+    CHECK(tNoFace.refusal == "Alt + drag resizes brushes: this surface has no editable face");
+
+    auto unknown = hit;
+    unknown.brushId = "nowhere";
+    const auto tUnknown = f.window.altFaceFromHit(unknown);
+    CHECK_FALSE(tUnknown.face.has_value());
 }

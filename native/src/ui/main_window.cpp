@@ -611,6 +611,10 @@ void MainWindow::setContextsFor(render::ViewportWindow* vp) {
 bool MainWindow::routeKey(const QKeyEvent& e, bool press) {
     // A hold in progress keeps the viewport it started in; otherwise the viewport under the pointer gives the contexts.
     if (box_ && (e.key() == Qt::Key_Shift)) updateBoxPreview();   // Shift squares the rectangle / makes the cube
+    if (e.key() == Qt::Key_Alt) {   // Alt held or released: the face preview under the pointer follows
+        render::ViewportWindow* v = viewportUnderCursor();
+        updateAltHover(v, v ? std::optional<QPointF>(QPointF(v->mapFromGlobal(QCursor::pos()))) : std::nullopt, press);
+    }
     if (transformKey(e, press)) return true;
     render::ViewportWindow* vp = router_.holding() && holdViewport_ ? holdViewport_ : viewportUnderCursor();
     setContextsFor(vp);

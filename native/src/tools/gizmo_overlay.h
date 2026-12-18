@@ -3,6 +3,8 @@
 // Spec: 08_MILESTONES.md T4.1.
 #pragma once
 
+#include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "render/line_vertex.h"
@@ -20,5 +22,16 @@ std::vector<render::LineVertex> angleHandleLines(const Vec3& base, const Vec3& t
 // The origin handle of a brush entity with a custom origin: a square of half-size `half` metres in the view plane (`right`, `up`), plus a cross; white when
 // `active` (the origin is the thing being edited), else amber.
 std::vector<render::LineVertex> originHandleLines(const Vec3& origin, const Vec3& right, const Vec3& up, double half, bool active);
+
+// The face under the pointer while Alt is held: its outline (closed polygon, one line per edge) and an arrow from `centre`
+// along `normal` of `arrowLength` metres (shaft + 4 head lines, the same shape as MainWindow::faceDragLines draws).
+// Two vertices a line: 2 * (polygon.size() + 5) vertices; empty when polygon.size() < 3.
+std::vector<render::LineVertex> faceHoverLines(const std::vector<Vec3>& polygon, const Vec3& centre, const Vec3& normal,
+                                               double arrowLength, uint32_t color);
+
+// Which resize cursor fits a drag along a direction on screen (pixels, y down). nullopt when the direction is shorter than
+// 2 px (the face looks straight at the camera).
+enum class ResizeCursor { Horizontal, Vertical, DiagonalDown, DiagonalUp };   // DiagonalDown = "\" (Qt::SizeFDiagCursor), DiagonalUp = "/" (Qt::SizeBDiagCursor)
+std::optional<ResizeCursor> resizeCursorFor(double dx, double dy);
 
 } // namespace native::tools

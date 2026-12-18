@@ -69,4 +69,22 @@ std::string mapText(const doc::DocumentVersion* doc, bool dirty) {
     return t;
 }
 
+std::string faceDirectionLabel(double nx, double ny, double nz) {
+    if (std::fabs(nx) > 0.99) return nx > 0 ? "+X" : "-X";
+    if (std::fabs(ny) > 0.99) return ny > 0 ? "+Y" : "-Y";
+    if (std::fabs(nz) > 0.99) return nz > 0 ? "+Z" : "-Z";
+    return "slanted";
+}
+
+std::string altFaceHint(const std::string& directionLabel) {
+    return "Alt + drag: resize the brush by this face (" + directionLabel + ")";
+}
+
+std::string altFaceRefusal(bool pointEntity, bool inInstance, bool hasFace) {
+    if (pointEntity) return "Alt + drag resizes brushes: a point entity has no faces";
+    if (inInstance) return "Alt + drag resizes brushes: this is inside a prefab instance";
+    if (!hasFace) return "Alt + drag resizes brushes: this surface has no editable face";
+    return "";
+}
+
 } // namespace native::tools

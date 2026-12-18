@@ -22,5 +22,15 @@ std::string folderText(const std::string& assetsRoot);
 std::string mapText(const doc::DocumentVersion* doc, bool dirty);
 // The number as short text: 0.5, 2, 22.5 (no trailing zeros).
 std::string shortNumber(double v);
+// "+X", "-X", "+Y", "-Y", "+Z", "-Z" when one component of the unit normal is > 0.99 in absolute value, else "slanted".
+std::string faceDirectionLabel(double nx, double ny, double nz);
+// The line shown while Alt is held over a face that can be dragged: "Alt + drag: resize the brush by this face (+X)".
+std::string altFaceHint(const std::string& directionLabel);
+// Why Alt + drag cannot start on what is under the pointer ("" = it can):
+//   pointEntity -> "Alt + drag resizes brushes: a point entity has no faces"
+//   inInstance  -> "Alt + drag resizes brushes: this is inside a prefab instance"
+//   !hasFace    -> "Alt + drag resizes brushes: this surface has no editable face"
+// (checked in this order)
+std::string altFaceRefusal(bool pointEntity, bool inInstance, bool hasFace);
 
 } // namespace native::tools
