@@ -1781,6 +1781,10 @@
       ],
       "classname": "func_door",
       "id": "e_f67e8dc9",
+      "keyvalues": {
+        "targetLocation": "0 2.4 0",
+        "time": "1"
+      },
       "origin": [
         -0.75,
         1.85,
