@@ -212,6 +212,7 @@ MeshPass::MeshPass(const gpu::Device& device, VkFormat colorFormat, VkFormat dep
     PipelineSpec fillSpec = plain;
     fillSpec.triangles = true;
     fillSpec.aaLines = false;
+    fillSpec.depthBias = true;   // the face tint of mesh mode lies on the brush faces themselves (DX.19a): it must win the depth test like the lines
     fills_ = makePipeline(dev, layout_, colorFormat_, depthFormat_, ovs, ofs, fillSpec);
     VkShaderModule lvs = makeModule(dev, native::shaders::k_label_vert_spv, sizeof(native::shaders::k_label_vert_spv));
     VkShaderModule lfs = makeModule(dev, native::shaders::k_label_frag_spv, sizeof(native::shaders::k_label_frag_spv));
