@@ -199,6 +199,32 @@ std::vector<std::string> Expansion::instancesUsing(const std::vector<std::string
     return out;
 }
 
+std::vector<std::string> instanceIds(const Expansion& e) {
+    std::vector<std::string> out;
+    out.reserve(e.instances.size());
+    for (const auto& i : e.instances) out.push_back(i->instanceId);
+    return out;
+}
+
+std::vector<std::string> changedInstances(const Expansion* before, const Expansion& after) {
+    std::vector<std::string> out;
+    if (!before) {
+        for (const auto& i : after.instances) out.push_back(i->instanceId);
+        return out;
+    }
+    for (const auto& i : after.instances) {
+        const auto old = std::find_if(before->instances.begin(), before->instances.end(),
+                                      [&](const auto& o) { return o->instanceId == i->instanceId; });
+        if (old == before->instances.end() || old->get() != i.get()) out.push_back(i->instanceId);
+    }
+    for (const auto& i : before->instances) {
+        const auto now = std::find_if(after.instances.begin(), after.instances.end(),
+                                      [&](const auto& o) { return o->instanceId == i->instanceId; });
+        if (now == after.instances.end()) out.push_back(i->instanceId);
+    }
+    return out;
+}
+
 std::shared_ptr<const InstanceExpansion> PrefabResolver::resolveOne(const InstanceNode& node, const std::string& rootPath) {
     ++resolves_;
     auto out = std::make_shared<InstanceExpansion>();

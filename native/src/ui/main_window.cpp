@@ -220,18 +220,22 @@ MainWindow::MainWindow(const Services& services, QWidget* parent) : QMainWindow(
     completedTimer_.setInterval(25);
     QObject::connect(&completedTimer_, &QTimer::timeout, this, [this] { drainCompleted(); });
     QObject::connect(this, &MainWindow::prefabExpansionChanged, this, [this] {
-        // the expansion of the instances arrived (or changed on disk): the objects of those instances are rebuilt
-        if (!document_ || document_->instances.empty()) return;
+        // the expansion of the instances arrived (or changed on disk): only the instances that changed are rebuilt
+        if (!document_ || document_->instances.empty() || expansionChanged_.empty()) return;
         doc::ChangeSet cs;
         cs.fromVersion = cs.toVersion = document_->version;
-        for (const auto& n : document_->instances) {
+        for (const std::string& id : expansionChanged_) {
+            const auto n = std::find_if(document_->instances.begin(), document_->instances.end(),
+                                        [&](const auto& node) { return node->typed.id == id; });
+            if (n == document_->instances.end()) continue;   // removed: the history change already removed its objects
             doc::ChangedEntity ce;
-            ce.instance = n->typed.id;
+            ce.instance = id;
             ce.kinds = doc::Prefab;
-            ce.before.add(n->typed.origin);
-            ce.after.add(n->typed.origin);
+            ce.before.add((*n)->typed.origin);
+            ce.after.add((*n)->typed.origin);
             cs.entities.push_back(std::move(ce));
         }
+        if (cs.entities.empty()) return;
         submitScene(cs);
     });
     statusFields_ = new StatusFields(*this);

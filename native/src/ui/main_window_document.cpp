@@ -326,9 +326,13 @@ void MainWindow::saveTo(const std::string& relative, const std::string& absolute
 
 // ---- prefabs -------------------------------------------------------------------------------------------------------------------
 
+// One expansion at a time: while a job runs, later versions only set expandAgain_ (a gizmo drag commits a version per mouse move). The
+// done callback applies the result when it is for the current version, or when the instances are the same ones in the same order (one
+// moved or edited, none added or removed - the expansion of an older version is still about the right objects), then starts another
+// expansion when the document moved on, so the newest version wins without queueing a job per version.
 void MainWindow::updatePrefabs() {
     if (!document_) {
-        ++expandSerial_;
+        expandAgain_ = false;
         if (expansion_) {
             expansion_.reset();
             emit prefabExpansionChanged();
@@ -336,6 +340,7 @@ void MainWindow::updatePrefabs() {
         return;
     }
     if (document_->instances.empty() && (!expansion_ || expansion_->instances.empty())) {
+        expandAgain_ = false;
         if (!expansion_ || expansion_->documentVersion != document_->version) {
             auto empty = std::make_shared<doc::Expansion>();
             empty->documentVersion = document_->version;
@@ -344,18 +349,43 @@ void MainWindow::updatePrefabs() {
         }
         return;
     }
-    const uint64_t serial = ++expandSerial_;
+    if (expandRunning_) {
+        expandAgain_ = true;   // the running job re-checks and starts another expansion when it is done
+        return;
+    }
+    expandRunning_ = true;
+    ++expandsStarted_;
     const auto version = document_;
     const auto resolver = prefabResolver_;
     const auto library = prefabLib_;
     auto result = std::make_shared<std::shared_ptr<const doc::Expansion>>();
     runBackground([version, resolver, library, result] { *result = resolver->expand(*version); },
-                  [this, serial, result] {
-                      if (serial != expandSerial_) return;   // a newer document version asked again
+                  [this, version, result] {
+                      expandRunning_ = false;
+                      if (!document_) return;   // the document closed while the job ran: the null expansion stays
+                      const bool current = version == document_;
+                      bool sameIds = false;
+                      if (!current) {   // an instance moved or edited (same ids, same order): the result is still about the right objects
+                          std::vector<std::string> currentIds;
+                          for (const auto& n : document_->instances) currentIds.push_back(n->typed.id);
+                          sameIds = doc::instanceIds(**result) == currentIds;
+                      }
+                      if (!current && !sameIds) {
+                          if (expandAgain_) {
+                              expandAgain_ = false;
+                              updatePrefabs();   // for the newest version
+                          }
+                          return;
+                      }
+                      expansionChanged_ = doc::changedInstances(expansion_.get(), **result);
                       expansion_ = *result;
                       emit prefabExpansionChanged();
                       // Problems go to the log, not the status bar: they would hide the "Loaded ..." message of the open that caused them.
                       for (const std::string& problem : expansion_->problems()) base::logWarning("prefab " + problem);
+                      if (expandAgain_ || !current) {
+                          expandAgain_ = false;
+                          updatePrefabs();   // the document moved on: expand the newest version
+                      }
                   });
 }
 
@@ -400,6 +430,7 @@ void MainWindow::pollPrefabs() {
                     }
                 cs.entities.push_back(std::move(ce));
             }
+            expansionChanged_ = doc::changedInstances(expansion_.get(), *found->expansion);
             expansion_ = found->expansion;
             emit prefabExpansionChanged();
             emit prefabsChanged(cs);

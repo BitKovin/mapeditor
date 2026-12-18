@@ -283,6 +283,9 @@ public:
     // The prefab instances of the current document, expanded (null while there is no document; empty without instances). Files are loaded
     // and instances resolved on the job pool, so this lags a document change by a moment; prefabExpansionChanged says when it is new.
     std::shared_ptr<const doc::Expansion> prefabExpansion() const { return expansion_; }
+    // How many prefab expansions were started. One runs at a time: while the document moves on (a gizmo drag), the running expansion is
+    // followed by at most one more, for the newest version.
+    uint64_t prefabExpansionsStarted() const { return expandsStarted_; }
     doc::PrefabLibrary& prefabLibrary() { return *prefabLib_; }
 
     // ---- edits and undo (T2.4) ----
@@ -1026,6 +1029,7 @@ private:
     std::shared_ptr<doc::PrefabLibrary> prefabLib_;        // shared with the jobs that use it: they may outlive the window
     std::shared_ptr<doc::PrefabResolver> prefabResolver_;
     std::shared_ptr<const doc::Expansion> expansion_;
+    std::vector<std::string> expansionChanged_;   // the instance ids that differ from the expansion before the last one (the prefabExpansionChanged handler rebuilds only these)
     std::unique_ptr<scene::SceneBuilder> builder_;
     std::shared_ptr<const core::GameProfile> profile_;     // the loaded game profile (the lighting service reads it)
     std::shared_ptr<light::LightLink> lightLink_;          // bake -> render hand-over (null without a lit-capable device)
@@ -1130,7 +1134,9 @@ private:
     bool playAfterExport_ = false;
     std::string exportOut_;
     std::shared_ptr<const core::BspExportResult> lastExport_;
-    uint64_t expandSerial_ = 0;
+    bool expandRunning_ = false;      // an expansion job is running: further updatePrefabs calls only set expandAgain_
+    bool expandAgain_ = false;        // the document moved on while an expansion ran: start one more when it finishes
+    uint64_t expandsStarted_ = 0;     // how many expansion jobs were started (tests)
     bool prefabPolling_ = false;
     int backgroundJobs_ = 0;
     uint64_t savedVersion_ = 0;

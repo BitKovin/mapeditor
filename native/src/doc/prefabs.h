@@ -93,6 +93,13 @@ struct Expansion {
     std::vector<std::string> instancesUsing(const std::vector<std::string>& files) const;
 };
 
+// The instance ids of `e`, in document order.
+std::vector<std::string> instanceIds(const Expansion& e);
+// The ids that differ between `before` and `after`: the ids of `after` whose InstanceExpansion pointer differs from `before`'s for the
+// same id or that `before` does not have (added), plus the ids `before` has and `after` does not (removed). `before == nullptr` lists
+// every id of `after`.
+std::vector<std::string> changedInstances(const Expansion* before, const Expansion& after);
+
 class PrefabResolver {
 public:
     explicit PrefabResolver(PrefabLibrary& library, int maxDepth = 16) : library_(library), maxDepth_(maxDepth) {}
