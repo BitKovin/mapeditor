@@ -739,6 +739,9 @@ public:
     // along; a brush class takes the selected brushes (Make entity) or gets a box brush of the active texture in a new entity. One undo step, the new entity is selected,
     // the class goes to the front of `recentAddClasses`. False when nothing could be added (the status bar says why).
     bool addEntityAt(const std::string& classname, const std::optional<render::Ray>& ray);
+    // DX.16d: moves the angles of doors (classes with a rotationOffset key) into rotationOffset, which the engine reads as the turn, and zeroes the angles;
+    // one undo step. False when there is nothing to convert.
+    bool convertDoorAngles();
     // The ray of the last right-click (buildContextMenu), taken once: a later run of the same action (the palette) falls back to the camera.
     std::optional<render::Ray> takeAddAtRay() { auto r = addAtRay_; addAtRay_.reset(); return r; }
     // The classes added last through the "Add entity" menu (the menu shows them first).

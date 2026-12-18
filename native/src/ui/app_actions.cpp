@@ -6,6 +6,7 @@
 #include <algorithm>
 
 #include "render/viewport_window.h"
+#include "tools/door_angles.h"
 #include "tools/texturing/face_edit.h"
 #include "ui/main_window.h"
 #include "ui/brush_actions.h"
@@ -503,6 +504,23 @@ void editActions(actions::Registry& r) {
         d.run = [windowOf](ActionEnv& env, const Invocation& inv) {
             // the ray of the right-click that opened the menu, taken once: a later run (the palette) falls back to the camera
             if (auto* w = windowOf(env)) w->addEntityAt(inv.params.value("classname", std::string()), w->takeAddAtRay());
+        };
+        add(r, std::move(d));
+    }
+    {
+        ActionDef d;
+        d.id = "entity.convert_door_angles";
+        d.label = "Convert door angles to rotationOffset";
+        d.category = "Edit";
+        d.description = "Moves the angles of doors (classes with a rotationOffset key) into rotationOffset, which the engine reads as the turn, and zeroes the angles; one undo step.";
+        d.menu = "&Edit";
+        d.enabled = [windowOf](const ActionEnv& env, const json&) {
+            auto* w = windowOf(env);
+            return w && w->document() && w->entityDefinitions() &&
+                   !native::tools::doorsWithAngleTurns(*w->document(), w->entityDefinitions()).empty();
+        };
+        d.run = [windowOf](ActionEnv& env, const Invocation&) {
+            if (auto* w = windowOf(env)) w->convertDoorAngles();
         };
         add(r, std::move(d));
     }

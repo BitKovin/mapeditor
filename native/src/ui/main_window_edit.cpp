@@ -23,6 +23,7 @@
 #include "doc/io.h"
 #include "doc/level_settings.h"
 #include "tools/context_menu.h"
+#include "tools/door_angles.h"
 #include "tools/entity_edit.h"
 #include "tools/texturing/face_edit.h"
 #include "ui/app_actions.h"
@@ -57,6 +58,15 @@ bool MainWindow::applyEdit(const tools::EditResult& r, bool selectResult) {
         else selection_->selectMany(*document_, r.select);
     }
     statusBar()->showMessage(qs(r.label), 3000);
+    return true;
+}
+
+bool MainWindow::convertDoorAngles() {
+    if (!document_ || !entityDefs_) return false;
+    const std::vector<std::string> doors = tools::doorsWithAngleTurns(*document_, entityDefs_.get());
+    if (doors.empty()) return false;
+    if (!applyEdit(tools::convertDoorAngles(document_, entityDefs_.get()), false)) return false;   // the selection stays
+    statusBar()->showMessage(QStringLiteral("Converted %1 door(s)").arg(static_cast<qulonglong>(doors.size())), 6000);
     return true;
 }
 

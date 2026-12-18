@@ -33,6 +33,7 @@
 #include "core/document.h"
 #include "doc/io.h"
 #include "doc/prefabs.h"
+#include "tools/door_angles.h"
 #include "render/picking.h"
 #include "render/render_thread.h"
 #include "render/viewport_window.h"
@@ -266,8 +267,16 @@ void MainWindow::finishOpen(uint64_t serial, const std::string& relative, const 
                             .arg(t.parseMs, 0, 'f', 0)
                             .arg(t.nodesMs, 0, 'f', 0)
                             .arg(t.validateMs, 0, 'f', 0);
+    // DX.16d: doors whose angles were the engine's turn are offered the one-time conversion (no dialog, nothing changes by itself).
+    QString status = msg;
+    if (entityDefs_) {
+        const std::vector<std::string> doors = tools::doorsWithAngleTurns(*result.version, entityDefs_.get());
+        if (!doors.empty())
+            status += QStringLiteral("  ·  %1 door(s) use angles as their turn: Edit ▸ Convert door angles to rotationOffset")
+                .arg(static_cast<qulonglong>(doors.size()));
+    }
     base::logInfo(msg.toStdString());
-    statusBar()->showMessage(msg, 10000);
+    statusBar()->showMessage(status, 10000);
 }
 
 void MainWindow::saveDocument() {
