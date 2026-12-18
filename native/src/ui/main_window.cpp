@@ -772,8 +772,10 @@ void MainWindow::refreshOverlays() {
         opt.links = opt.links || s.showLinks;
         opt.lightGizmos = opt.lightGizmos || s.showLightGizmos;
     }
-    services_.renderThread->setEntityOverlay(
-        std::make_shared<const render::EntityOverlay>(render::buildEntityOverlay(*picker_->snapshot(), selection_->items(), entityDefs_.get(), opt)));
+    render::EntityOverlay overlay = render::buildEntityOverlay(*picker_->snapshot(), selection_->items(), entityDefs_.get(), opt);
+    const std::vector<render::LineVertex> faceFills = meshFaceFills();   // DX.19a: the tinted faces of mesh mode ride the overlay's translucent fills
+    overlay.fills.insert(overlay.fills.end(), faceFills.begin(), faceFills.end());
+    services_.renderThread->setEntityOverlay(std::make_shared<const render::EntityOverlay>(std::move(overlay)));
     for (size_t i = 0; i < panels_.size(); ++i) refreshSizeLabels(i);
     refreshGizmos();
 }

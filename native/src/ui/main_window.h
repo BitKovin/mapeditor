@@ -60,6 +60,7 @@
 #include "tools/visibility.h"
 #include "ui/app_actions.h"
 #include "ui/input_probe.h"
+#include "ui/mesh_display.h"
 
 class QSettings;
 class QVulkanInstance;
@@ -528,10 +529,17 @@ public:
     // What a click at `p` (logical pixels of the viewport window) selects; false when nothing was under the cursor (the selection is left alone).
     bool meshClickAt(render::ViewportWindow* viewport, QPointF p, bool shift, bool ctrl, bool alt);
     void meshBoxSelectIn(render::ViewportWindow* viewport, QPointF a, QPointF b, bool shift);
-    // The edges of the edited brush as world-space lines (pale blue; smooth edges green; selected ones orange), drawn with the selection outline; empty outside mesh mode.
+    // The edges of the edited brush as world-space lines (in edge mode the full colours, in vertex and face mode a faint wire; picked and hovered ones stand out),
+    // drawn with the selection outline; empty outside mesh mode.
     std::vector<render::LineVertex> meshEdgeLines() const;
-    // The vertex markers of a viewport (a few pixels wide, so they are made per viewport); empty outside mesh mode.
+    // The markers of a viewport as screen-sized crosses (a few pixels wide, so they are made per viewport): vertex markers in vertex mode, face centre dots in face
+    // mode; none in edge mode, empty outside mesh mode.
     std::vector<render::LineVertex> meshVertexLines(size_t panelIndex) const;
+    // The translucent fills of the faces of the edited brush (face mode only), appended to the entity overlay; empty outside face mode.
+    std::vector<render::LineVertex> meshFaceFills() const;
+    // The element under the pointer in mesh mode (the hover highlight); the mouse moves update it, leaving the mode or changing the element kind clears it.
+    const MeshHover& meshHover() const { return meshHover_; }
+    void updateMeshHover(render::ViewportWindow* vp, std::optional<QPointF> p);
 
     // ---- texturing (T11.3d) ----
     // One texturing command on the selection (a selected face; else all faces of the selected brushes / entities), one undo step. `op` and `params`:
@@ -1093,6 +1101,7 @@ private:
     bool proportional_ = false;
     double propRadius_ = 1;
     std::optional<tools::mesh::ActiveElem> meshActive_;   // the element clicked last: where a Ctrl+click path starts
+    MeshHover meshHover_;   // the element under the pointer in mesh mode (DX.19a)
     std::unique_ptr<TransformSession> transform_;
     std::unique_ptr<BoxDrawing> box_;
     Tool tool_ = Tool::Select;

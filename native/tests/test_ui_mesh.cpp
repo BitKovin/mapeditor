@@ -257,11 +257,11 @@ TEST_CASE("mesh mode: the overlay lines show every edge, the picked ones in anot
     Fixture f;
     CHECK(f.window.meshEdgeLines().empty());   // not in mesh mode
     REQUIRE(f.enter());
+    CHECK(f.window.runAction("mesh.element", {{"element", "edge"}}));
     const auto plain = f.window.meshEdgeLines();
     CHECK(plain.size() == 24);   // 12 edges, two vertices each
     msh::MeshSel s;
     s.edges = {msh::edgeKey(0, 1)};
-    CHECK(f.window.runAction("mesh.element", {{"element", "edge"}}));
     f.window.setMeshSelection(s);
     const auto lit = f.window.meshEdgeLines();
     REQUIRE(lit.size() == 24);

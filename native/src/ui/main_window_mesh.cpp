@@ -20,6 +20,7 @@
 #include "tools/mesh/ops.h"
 #include "tools/mesh/pick.h"
 #include "ui/main_window.h"
+#include "ui/mesh_display.h"
 #include "ui/transform_session.h"
 #include "ui/view_helpers.h"
 
@@ -45,11 +46,6 @@ const char* labelOf(const std::string& id) {
     if (id == "subdivide") return "Subdivide";
     return "Mesh edit";
 }
-
-const uint32_t kEdge = render::packColor(0.55f, 0.75f, 1.0f, 0.9f);
-const uint32_t kSmooth = render::packColor(0.35f, 0.9f, 0.45f, 0.95f);
-const uint32_t kPicked = render::packColor(1.0f, 0.6f, 0.1f, 1.0f);
-const uint32_t kVertex = render::packColor(0.85f, 0.92f, 1.0f, 0.9f);
 
 void addLine(std::vector<render::LineVertex>& out, const core::Vec3& a, const core::Vec3& b, uint32_t rgba) {
     out.push_back({{static_cast<float>(a.x), static_cast<float>(a.y), static_cast<float>(a.z)}, rgba});
@@ -100,6 +96,7 @@ void MainWindow::leaveMeshMode() {
     if (knife_) cancelKnife();
     selection_->setMode(*document_, doc::EditMode::Object);
     meshActive_.reset();
+    meshHover_ = {};
     emit toolChanged();
 }
 
@@ -137,6 +134,7 @@ bool MainWindow::setMeshElement(tm::SelMode element) {
     selection_->setMeshElement(tm::toDocElement(element));   // drops the picked elements
     setMeshSelection(converted);
     meshActive_.reset();
+    meshHover_ = {};
     emit toolLineChanged();
     return true;
 }
@@ -252,25 +250,9 @@ void MainWindow::meshPickInput(render::ViewportWindow* vp, const actions::InputE
 // ---- overlays ------------------------------------------------------------------------------------------------------------------------
 
 std::vector<render::LineVertex> MainWindow::meshEdgeLines() const {
-    std::vector<render::LineVertex> out;
     const auto t = meshTarget();
-    if (!t) return out;
-    const core::Brush& b = t->brush();
-    const tm::Topology topo = tm::buildTopology(b);
-    const tm::MeshSel sel = meshSelection();
-    const std::set<tm::Edge> picked(sel.edges.begin(), sel.edges.end());
-    const std::set<uint32_t> faces(sel.faces.begin(), sel.faces.end());
-    std::set<std::pair<uint32_t, uint32_t>> smooth;
-    for (const auto& pr : b.smoothEdges) smooth.insert({std::min(pr.first, pr.second), std::max(pr.first, pr.second)});
-    for (const tm::EdgeFaces& e : topo.edgeList) {
-        uint32_t color = kEdge;
-        if (e.faces.size() == 2 && smooth.count({std::min(b.faces[e.faces[0]].id, b.faces[e.faces[1]].id), std::max(b.faces[e.faces[0]].id, b.faces[e.faces[1]].id)})) color = kSmooth;
-        if (picked.count(tm::Edge{e.a, e.b})) color = kPicked;
-        for (size_t f : e.faces)
-            if (faces.count(b.faces[f].id)) color = kPicked;
-        addLine(out, b.vertices[e.a], b.vertices[e.b], color);
-    }
-    return out;
+    if (!t) return {};
+    return meshEdgeLineList(t->brush(), meshElement(), meshSelection(), meshHover_);
 }
 
 std::vector<render::LineVertex> MainWindow::meshVertexLines(size_t index) const {
@@ -278,21 +260,45 @@ std::vector<render::LineVertex> MainWindow::meshVertexLines(size_t index) const 
     const auto t = meshTarget();
     if (!t || index >= panels_.size() || !panels_[index].window) return out;
     render::ViewportWindow* vp = panels_[index].window;
-    const core::Brush& b = t->brush();
-    const std::set<uint32_t> picked(selection_->mesh().vertices.begin(), selection_->mesh().vertices.end());
     const render::CameraBasis basis = vp->rig().active().basis();
     const double fov = vp->rig().active().fovY;
     const int height = std::max(1, vp->height());
-    for (uint32_t i = 0; i < b.vertices.size(); ++i) {
-        const core::Vec3& v = b.vertices[i];
-        const bool on = picked.count(i) != 0;
-        const double half = (on ? 5.0 : 3.0) * tools::metresPerPixelAt(vp->rig().active().distanceTo({v.x, v.y, v.z}), fov, height);
+    for (const MeshMarker& m : meshMarkers(t->brush(), meshElement(), meshSelection(), meshHover_)) {
+        const double half = m.halfPx * tools::metresPerPixelAt(vp->rig().active().distanceTo({m.at.x, m.at.y, m.at.z}), fov, height);
         const core::Vec3 r{basis.right.x * half, basis.right.y * half, basis.right.z * half}, u{basis.up.x * half, basis.up.y * half, basis.up.z * half};
-        const uint32_t color = on ? kPicked : kVertex;
-        addLine(out, {v.x - r.x, v.y - r.y, v.z - r.z}, {v.x + r.x, v.y + r.y, v.z + r.z}, color);
-        addLine(out, {v.x - u.x, v.y - u.y, v.z - u.z}, {v.x + u.x, v.y + u.y, v.z + u.z}, color);
+        addLine(out, {m.at.x - r.x, m.at.y - r.y, m.at.z - r.z}, {m.at.x + r.x, m.at.y + r.y, m.at.z + r.z}, m.rgba);
+        addLine(out, {m.at.x - u.x, m.at.y - u.y, m.at.z - u.z}, {m.at.x + u.x, m.at.y + u.y, m.at.z + u.z}, m.rgba);
     }
     return out;
+}
+
+std::vector<render::LineVertex> MainWindow::meshFaceFills() const {
+    const auto t = meshTarget();
+    if (!t) return {};
+    return native::ui::meshFaceFills(t->brush(), meshElement(), meshSelection(), meshHover_);
+}
+
+void MainWindow::updateMeshHover(render::ViewportWindow* vp, std::optional<QPointF> p) {
+    MeshHover h;
+    if (vp && p)
+        if (const auto t = meshTarget()) {
+            const core::Brush& b = t->brush();
+            const render::ViewState view = vp->currentView();
+            const tm::Project project = projector(view, vp->size());
+            switch (meshElement()) {   // the same picks as meshClickAt, without the loop radius
+                case tm::SelMode::Vertex: h.vertex = tm::pickVertex(b, project, p->x(), p->y()); break;
+                case tm::SelMode::Edge: h.edge = tm::pickEdge(b, project, p->x(), p->y()); break;
+                case tm::SelMode::Face: {
+                    const render::Ray ray = rayAt(view, vp->size(), *p);
+                    h.face = tm::pickFaceId(b, tm::Ray{{ray.origin.x, ray.origin.y, ray.origin.z}, {ray.dir.x, ray.dir.y, ray.dir.z}});
+                    break;
+                }
+            }
+        }
+    if (h == meshHover_) return;
+    meshHover_ = h;
+    refreshOutline();   // also refreshes the overlays
+    refreshGizmos();
 }
 
 // ---- modal tools: G / R / S, E, I, Ctrl+B, Ctrl+R on the elements (T11.1g) --------------------------------------------------------------

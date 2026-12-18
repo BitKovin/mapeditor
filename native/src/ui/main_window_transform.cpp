@@ -398,9 +398,11 @@ bool MainWindow::transformMouse(size_t index, const actions::InputEvent& e) {
     if (e.type == Type::MouseMove) {
         if (router_.holding()) {
             updateAltHover(nullptr, std::nullopt, false);   // a camera drag or a box select owns the move
+            updateMeshHover(nullptr, std::nullopt);
             return false;
         }
         updateAltHover(vp, QPointF(e.x, e.y), e.mods == actions::kAlt);
+        if (meshMode() && !transform_) updateMeshHover(vp, QPointF(e.x, e.y));
         const GizmoTarget g = gizmoTarget(vp);
         const tools::Axis axis = g.valid ? gizmoAxisAt(vp, g, QPointF(e.x, e.y)) : -1;
         if (axis != gizmoHover_.axis || index != gizmoHover_.panel) {
