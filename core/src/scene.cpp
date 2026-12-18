@@ -160,7 +160,9 @@ void Scene::validateCandidate(const Document& candidate, const std::string& root
         used.insert(key);
         return c.typed;
     };
-    std::vector<ResolvedEntity> all = resolvePrefabs(candidate, loader, ResolveOptions{}, rootPath);
+    ResolveOptions opts;
+    opts.definitions = &defs_;
+    std::vector<ResolvedEntity> all = resolvePrefabs(candidate, loader, opts, rootPath);
     if (!seed) return;
     *seed = ResolvedCache{};
     for (auto& r : all) if (r.instancePath.size() > 1) seed->entities.push_back(std::move(r));
@@ -263,7 +265,9 @@ const std::vector<ResolvedEntity>& Scene::resolvedInside() {
         return c.typed;
     };
     try {
-        std::vector<ResolvedEntity> all = resolvePrefabs(doc_, loader, ResolveOptions{}, currentPath_);
+        ResolveOptions opts;
+        opts.definitions = &defs_;
+        std::vector<ResolvedEntity> all = resolvePrefabs(doc_, loader, opts, currentPath_);
         // the flattened list also repeats the document's own entities (instance path = just the root); those are derived directly
         for (auto& r : all) if (r.instancePath.size() > 1) resolved_.entities.push_back(std::move(r));
         for (const std::string& key : used) resolved_.deps.push_back({key, prefabCache_.at(key).mtime});

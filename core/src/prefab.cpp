@@ -1,6 +1,8 @@
 #include "core/prefab.h"
 #include "core/entity_class.h"
+#include "core/entdef.h"
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -92,6 +94,101 @@ bool parseVec(const std::string& s, Vec3& out) {
     return static_cast<bool>(is >> out.x >> out.y >> out.z);
 }
 
+// ---- offset keys (DX.16c): positionOffset / rotationOffset transformed with the instance -------
+// The same rule as native/src/tools/offsets.cpp: for the instance's linear part m, T' = m.T and a
+// rotation offset becomes the conjugated turn m.R.m^-1 (axis m.a, angle +/-theta by the sign of det m).
+enum class OffsetKind { None, Position, Rotation };
+
+OffsetKind offsetKindOf(const std::string& type) {
+    std::string t = type;
+    for (char& c : t) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (t == "positionoffset") return OffsetKind::Position;
+    if (t == "rotationoffset") return OffsetKind::Rotation;
+    return OffsetKind::None;
+}
+
+struct AxisAngle {
+    Vec3 axis{0, 0, 1};
+    double angle = 0;
+};
+
+AxisAngle axisAngleOf(const Mat3& r) {
+    AxisAngle aa;
+    double c = (r.m[0][0] + r.m[1][1] + r.m[2][2] - 1) / 2;
+    c = std::max(-1.0, std::min(1.0, c));
+    aa.angle = std::acos(c);
+    if (aa.angle < 1e-9) {  // identity: angle 0, the default axis
+        aa.angle = 0;
+        return aa;
+    }
+    if (aa.angle > 180.0 * kDeg - 1e-6) {  // a turn near pi: the antisymmetric part vanishes; the axis is the fixed direction of R
+        const double d[3] = {r.m[0][0], r.m[1][1], r.m[2][2]};
+        int best = d[1] > d[0] ? 1 : 0;
+        if (d[2] > d[best]) best = 2;
+        double a[3] = {0, 0, 0};
+        a[best] = std::sqrt(std::max(0.0, (d[best] + 1) / 2));
+        for (int j = 0; j < 3; ++j)  // the other components' signs from r_best_j = 2 a_best a_j
+            if (j != best) a[j] = std::fabs(a[best]) > 1e-9 ? r.m[best][j] / (2 * a[best]) : 0;
+        const double l = std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+        aa.axis = l > 1e-9 ? Vec3{a[0] / l, a[1] / l, a[2] / l} : Vec3{1, 0, 0};
+        return aa;
+    }
+    const double s = 2 * std::sin(aa.angle);
+    aa.axis = {(r.m[2][1] - r.m[1][2]) / s, (r.m[0][2] - r.m[2][0]) / s, (r.m[1][0] - r.m[0][1]) / s};
+    return aa;
+}
+
+Mat3 rotationOf(const AxisAngle& aa) {  // Rodrigues
+    const double l = std::sqrt(aa.axis.x * aa.axis.x + aa.axis.y * aa.axis.y + aa.axis.z * aa.axis.z);
+    const Vec3 k = l > 0 ? Vec3{aa.axis.x / l, aa.axis.y / l, aa.axis.z / l} : Vec3{0, 0, 1};
+    const double c = std::cos(aa.angle), s = std::sin(aa.angle), oc = 1 - c;
+    Mat3 R;
+    R.m[0][0] = c + k.x * k.x * oc;       R.m[0][1] = k.x * k.y * oc - k.z * s; R.m[0][2] = k.x * k.z * oc + k.y * s;
+    R.m[1][0] = k.y * k.x * oc + k.z * s; R.m[1][1] = c + k.y * k.y * oc;       R.m[1][2] = k.y * k.z * oc - k.x * s;
+    R.m[2][0] = k.z * k.x * oc - k.y * s; R.m[2][1] = k.z * k.y * oc + k.x * s; R.m[2][2] = c + k.z * k.z * oc;
+    return R;
+}
+
+// Is m a positive uniform scale (the identity of a pure move included)? Such a map leaves a turn as it is, so the stored text is not rewritten.
+bool uniformPositiveScale(const Mat3& m) {
+    const double s = m.m[0][0];
+    if (s <= 0) return false;
+    const double eps = 1e-9 * std::max(1.0, s);
+    return std::fabs(m.m[1][1] - s) < eps && std::fabs(m.m[2][2] - s) < eps && std::fabs(m.m[0][1]) < eps && std::fabs(m.m[0][2]) < eps &&
+           std::fabs(m.m[1][0]) < eps && std::fabs(m.m[2][0]) < eps && std::fabs(m.m[1][2]) < eps && std::fabs(m.m[2][1]) < eps;
+}
+
+Vec3 mapPositionOffset(const Vec3& T, const Mat3& m) {
+    return m.apply(T);
+}
+
+Vec3 mapRotationOffset(const Vec3& deg, const Mat3& m) {
+    const AxisAngle aa = axisAngleOf(rotationFromAngles(deg));
+    Vec3 a = m.apply(aa.axis);
+    const double l = std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z);
+    if (l > 1e-12) a = {a.x / l, a.y / l, a.z / l};
+    return anglesFromRotation(rotationOf({a, m.det() < 0 ? -aa.angle : aa.angle}));
+}
+
+// Transforms every positionOffset / rotationOffset key of the entity's class with the instance's linear part m
+// (a key that is unset or not three numbers is left as it is; with no definitions nothing is touched).
+void mapOffsetKeys(Entity& e, const Mat3& m, const EntityDefinitions* defs) {
+    if (!defs) return;
+    const bool keepsTurns = uniformPositiveScale(m);
+    const bool identity = keepsTurns && std::fabs(m.m[0][0] - 1) < 1e-12;
+    const EntClass* cls = defs->find(e.classname);
+    if (!cls) return;
+    for (const EntKey& k : cls->keys) {
+        const OffsetKind kind = offsetKindOf(k.type);
+        if (kind == OffsetKind::None || identity || (kind == OffsetKind::Rotation && keepsTurns)) continue;
+        const auto it = e.keyvalues.find(k.key);
+        if (it == e.keyvalues.end()) continue;
+        Vec3 v;
+        if (!parseVec(it->second, v)) continue;
+        it->second = fmtVec(kind == OffsetKind::Position ? mapPositionOffset(v, m) : mapRotationOffset(v, m));
+    }
+}
+
 // ---- the walker ----------------------------------------------------------------------------------
 struct RefSlot {
     std::string key;
@@ -110,6 +207,7 @@ struct Node {
 struct Walker {
     const DocumentLoader& loader;
     int maxDepth;
+    const EntityDefinitions* defs;
     std::vector<std::string> visited;
     std::vector<Node> out;
 
@@ -140,6 +238,7 @@ struct Walker {
         const Mat3 localRot = rotationFromAngles(e.angles);
         e.origin = xf.apply(e.origin);
         e.angles = anglesFromRotation(xf.rot * rotationFromAngles(e.angles));
+        mapOffsetKeys(e, xf.lin, defs);
         const bool mirrored = xf.lin.det() < 0;
         for (auto& b : e.brushes) {
             for (auto& v : b.vertices) v = xf.apply(v);
@@ -206,8 +305,9 @@ struct Walker {
     }
 };
 
-std::vector<Node> walkAll(const Document& root, const DocumentLoader& loader, int maxDepth, const std::string& rootPath) {
-    Walker w{loader, maxDepth, {}, {}};
+std::vector<Node> walkAll(const Document& root, const DocumentLoader& loader, int maxDepth, const std::string& rootPath,
+                          const EntityDefinitions* definitions) {
+    Walker w{loader, maxDepth, definitions, {}, {}};
     if (!rootPath.empty()) w.visited.push_back(normalizeAssetPath(rootPath));
     std::vector<const PrefabInstance*> chain;
     std::vector<std::string> names;
@@ -236,7 +336,7 @@ std::string normalizeAssetPath(const std::string& path) {
 std::vector<ResolvedEntity> resolvePrefabs(const Document& root, const DocumentLoader& loader,
                                             const ResolveOptions& opts, const std::string& rootPath) {
     std::vector<ResolvedEntity> out;
-    for (auto& n : walkAll(root, loader, opts.maxDepth, rootPath)) {
+    for (auto& n : walkAll(root, loader, opts.maxDepth, rootPath, opts.definitions)) {
         std::map<std::string, size_t> scopes;
         n.entity.refs.clear();
         for (const RefSlot& r : n.refs) {
@@ -250,7 +350,7 @@ std::vector<ResolvedEntity> resolvePrefabs(const Document& root, const DocumentL
 
 FlattenResult flattenForCompile(const Document& root, const DocumentLoader& loader, const FlattenOptions& opts,
                                 const std::string& rootPath) {
-    std::vector<Node> nodes = walkAll(root, loader, opts.maxDepth, rootPath);
+    std::vector<Node> nodes = walkAll(root, loader, opts.maxDepth, rootPath, opts.definitions);
     FlattenResult res;
 
     // index: full id path ("inst/inst/entity") -> node

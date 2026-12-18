@@ -8,6 +8,8 @@
 
 namespace core {
 
+struct EntityDefinitions;
+
 // Thrown for an actual inclusion cycle (A includes B includes A) or when
 // nesting exceeds maxDepth. NOT thrown for a "diamond": the same prefab
 // referenced twice from different places is fine and expected.
@@ -30,6 +32,8 @@ struct ResolvedEntity {
 
 struct ResolveOptions {
     int maxDepth = 16;
+    // the classes whose positionOffset / rotationOffset keys are transformed with the instance (null: they are copied as they are)
+    const EntityDefinitions* definitions = nullptr;
 };
 
 // Returns the parsed Document for `path` (paths are whatever scheme the
@@ -60,6 +64,8 @@ std::vector<ResolvedEntity> resolvePrefabs(const Document& root, const DocumentL
 struct FlattenOptions {
     int maxDepth = 16;
     std::string nameKey = "targetname";  // the keyvalue that holds an entity's own name
+    // the classes whose positionOffset / rotationOffset keys are transformed with the instance (null: they are copied as they are)
+    const EntityDefinitions* definitions = nullptr;
 };
 
 struct FlattenedEntity {

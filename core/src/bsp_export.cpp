@@ -81,10 +81,14 @@ bool prepareExport(const BspExportRequest& req, const ProgressFn& progress, cons
             if (!slot) slot = std::make_unique<Document>(documentFromJson(scene.readPrefabJson(key)));
             return *slot;
         };
-        FlattenResult flat = flattenForCompile(doc, loader, FlattenOptions{}, req.mapPath);
+        FlattenOptions flatOpts;
+        flatOpts.definitions = &scene.entityDefinitions();
+        FlattenResult flat = flattenForCompile(doc, loader, flatOpts, req.mapPath);
         for (auto& p : flat.problems) r.warnings.push_back(p);
         std::vector<ResolvedEntity> prefabs;
-        for (auto& e : resolvePrefabs(doc, loader, ResolveOptions{}, req.mapPath)) if (e.instancePath.size() > 1) prefabs.push_back(std::move(e));
+        ResolveOptions resOpts;
+        resOpts.definitions = &scene.entityDefinitions();
+        for (auto& e : resolvePrefabs(doc, loader, resOpts, req.mapPath)) if (e.instancePath.size() > 1) prefabs.push_back(std::move(e));
         const LightingClasses classes = scene.lightingClasses();
 
         BspInput in;

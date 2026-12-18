@@ -516,6 +516,8 @@ void MainWindow::loadEntityDefinitions() {
             return {};
         });
     }
+    if (prefabResolver_) prefabResolver_->setDefinitions(entityDefs_);   // DX.16c: offset keys follow the instance transforms
+    updatePrefabs();
 }
 
 void MainWindow::setupScene() {

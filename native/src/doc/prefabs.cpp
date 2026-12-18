@@ -242,6 +242,7 @@ std::shared_ptr<const InstanceExpansion> PrefabResolver::resolveOne(const Instan
     };
     core::ResolveOptions opts;
     opts.maxDepth = maxDepth_;
+    opts.definitions = defs_.get();
     try {
         out->entities = std::make_shared<const std::vector<core::ResolvedEntity>>(core::resolvePrefabs(one, loader, opts, rootPath));
     } catch (const std::exception& e) {
@@ -249,6 +250,12 @@ std::shared_ptr<const InstanceExpansion> PrefabResolver::resolveOne(const Instan
         out->entities = std::make_shared<const std::vector<core::ResolvedEntity>>();
     }
     return out;
+}
+
+void PrefabResolver::setDefinitions(std::shared_ptr<const core::EntityDefinitions> defs) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    defs_ = std::move(defs);
+    cache_.clear();   // every instance resolves again with the new definitions
 }
 
 std::shared_ptr<const Expansion> PrefabResolver::expand(const DocumentVersion& version) {

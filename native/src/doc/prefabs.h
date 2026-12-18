@@ -108,6 +108,10 @@ public:
     // the files it read are unchanged.
     std::shared_ptr<const Expansion> expand(const DocumentVersion& version);
 
+    // The class definitions whose positionOffset / rotationOffset keys are transformed with the instance (null: they are copied as they
+    // are). Setting it clears the cache, so every instance resolves again with the new definitions.
+    void setDefinitions(std::shared_ptr<const core::EntityDefinitions> defs);
+
     uint64_t resolveCount() const { return resolves_; }   // how many instances were resolved (not served from the cache); tests
 
 private:
@@ -119,6 +123,7 @@ private:
 
     PrefabLibrary& library_;
     int maxDepth_;
+    std::shared_ptr<const core::EntityDefinitions> defs_;  // held so the pointer passed to core stays valid
     std::mutex mutex_;                                     // one expansion at a time
     std::unordered_map<const InstanceNode*, Entry> cache_;
     std::atomic<uint64_t> resolves_{0};
