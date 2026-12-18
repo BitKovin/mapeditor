@@ -28,7 +28,13 @@ public:
     std::function<QMenu*(QtNodes::NodeId, QtNodes::PortType, QtNodes::PortIndex)> pinMenu;
     /// Adds the panel's own entries (add or remove a pin ...) to the menu of the node under the cursor.
     std::function<void(QMenu*, QtNodes::NodeId)> extendNodeMenu;
+    /// Adds the panel's own entries (Snap all to grid ...) to the canvas menu.
+    std::function<void(QMenu*)> extendSceneMenu;
+    /// Grid snapping: when off (or Alt held while dragging) nodes move freely.
+    bool snapEnabled = true;
     QtNodes::NodeId addEntry(const rgraph::PaletteEntry& e, QPointF scenePos);
+
+    QPointF snapNodePosition(QtNodes::NodeId nodeId, QPointF desiredTopLeft, Qt::KeyboardModifiers mods) const override;
 
 private:
     RGraphModel& model_;

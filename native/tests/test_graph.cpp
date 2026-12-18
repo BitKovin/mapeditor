@@ -12,6 +12,7 @@
 #include <QGraphicsView>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMouseEvent>
 #include <QMimeData>
 #include <QDropEvent>
 #include <QTest>
@@ -1423,8 +1424,13 @@ TEST_CASE("graph: a node dragged from the side list is placed at the drop point"
     const rgraph::Node* n = p.document().FindNode(g.toStdString());
     REQUIRE(n);
     CHECK(n->kind == "flow.delay");
-    CHECK(std::abs(n->x - 420) < 1.0);
-    CHECK(std::abs(n->y - 260) < 1.0);
+    {   // DX.14: the drop point snaps to the grid (the node lands on the nearest grid point of its anchor pin)
+        auto* sc = dynamic_cast<graph::GraphScene*>(p.findChild<QGraphicsView*>()->scene());
+        auto* rg = dynamic_cast<graph::RGraphModel*>(&sc->graphModel());
+        const QPointF want = graph::snapTopLeft(graph::layoutNode(*rg, rg->idOf(g.toStdString())), QPointF(420, 260));
+        CHECK(std::abs(n->x - want.x()) < 1.0);
+        CHECK(std::abs(n->y - want.y()) < 1.0);
+    }
     p.undo();
     CHECK(p.document().nodes.size() == before);
     CHECK(p.dropPaletteEntry(100000, QPointF()).isEmpty());
@@ -1845,4 +1851,301 @@ TEST_CASE("graph: casts are not listed twice for a selected entity") {
     }
     CHECK(hasName);
     CHECK(!hasCast);
+}
+
+// ---- DX.14: snapping keeps the wires straight ------------------------------------------------------------------------------------------
+
+namespace {
+
+// The scene y of the first Exec pin of a node in the given direction (0 when it has none).
+double execPinSceneY(graph::RGraphModel& model, QtNodes::NodeId id, bool input) {
+    const graph::NodeLayout L = graph::layoutNode(model, id);
+    const auto& v = input ? L.in : L.out;
+    for (const auto& s : v) if (s.exec) return model.nodeData(id, QtNodes::NodeRole::Position).toPointF().y() + s.pos.y();
+    return 0.0;
+}
+
+bool onGrid(double v) { return std::abs(v / 13.0 - std::round(v / 13.0)) < 1e-6; }
+
+} // namespace
+
+TEST_CASE("graph snap: snapTopLeft puts the exec pins of different header heights on one grid line") {
+    graph::GraphPanel p;
+    p.resize(1100, 700);
+    p.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&p));
+    const QString start = p.addNode("event.start");
+    const QString custom = p.addNode("event.custom", {{"params", "value:int32"}});
+    REQUIRE(!start.isEmpty());
+    REQUIRE(!custom.isEmpty());
+    auto* view = p.findChild<QGraphicsView*>();
+    REQUIRE(view);
+    auto* scene = dynamic_cast<graph::GraphScene*>(view->scene());
+    REQUIRE(scene);
+    auto* rg = dynamic_cast<graph::RGraphModel*>(&scene->graphModel());
+    REQUIRE(rg);
+    const QtNodes::NodeId startId = rg->idOf(start.toStdString());
+    const QtNodes::NodeId customId = rg->idOf(custom.toStdString());
+    const graph::NodeLayout ls = graph::layoutNode(*rg, startId);
+    const graph::NodeLayout lc = graph::layoutNode(*rg, customId);
+    REQUIRE(ls.headerH != lc.headerH);   // a one-line header and a subtitle header
+    // snapped from nearby heights (the two anchors sit 14 apart, so these heights put both on the same grid line):
+    // the exec pins end at exactly the same scene y, a multiple of the grid
+    const QPointF ts = graph::snapTopLeft(ls, QPointF(100, 100));
+    const QPointF tc = graph::snapTopLeft(lc, QPointF(100, 90));
+    CHECK(onGrid(ts.x()));
+    CHECK(onGrid(tc.x()));
+    const double ys = ts.y() + graph::anchorOffset(ls).y();
+    const double yc = tc.y() + graph::anchorOffset(lc).y();
+    CHECK(ys == yc);
+    CHECK(onGrid(ys));
+    // a Note keeps its corner on the grid
+    const QString note = p.addNode("util.comment");
+    REQUIRE(!note.isEmpty());
+    const graph::NodeLayout ln = graph::layoutNode(*rg, rg->idOf(note.toStdString()));
+    REQUIRE(ln.shape == graph::NodeLayout::Shape::Note);
+    const QPointF tn = graph::snapTopLeft(ln, QPointF(100, 100));
+    CHECK(onGrid(tn.x()));
+    CHECK(onGrid(tn.y()));
+}
+
+TEST_CASE("graph snap: dragging a node snaps its exec pin to the grid; Alt keeps the exact position") {
+    graph::GraphPanel p;
+    p.resize(1100, 700);
+    p.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&p));
+    p.addNode("event.start");
+    const QString branch = p.addNode("flow.branch", {}, QPointF(220, 0));
+    REQUIRE(!branch.isEmpty());
+    auto* view = p.findChild<QGraphicsView*>();
+    REQUIRE(view);
+    auto* scene = dynamic_cast<graph::GraphScene*>(view->scene());
+    REQUIRE(scene);
+    auto* rg = dynamic_cast<graph::RGraphModel*>(&scene->graphModel());
+    REQUIRE(rg);
+    const QtNodes::NodeId branchId = rg->idOf(branch.toStdString());
+    view->fitInView(scene->itemsBoundingRect().adjusted(-60, -60, 60, 60), Qt::KeepAspectRatio);
+    QCoreApplication::processEvents();
+    const auto nodePos = [&](QtNodes::NodeId id) { return rg->nodeData(id, QtNodes::NodeRole::Position).toPointF(); };
+    const auto pressPoint = [&](QtNodes::NodeId id) {   // on the title, clear of the pins
+        const QPointF pos = nodePos(id);
+        return view->mapFromScene(pos + QPointF(scene->nodeGeometry().size(id).width() / 2.0, 10.0));
+    };
+    // a plain drag: the exec pin ends on the grid
+    const QPoint from = pressPoint(branchId);
+    QTest::mouseMove(view->viewport(), from);
+    QTest::mousePress(view->viewport(), Qt::LeftButton, Qt::NoModifier, from);
+    for (int i = 1; i <= 6; ++i) { QTest::mouseMove(view->viewport(), from + QPoint(7 * i, 5 * i)); QCoreApplication::processEvents(); }
+    QTest::mouseRelease(view->viewport(), Qt::LeftButton, Qt::NoModifier, from + QPoint(42, 30));
+    QCoreApplication::processEvents();
+    CHECK(onGrid(execPinSceneY(*rg, branchId, true)));
+    // the same drag with Alt: the node keeps the exact unsnapped position
+    const QPointF before = nodePos(branchId);
+    const QPoint from2 = pressPoint(branchId);
+    const QPoint to2 = from2 + QPoint(37, 23);
+    QTest::mouseMove(view->viewport(), from2);
+    QTest::mousePress(view->viewport(), Qt::LeftButton, Qt::NoModifier, from2);
+    QCoreApplication::processEvents();
+    for (int i = 1; i <= 6; ++i) {   // QTest::mouseMove carries no modifiers: send the Alt moves by hand
+        const QPoint at = from2 + QPoint(37 * i / 6, 23 * i / 6);
+        QMouseEvent me(QEvent::MouseMove, at, view->viewport()->mapToGlobal(at), Qt::NoButton, Qt::LeftButton, Qt::AltModifier);
+        QApplication::sendEvent(view->viewport(), &me);
+        QCoreApplication::processEvents();
+    }
+    QTest::mouseRelease(view->viewport(), Qt::LeftButton, Qt::AltModifier, to2);
+    QCoreApplication::processEvents();
+    const QPointF expected = before + (view->mapToScene(to2) - view->mapToScene(from2));
+    const QPointF after = nodePos(branchId);
+    CHECK(std::abs(after.x() - expected.x()) < 1e-6);
+    CHECK(std::abs(after.y() - expected.y()) < 1e-6);
+}
+
+TEST_CASE("graph snap: dragging two selected nodes keeps their relative offset") {
+    graph::GraphPanel p;
+    p.resize(1100, 700);
+    p.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&p));
+    const QString a = p.addNode("event.start");
+    const QString b = p.addNode("flow.branch", {}, QPointF(220, 0));
+    REQUIRE(!a.isEmpty());
+    REQUIRE(!b.isEmpty());
+    auto* view = p.findChild<QGraphicsView*>();
+    auto* scene = dynamic_cast<graph::GraphScene*>(view->scene());
+    auto* rg = dynamic_cast<graph::RGraphModel*>(&scene->graphModel());
+    const QtNodes::NodeId aId = rg->idOf(a.toStdString());
+    const QtNodes::NodeId bId = rg->idOf(b.toStdString());
+    view->fitInView(scene->itemsBoundingRect().adjusted(-60, -60, 60, 60), Qt::KeepAspectRatio);
+    QCoreApplication::processEvents();
+    const auto nodePos = [&](QtNodes::NodeId id) { return rg->nodeData(id, QtNodes::NodeRole::Position).toPointF(); };
+    const auto pressPoint = [&](QtNodes::NodeId id) {
+        const QPointF pos = nodePos(id);
+        return view->mapFromScene(pos + QPointF(scene->nodeGeometry().size(id).width() / 2.0, 10.0));
+    };
+    // select both: click the first, Ctrl-click the second
+    const QPoint pa = pressPoint(aId), pb = pressPoint(bId);
+    QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, pa);
+    QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::ControlModifier, pb);
+    QCoreApplication::processEvents();
+    CHECK(scene->selectedItems().size() == 2);
+    const QPointF offsetBefore = nodePos(bId) - nodePos(aId);
+    // drag the first one: both move by the same diff
+    const QPoint to = pa + QPoint(39, 27);
+    QTest::mouseMove(view->viewport(), pa);
+    QTest::mousePress(view->viewport(), Qt::LeftButton, Qt::NoModifier, pa);
+    for (int i = 1; i <= 5; ++i) { QTest::mouseMove(view->viewport(), pa + QPoint(39 * i / 5, 27 * i / 5)); QCoreApplication::processEvents(); }
+    QTest::mouseRelease(view->viewport(), Qt::LeftButton, Qt::NoModifier, to);
+    QCoreApplication::processEvents();
+    const QPointF offsetAfter = nodePos(bId) - nodePos(aId);
+    CHECK(std::abs(offsetAfter.x() - offsetBefore.x()) < 1e-6);
+    CHECK(std::abs(offsetAfter.y() - offsetBefore.y()) < 1e-6);
+}
+
+TEST_CASE("graph snap: a node made from a dragged exec wire lands with its exec input level") {
+    graph::GraphPanel p;
+    p.resize(1100, 700);
+    p.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&p));
+    const QString start = p.addNode("event.start");
+    REQUIRE(!start.isEmpty());
+    rgraph::PaletteEntry branch;
+    for (const rgraph::PaletteEntry& e : p.library().Palette(p.document())) if (e.kind == "flow.branch") { branch = e; break; }
+    REQUIRE(!branch.kind.empty());
+    auto* view = p.findChild<QGraphicsView*>();
+    auto* scene = dynamic_cast<graph::GraphScene*>(view->scene());
+    auto* rg = dynamic_cast<graph::RGraphModel*>(&scene->graphModel());
+    const QtNodes::NodeId startId = rg->idOf(start.toStdString());
+    const QString guid = p.addConnectedNode(branch, startId, QtNodes::PortType::Out, 0, QPointF(400, 300));
+    REQUIRE(!guid.isEmpty());
+    CHECK(p.document().wires.size() == 1);
+    const QtNodes::NodeId branchId = rg->idOf(guid.toStdString());
+    // the new node's exec input sits at exactly the source exec output's scene y
+    CHECK(execPinSceneY(*rg, startId, false) == execPinSceneY(*rg, branchId, true));
+    // and it sits right of the source, x on the grid
+    const double x = rg->nodeData(branchId, QtNodes::NodeRole::Position).toPointF().x();
+    CHECK(onGrid(x));
+    CHECK(x > rg->nodeData(startId, QtNodes::NodeRole::Position).toPointF().x());
+}
+
+TEST_CASE("graph snap: straighten levels a three-node exec chain in one undo step") {
+    graph::GraphPanel p;
+    p.resize(1100, 700);
+    p.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&p));
+    const QString a = p.addNode("event.start");
+    const QString b = p.addNode("flow.delay", {}, QPointF(220, 0));
+    const QString c = p.addNode("flow.delay", {}, QPointF(440, 0));
+    REQUIRE(!a.isEmpty());
+    REQUIRE(!b.isEmpty());
+    REQUIRE(!c.isEmpty());
+    REQUIRE(p.connectPins(a, "Then", b, "In"));
+    REQUIRE(p.connectPins(b, "Done", c, "In"));
+    auto* view = p.findChild<QGraphicsView*>();
+    auto* scene = dynamic_cast<graph::GraphScene*>(view->scene());
+    auto* rg = dynamic_cast<graph::RGraphModel*>(&scene->graphModel());
+    const QtNodes::NodeId aId = rg->idOf(a.toStdString());
+    const QtNodes::NodeId bId = rg->idOf(b.toStdString());
+    const QtNodes::NodeId cId = rg->idOf(c.toStdString());
+    // crooked, off-grid heights
+    rg->setNodeData(aId, QtNodes::NodeRole::Position, QPointF(0, 37));
+    rg->setNodeData(bId, QtNodes::NodeRole::Position, QPointF(220, 91));
+    rg->setNodeData(cId, QtNodes::NodeRole::Position, QPointF(440, 149));
+    for (QGraphicsItem* it : scene->items())
+        if (auto* n = qgraphicsitem_cast<QtNodes::NodeGraphicsObject*>(it)) n->setSelected(true);
+    REQUIRE(p.canvasKey(Qt::Key_Q, Qt::NoModifier));
+    // both wires end level
+    CHECK(execPinSceneY(*rg, aId, false) == execPinSceneY(*rg, bId, true));
+    CHECK(execPinSceneY(*rg, bId, false) == execPinSceneY(*rg, cId, true));
+    // one undo restores the crooked heights
+    p.undo();
+    CHECK(rg->nodeData(bId, QtNodes::NodeRole::Position).toPointF().y() == 91);
+    CHECK(rg->nodeData(cId, QtNodes::NodeRole::Position).toPointF().y() == 149);
+}
+
+TEST_CASE("graph snap: opening a graph keeps off-grid positions; Snap all to grid is one undo step") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString path = dir.filePath("snap.rgraph.json");
+    {
+        graph::GraphPanel p;
+        p.resize(1100, 700);
+        p.show();
+        REQUIRE(QTest::qWaitForWindowExposed(&p));
+        const QString a = p.addNode("event.start");
+        const QString b = p.addNode("flow.branch", {}, QPointF(220, 0));
+        REQUIRE(!a.isEmpty());
+        REQUIRE(!b.isEmpty());
+        auto* scene = dynamic_cast<graph::GraphScene*>(p.findChild<QGraphicsView*>()->scene());
+        auto* rg = dynamic_cast<graph::RGraphModel*>(&scene->graphModel());
+        rg->setNodeData(rg->idOf(a.toStdString()), QtNodes::NodeRole::Position, QPointF(13.7, 97.3));
+        rg->setNodeData(rg->idOf(b.toStdString()), QtNodes::NodeRole::Position, QPointF(211.4, 149.8));
+        QString err;
+        REQUIRE_MESSAGE(p.saveFile(path, &err), err.toStdString());
+    }
+    graph::GraphPanel q;
+    q.resize(1100, 700);
+    q.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&q));
+    QString err;
+    REQUIRE_MESSAGE(q.openFile(path, &err), err.toStdString());
+    const rgraph::Node* na = nullptr;
+    const rgraph::Node* nb = nullptr;
+    for (const rgraph::Node& n : q.document().nodes) {
+        if (n.kind == "event.start") na = &n;
+        if (n.kind == "flow.branch") nb = &n;
+    }
+    REQUIRE(na != nullptr);
+    REQUIRE(nb != nullptr);
+    // loading keeps the off-grid positions exactly
+    CHECK(na->x == 13.7);
+    CHECK(na->y == 97.3);
+    CHECK(nb->x == 211.4);
+    CHECK(nb->y == 149.8);
+    // Snap all to grid moves them onto the grid ...
+    auto* scene = dynamic_cast<graph::GraphScene*>(q.findChild<QGraphicsView*>()->scene());
+    auto* rg = dynamic_cast<graph::RGraphModel*>(&scene->graphModel());
+    const graph::NodeLayout la = graph::layoutNode(*rg, rg->idOf(na->guid));
+    const graph::NodeLayout lb = graph::layoutNode(*rg, rg->idOf(nb->guid));
+    const QPointF ta = graph::snapTopLeft(la, QPointF(13.7, 97.3));
+    const QPointF tb = graph::snapTopLeft(lb, QPointF(211.4, 149.8));
+    q.snapAllToGrid();
+    CHECK(na->x == ta.x());
+    CHECK(na->y == ta.y());
+    CHECK(nb->x == tb.x());
+    CHECK(nb->y == tb.y());
+    // ... and one undo restores the loaded positions
+    q.undo();
+    CHECK(na->x == 13.7);
+    CHECK(na->y == 97.3);
+    CHECK(nb->x == 211.4);
+    CHECK(nb->y == 149.8);
+}
+
+TEST_CASE("graph snap: with snapping off a drag keeps the exact position") {
+    graph::GraphPanel p;
+    p.resize(1100, 700);
+    p.show();
+    REQUIRE(QTest::qWaitForWindowExposed(&p));
+    p.setSnapEnabled(false);
+    CHECK(!p.snapEnabled());
+    p.addNode("event.start");
+    const QString branch = p.addNode("flow.branch", {}, QPointF(220, 0));
+    REQUIRE(!branch.isEmpty());
+    auto* view = p.findChild<QGraphicsView*>();
+    auto* scene = dynamic_cast<graph::GraphScene*>(view->scene());
+    auto* rg = dynamic_cast<graph::RGraphModel*>(&scene->graphModel());
+    const QtNodes::NodeId branchId = rg->idOf(branch.toStdString());
+    view->fitInView(scene->itemsBoundingRect().adjusted(-60, -60, 60, 60), Qt::KeepAspectRatio);
+    QCoreApplication::processEvents();
+    const QPointF before = rg->nodeData(branchId, QtNodes::NodeRole::Position).toPointF();
+    const QPoint from = view->mapFromScene(before + QPointF(scene->nodeGeometry().size(branchId).width() / 2.0, 10.0));
+    const QPoint to = from + QPoint(41, 29);
+    QTest::mouseMove(view->viewport(), from);
+    QTest::mousePress(view->viewport(), Qt::LeftButton, Qt::NoModifier, from);
+    for (int i = 1; i <= 5; ++i) { QTest::mouseMove(view->viewport(), from + QPoint(41 * i / 5, 29 * i / 5)); QCoreApplication::processEvents(); }
+    QTest::mouseRelease(view->viewport(), Qt::LeftButton, Qt::NoModifier, to);
+    QCoreApplication::processEvents();
+    const QPointF expected = before + (view->mapToScene(to) - view->mapToScene(from));
+    const QPointF after = rg->nodeData(branchId, QtNodes::NodeRole::Position).toPointF();
+    CHECK(std::abs(after.x() - expected.x()) < 1e-6);
+    CHECK(std::abs(after.y() - expected.y()) < 1e-6);
 }

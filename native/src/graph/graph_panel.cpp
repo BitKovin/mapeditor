@@ -13,6 +13,7 @@
 #include <QtNodes/internal/NodeGraphicsObject.hpp>
 #include <QtNodes/internal/UndoCommands.hpp>
 
+#include <QAction>
 #include <QApplication>
 #include <QMouseEvent>
 #include <QKeyEvent>
@@ -170,6 +171,21 @@ void GraphPanel::buildUi() {
     })->setToolTip(tr("Save the graph and put a logic_graph entity that runs it into the level"));
     button(tr("Group"), [this] { groupSelection(); })->setToolTip(tr("Collapse the selected nodes into one Subgraph node"));
     button(tr("Ungroup"), [this] { ungroupSelection(); })->setToolTip(tr("Expand the selected Subgraph node"));
+    snapAction_ = new QAction(tr("Snap"), this);
+    snapAction_->setCheckable(true);
+    snapAction_->setChecked(snapEnabled_);
+    snapAction_->setToolTip(tr("Snap nodes to the grid (hold Alt while dragging for a free position)"));
+    connect(snapAction_, &QAction::toggled, this, [this](bool on) {
+        snapEnabled_ = on;
+        if (scene_) scene_->snapEnabled = on;
+        if (rememberSnap) rememberSnap(on);
+    });
+    {
+        auto* b = new QToolButton(this);
+        b->setDefaultAction(snapAction_);
+        b->setToolTip(snapAction_->toolTip());
+        bar->addWidget(b);
+    }
     chip_ = new QPushButton(this);
     chip_->setFlat(true);
     chip_->setCursor(Qt::PointingHandCursor);
@@ -218,6 +234,7 @@ void GraphPanel::buildUi() {
         QtNodes::StyleCollection::setGraphicsViewStyle(gv);
     }
     view_ = new QtNodes::GraphicsView(split);
+    view_->setGridSteps(look::kGrid, 8.0 * look::kGrid);   // the grid a node snaps to
     new GraphMiniMap(view_);
     hint_ = new QLabel(view_);
     hint_->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -319,7 +336,17 @@ void GraphPanel::rebuildScene() {
     scene_->openCategory = [this] { QString c; fullPalette(&c); return c; };
     scene_->onChosen = [this](const rgraph::PaletteEntry& e, QPointF pos) { placeEntry(e, pos); };
     scene_->pinMenu = [this](QtNodes::NodeId n, QtNodes::PortType t, QtNodes::PortIndex i) { return pinMenu(n, t, i); };
-    scene_->extendNodeMenu = [this](QMenu* m, QtNodes::NodeId n) { addPinActions(m, n); addAlignActions(m); };
+    scene_->extendNodeMenu = [this](QMenu* m, QtNodes::NodeId n) {
+        addPinActions(m, n);
+        addAlignActions(m);
+        m->addSeparator();
+        connect(m->addAction(tr("Straighten")), &QAction::triggered, this, [this] { straightenSelection(); });
+    };
+    scene_->extendSceneMenu = [this](QMenu* m) {
+        m->addSeparator();
+        connect(m->addAction(tr("Snap all to grid")), &QAction::triggered, this, [this] { snapAllToGrid(); });
+    };
+    scene_->snapEnabled = snapEnabled_;
     view_->setScene(scene_.get());
     view_->viewport()->installEventFilter(this);   // clicks on the constants of nodes (editConstantAt)
     view_->installEventFilter(this);   // Home, F, C and the held B, D, S keys
@@ -853,6 +880,81 @@ void GraphPanel::alignSelection(Edge edge) {
         QtNodes::MoveNodeCommand::beginMove();
         scene_->undoStack().push(new QtNodes::MoveNodeCommand(scene_.get(), std::unordered_set<QtNodes::NodeId>{s.first}, diff));
     }
+    if (snapEnabled_) {   // snap after aligning, in the same undo step: equal shapes stay aligned on the grid
+        for (const auto& s : sel) {
+            const QPointF cur = scene_->graphModel().nodeData(s.first, QtNodes::NodeRole::Position).toPointF();
+            const QPointF tgt = snapTopLeft(layoutNode(*model_, s.first), cur);
+            if (std::abs(tgt.x() - cur.x()) < 0.01 && std::abs(tgt.y() - cur.y()) < 0.01) continue;
+            QtNodes::MoveNodeCommand::beginMove();
+            scene_->undoStack().push(new QtNodes::MoveNodeCommand(scene_.get(), std::unordered_set<QtNodes::NodeId>{s.first}, tgt - cur));
+        }
+    }
+    scene_->undoStack().endMacro();
+}
+
+// ---- snapping -------------------------------------------------------------------------------------------------------------------------
+
+void GraphPanel::setSnapEnabled(bool on) {
+    snapEnabled_ = on;
+    if (snapAction_) { QSignalBlocker b(snapAction_); snapAction_->setChecked(on); }
+    if (scene_) scene_->snapEnabled = on;
+}
+
+void GraphPanel::snapNewNode(QtNodes::NodeId id) {
+    if (!snapEnabled_ || id == QtNodes::InvalidNodeId) return;
+    const QPointF cur = model_->nodeData(id, QtNodes::NodeRole::Position).toPointF();
+    model_->setNodeData(id, QtNodes::NodeRole::Position, snapTopLeft(layoutNode(*model_, id), cur));
+}
+
+void GraphPanel::straightenSelection() {
+    std::vector<QtNodes::NodeId> ids;
+    for (QGraphicsItem* it : scene_->selectedItems())
+        if (auto* n = qgraphicsitem_cast<QtNodes::NodeGraphicsObject*>(it)) ids.push_back(n->nodeId());
+    std::sort(ids.begin(), ids.end(), [this](QtNodes::NodeId a, QtNodes::NodeId b) {
+        return model_->nodeData(a, QtNodes::NodeRole::Position).toPointF().x() < model_->nodeData(b, QtNodes::NodeRole::Position).toPointF().x();
+    });
+    // the anchor input of each node: the first connected Exec input, else the first connected input
+    std::vector<std::pair<QtNodes::NodeId, int>> anchors;   // node, input port index
+    for (QtNodes::NodeId id : ids) {
+        const NodeLayout L = layoutNode(*model_, id);
+        const auto connected = [&](size_t i) { return !model_->connections(id, QtNodes::PortType::In, static_cast<QtNodes::PortIndex>(i)).empty(); };
+        int anchor = -1;
+        for (size_t i = 0; i < L.in.size(); ++i) if (L.in[i].exec && connected(i)) { anchor = static_cast<int>(i); break; }
+        if (anchor < 0) for (size_t i = 0; i < L.in.size(); ++i) if (connected(i)) { anchor = static_cast<int>(i); break; }
+        if (anchor >= 0) anchors.push_back({id, anchor});
+    }
+    if (anchors.empty()) { status_->setText(tr("Straighten: select nodes with a wire into them")); return; }
+    // one undo step; the moves apply one after another, so a node whose source is another selected node sees its new position
+    scene_->undoStack().beginMacro(tr("Straighten"));
+    for (const auto& a : anchors) {
+        const QtNodes::NodeId id = a.first;
+        const NodeLayout L = layoutNode(*model_, id);
+        const QtNodes::ConnectionId c = *model_->connections(id, QtNodes::PortType::In, static_cast<QtNodes::PortIndex>(a.second)).begin();
+        const QPointF srcPin = model_->nodeData(c.outNodeId, QtNodes::NodeRole::Position).toPointF()
+                               + scene_->nodeGeometry().portPosition(c.outNodeId, QtNodes::PortType::Out, c.outPortIndex);
+        const QPointF anchorPin = model_->nodeData(id, QtNodes::NodeRole::Position).toPointF() + L.in[a.second].pos;
+        QtNodes::MoveNodeCommand::beginMove();
+        scene_->undoStack().push(new QtNodes::MoveNodeCommand(scene_.get(), std::unordered_set<QtNodes::NodeId>{id}, QPointF(0, srcPin.y() - anchorPin.y())));
+    }
+    scene_->undoStack().endMacro();
+}
+
+void GraphPanel::snapAllToGrid() {
+    std::vector<std::pair<QtNodes::NodeId, QPointF>> moves;
+    for (QGraphicsItem* it : scene_->items()) {
+        auto* n = qgraphicsitem_cast<QtNodes::NodeGraphicsObject*>(it);
+        if (!n) continue;
+        const QPointF cur = model_->nodeData(n->nodeId(), QtNodes::NodeRole::Position).toPointF();
+        const QPointF tgt = snapTopLeft(layoutNode(*model_, n->nodeId()), cur);
+        if (std::abs(tgt.x() - cur.x()) > 0.01 || std::abs(tgt.y() - cur.y()) > 0.01)
+            moves.push_back({n->nodeId(), tgt - cur});
+    }
+    if (moves.empty()) return;
+    scene_->undoStack().beginMacro(tr("Snap all to grid"));
+    for (const auto& m : moves) {
+        QtNodes::MoveNodeCommand::beginMove();
+        scene_->undoStack().push(new QtNodes::MoveNodeCommand(scene_.get(), std::unordered_set<QtNodes::NodeId>{m.first}, m.second));
+    }
     scene_->undoStack().endMacro();
 }
 
@@ -1335,6 +1437,24 @@ QString GraphPanel::addConnectedNodeImpl(const rgraph::PaletteEntry& entry, QtNo
         }
         if (draggedIsOutput) connectPins(QString::fromStdString(fromGuid), QString::fromStdString(dragged.name), QString::fromStdString(fresh.guid), QString::fromStdString(pin));
         else connectPins(QString::fromStdString(fresh.guid), QString::fromStdString(pin), QString::fromStdString(fromGuid), QString::fromStdString(dragged.name));
+        // The wire lands straight: the connected pin takes exactly the scene y of the source pin; the node sits a grid gap
+        // right of the source (downstream) or to its left (upstream), x on the grid. Part of the same undo step.
+        if (freshId != QtNodes::InvalidNodeId) {
+            const auto freshPins = model_->pinsOf(freshId, draggedIsOutput);   // the new node's pin: an input when the source is an output
+            QtNodes::PortIndex freshIdx = QtNodes::InvalidPortIndex;
+            for (size_t i = 0; i < freshPins.size(); ++i)
+                if (freshPins[i].name == pin) { freshIdx = static_cast<QtNodes::PortIndex>(i); break; }
+            const NodeLayout fl = layoutNode(*model_, freshId);
+            const auto& row = draggedIsOutput ? fl.in : fl.out;
+            if (freshIdx != QtNodes::InvalidPortIndex && freshIdx < row.size()) {
+                const QPointF srcPos = model_->nodeData(node, QtNodes::NodeRole::Position).toPointF();
+                const QPointF srcPin = srcPos + scene_->nodeGeometry().portPosition(node, type, index);
+                double x = draggedIsOutput ? srcPos.x() + scene_->nodeGeometry().size(node).width() + 4.0 * look::kGrid
+                                           : srcPos.x() - 4.0 * look::kGrid - fl.size.width();
+                x = std::round(x / look::kGrid) * look::kGrid;
+                model_->setNodeData(freshId, QtNodes::NodeRole::Position, QPointF(x, srcPin.y() - row[freshIdx].pos.y()));
+            }
+        }
     }
     return QString::fromStdString(fresh.guid);
 }
@@ -1384,6 +1504,7 @@ bool GraphPanel::canvasKey(int key, Qt::KeyboardModifiers mods) {
         case Qt::Key_Home: frameAll(); return true;
         case Qt::Key_F: frameSelection(); return true;
         case Qt::Key_C: return !commentSelection().isEmpty();
+        case Qt::Key_Q: straightenSelection(); return true;
         default: return false;
     }
 }
@@ -1406,6 +1527,7 @@ QString GraphPanel::insertReroute(QtNodes::ConnectionId c, QPointF scenePos) {
     QString guid;
     if (doc_->nodes.size() == before + 1) {
         guid = QString::fromStdString(doc_->nodes.back().guid);
+        snapNewNode(model_->idOf(guid.toStdString()));
         const std::string in = from.IsExec() ? "In" : "In", out = from.IsExec() ? "Then" : "Out";
         connectPins(QString::fromStdString(fromGuid), QString::fromStdString(from.name), guid, QString::fromStdString(in));
         connectPins(guid, QString::fromStdString(out), QString::fromStdString(toGuid), QString::fromStdString(to.name));
@@ -1599,6 +1721,7 @@ QString GraphPanel::placeEntryImpl(const rgraph::PaletteEntry& entry, QPointF sc
     scene_->addEntry(e, scenePos);
     if (doc_->nodes.size() != before + 1) return QString();
     const std::string guid = doc_->nodes.back().guid;
+    snapNewNode(model_->idOf(guid));
     if (e.kind == "entity.ref") {   // named after the entity, like the pipette does
         EntityInfo info;
         info.levelId = QString::fromStdString(e.props["id"]);
@@ -1617,6 +1740,7 @@ QString GraphPanel::placeEntryImpl(const rgraph::PaletteEntry& entry, QPointF sc
             const QtNodes::NodeId nid = model_->idOf(guid);
             scene_->addEntry(r, scenePos + QPointF(-200, nid != QtNodes::InvalidNodeId ? 40 : 0));
             ref = doc_->nodes.back().guid;
+            snapNewNode(model_->idOf(ref));
             EntityInfo info;
             info.levelId = QString::fromStdString(id);
             info.levelClass = QString::fromStdString(lclass);

@@ -270,6 +270,9 @@ public:
      */
     virtual QMenu *createStdMenu(QPointF const scenePos);
 
+    /// The top-left a dragged node should take when it would be at `desiredTopLeft` (grid snapping; the default keeps it).
+    virtual QPointF snapNodePosition(NodeId const nodeId, QPointF const desiredTopLeft, Qt::KeyboardModifiers const mods) const { Q_UNUSED(nodeId); Q_UNUSED(mods); return desiredTopLeft; }
+
     /**
      * @brief Creates the menu when a group is selected.
      * @param groupGo reference to the GroupGraphicsObject related to the selected group.

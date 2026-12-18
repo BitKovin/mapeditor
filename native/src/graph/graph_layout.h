@@ -23,6 +23,7 @@ namespace look {
 constexpr double kHeader = 24.0;      // one-line header
 constexpr double kHeader2 = 38.0;     // header with a subtitle line
 constexpr double kRow = 26.0;         // pin row pitch
+constexpr double kGrid = kRow / 2.0;  // the canvas grid a node snaps to (13)
 constexpr double kRowsTop = 3.0;      // gap between header and the first row
 constexpr double kRowsBottom = 5.0;   // gap below the last row
 constexpr double kPinInset = 16.0;    // pin centre from the node edge
@@ -73,6 +74,13 @@ struct NodeLayout {
 };
 
 NodeLayout layoutNode(const RGraphModel& model, QtNodes::NodeId id);
+
+/// The point of a node that snaps to the grid, in node coordinates: the first Exec input pin, else the first Exec output,
+/// else the first input pin, else the first output pin; for a Note (comment box) and a node without pins: (0, 0).
+QPointF anchorOffset(const NodeLayout& layout);
+/// Snapped top-left for a node whose layout is `layout` and whose top-left would be `topLeft`:
+/// x = round(topLeft.x / grid) * grid;  y = round((topLeft.y + a.y) / grid) * grid - a.y   (a = anchorOffset)
+QPointF snapTopLeft(const NodeLayout& layout, QPointF topLeft, double grid = look::kGrid);
 
 // QtNodes geometry backed by layoutNode.
 class GraphNodeGeometry : public QtNodes::AbstractNodeGeometry {

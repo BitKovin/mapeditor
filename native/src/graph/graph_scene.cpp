@@ -43,7 +43,13 @@ QMenu* GraphScene::createSceneMenu(QPointF scenePos) {
         else addEntry(e, scenePos);
     });
     palette->focusSearch();
+    if (extendSceneMenu) extendSceneMenu(menu);
     return menu;
+}
+
+QPointF GraphScene::snapNodePosition(QtNodes::NodeId nodeId, QPointF desiredTopLeft, Qt::KeyboardModifiers mods) const {
+    if (!snapEnabled || (mods & Qt::AltModifier)) return desiredTopLeft;
+    return snapTopLeft(layoutNode(model_, nodeId), desiredTopLeft);
 }
 
 QMenu* GraphScene::createStdMenu(QPointF scenePos) {

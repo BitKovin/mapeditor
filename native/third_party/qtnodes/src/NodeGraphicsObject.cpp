@@ -209,6 +209,7 @@ void NodeGraphicsObject::mousePressEvent(QGraphicsSceneMouseEvent *event)
 {
     // Position updates from setup or undo must not count as a drag.
     nodeScene()->_nodeDrag = false;
+    _snapDrag = false;
 
     // A new press starts a new drag. Its moves must not merge into an earlier undo step.
     MoveNodeCommand::beginMove();
@@ -224,6 +225,7 @@ void NodeGraphicsObject::mousePressEvent(QGraphicsSceneMouseEvent *event)
 
     AbstractNodeGeometry &geometry = nodeScene()->nodeGeometry();
 
+    bool portHit = false;
     for (PortType portToCheck : {PortType::In, PortType::Out}) {
         QPointF nodeCoord = sceneTransform().inverted().map(event->scenePos());
 
@@ -231,6 +233,8 @@ void NodeGraphicsObject::mousePressEvent(QGraphicsSceneMouseEvent *event)
 
         if (portIndex == InvalidPortIndex)
             continue;
+
+        portHit = true;
 
         auto const &connected = _graphModel.connections(_nodeId, portToCheck, portIndex);
 
@@ -287,6 +291,11 @@ void NodeGraphicsObject::mousePressEvent(QGraphicsSceneMouseEvent *event)
         }
     }
 
+    // Remember where this drag started (not on a port, not while resizing), so mouseMoveEvent can snap the node.
+    _snapDrag = !portHit && !_nodeState.resizing();
+    _pressScenePos = event->scenePos();
+    _pressNodePos = pos();
+
     QGraphicsObject::mousePressEvent(event);
 
     if (isSelected()) {
@@ -341,9 +350,19 @@ void NodeGraphicsObject::mouseMoveEvent(QGraphicsSceneMouseEvent *event)
         if (event->lastPos() != event->pos()) {
             auto diff = event->pos() - event->lastPos();
 
+            // Grid snapping: the node takes the position the scene asks for (snapNodePosition), computed from the
+            // press so the snap does not accumulate; the other selected nodes move by the same diff.
+            if (_snapDrag && nodeScene()) {
+                auto const currentPos = _graphModel.nodeData<QPointF>(_nodeId, NodeRole::Position);
+                auto const desired = _pressNodePos + (event->scenePos() - _pressScenePos);
+                auto const target = nodeScene()->snapNodePosition(_nodeId, desired, event->modifiers());
+                diff = target - currentPos;
+            }
+
             // The model moves the nodes, the scene follows its signals.
             // itemChange() then moves the connections of each moved node.
-            nodeScene()->undoStack().push(new MoveNodeCommand(nodeScene(), diff));
+            if (!qFuzzyIsNull(diff.x()) || !qFuzzyIsNull(diff.y()))
+                nodeScene()->undoStack().push(new MoveNodeCommand(nodeScene(), diff));
 
             if (nodeScene()->groupingEnabled()) {
                 if (auto nodeGroup = _nodeGroup.lock(); nodeGroup) {

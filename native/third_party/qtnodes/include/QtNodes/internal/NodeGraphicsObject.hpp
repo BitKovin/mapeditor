@@ -112,6 +112,11 @@ private:
 
     bool _locked;
 
+    // The press that a node drag started from: scene position and node top-left, for grid snapping in mouseMoveEvent.
+    bool _snapDrag = false;
+    QPointF _pressScenePos;
+    QPointF _pressNodePos;
+
     // The group that the node joins at the release.
     QPointer<GroupGraphicsObject> _possibleGroup;
     QRectF _originalGroupSize;

@@ -48,6 +48,9 @@ public:
 
     BasicGraphicsScene *getNodeScene() { return nodeScene(); }
 
+    /// The two grid steps the background is drawn with (scene units); defaults 15 / 150.
+    void setGridSteps(double fine, double coarse) { _fineGridStep = fine; _coarseGridStep = coarse; viewport()->update(); }
+
 public Q_SLOTS:
     void scaleUp();
 
@@ -114,6 +117,8 @@ private:
     QPoint _panLast;
     QPoint _panStart;
     ScaleRange _scaleRange;
+    double _fineGridStep = 15.0;
+    double _coarseGridStep = 150.0;
 
     QLineEdit *_labelEdit = nullptr;
     NodeId _editingNodeId = InvalidNodeId;

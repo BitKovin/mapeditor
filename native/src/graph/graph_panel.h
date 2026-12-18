@@ -17,6 +17,7 @@
 #include <functional>
 #include <memory>
 
+class QAction;
 class QLabel;
 class QPushButton;
 class QLineEdit;
@@ -106,6 +107,8 @@ public:
     bool eventFilter(QObject* watched, QEvent* event) override;
     void showEvent(QShowEvent* event) override;
     QString placeEntryImpl(const rgraph::PaletteEntry& e, QPointF scenePos);
+    /// Moves a freshly placed node onto the grid (when snapping is on); the node must exist (its layout decides the anchor).
+    void snapNewNode(QtNodes::NodeId id);
     QString addConnectedNodeImpl(const rgraph::PaletteEntry& e, QtNodes::NodeId node, QtNodes::PortType type, QtNodes::PortIndex index, QPointF scenePos);
     /// Palette entries that have a pin a wire from/to this port could use (the dragged-pin search).
     std::vector<rgraph::PaletteEntry> entriesFor(QtNodes::NodeId node, QtNodes::PortType type, QtNodes::PortIndex index, QString* openCategory = nullptr) const;
@@ -170,6 +173,12 @@ public:
     /// Set by the host: a script_api.json the user picked for this folder ("" = none), and how to remember a new pick.
     std::function<QString()> apiFileSetting;
     std::function<void(const QString&)> rememberApiFile;
+    /// Set by the host: whether nodes snap to the grid (the "Snap" toggle), and how to remember a new setting.
+    std::function<bool()> snapSetting;
+    std::function<void(bool)> rememberSnap;
+    /// Grid snapping of node placements and drags (default on); the tool bar toggle and the host set it.
+    bool snapEnabled() const { return snapEnabled_; }
+    void setSnapEnabled(bool on);
     /// Saves, then asks the host to place the entity. False when the graph has errors or no host is attached.
     bool placeInLevelNow(QString* error = nullptr);
     QString filePath() const { return path_; }
@@ -194,6 +203,11 @@ public:
     /// "Add pin" / "Remove last pin" for the nodes that have a count (Sequence, Switch, Parallel); one undo step each.
     void addPinActions(QMenu* menu, QtNodes::NodeId node);
     void addAlignActions(QMenu* menu);   // Align left / right / top / bottom for two or more selected nodes
+    /// Straightens the selection: each node with a wire into it moves vertically so its anchor input pin is level with the
+    /// source pin (one undo step, "Straighten"). Q on the canvas or the node menu.
+    void straightenSelection();
+    /// Every node onto the grid (one undo step, "Snap all to grid").
+    void snapAllToGrid();
     enum class Edge { Left, Right, Top, Bottom };
     /// Moves the selected nodes so their `edge` lines up (one undo step).
     void alignSelection(Edge edge);
@@ -274,6 +288,8 @@ private:
     std::map<std::string, unsigned long long> trace_;   // node guid -> times it ran in the last traced run
     QString path_;
     bool dirty_ = false;
+    bool snapEnabled_ = true;   // nodes snap to the grid when placed and dragged (Alt while dragging = free position)
+    QAction* snapAction_ = nullptr;   // the tool bar toggle
     bool busy_ = false;   // programmatic changes (no feedback loops between selection, source view and forms)
     int heldKey_ = 0;   // B, D or S held on the canvas: the next click on empty ground places Branch, Delay or Sequence
     std::vector<rgraph::Diagnostic> entityFaults_;   // entities the nodes point at that the level no longer has

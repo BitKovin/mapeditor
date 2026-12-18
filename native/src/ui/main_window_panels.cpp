@@ -102,6 +102,9 @@ void MainWindow::createToolDocks() {
     };
     graphPanel_->apiFileSetting = [this, apiKey] { return settings() ? settings()->value(apiKey()).toString() : QString(); };
     graphPanel_->rememberApiFile = [this, apiKey](const QString& p) { if (settings()) settings()->setValue(apiKey(), p); };
+    graphPanel_->snapSetting = [this] { return settings() ? settings()->value(QStringLiteral("graph/snap"), true).toBool() : true; };
+    graphPanel_->rememberSnap = [this](bool on) { if (settings()) settings()->setValue(QStringLiteral("graph/snap"), on); };
+    graphPanel_->setSnapEnabled(graphPanel_->snapSetting());
     graphPanel_->levelName = [this] {   // maps/e1m1.map.json -> e1m1 (the game names the level after its file)
         if (!document_ || document_->path.empty()) return QString();
         QString base = QFileInfo(QString::fromStdString(document_->path)).fileName();

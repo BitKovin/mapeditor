@@ -608,12 +608,12 @@ void GraphicsView::drawBackground(QPainter *painter, const QRectF &r)
     QPen pfine(flowViewStyle.FineGridColor, 1.0);
 
     painter->setPen(pfine);
-    drawGrid(15);
+    drawGrid(_fineGridStep);
 
     QPen p(flowViewStyle.CoarseGridColor, 1.0);
 
     painter->setPen(p);
-    drawGrid(150);
+    drawGrid(_coarseGridStep);
 }
 
 void GraphicsView::showEvent(QShowEvent *event)

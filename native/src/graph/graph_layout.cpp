@@ -309,6 +309,24 @@ NodeLayout layoutNode(const RGraphModel& model, NodeId id) {
     return L;
 }
 
+QPointF anchorOffset(const NodeLayout& L) {
+    if (L.shape == NodeLayout::Shape::Note) return QPointF(0, 0);
+    const auto firstExecIn = std::find_if(L.in.begin(), L.in.end(), [](const PinSlot& s) { return s.exec; });
+    const auto firstExecOut = std::find_if(L.out.begin(), L.out.end(), [](const PinSlot& s) { return s.exec; });
+    if (firstExecIn != L.in.end()) return firstExecIn->pos;
+    if (firstExecOut != L.out.end()) return firstExecOut->pos;
+    if (!L.in.empty()) return L.in.front().pos;
+    if (!L.out.empty()) return L.out.front().pos;
+    return QPointF(0, 0);
+}
+
+QPointF snapTopLeft(const NodeLayout& L, QPointF topLeft, double grid) {
+    const QPointF a = anchorOffset(L);
+    const double x = std::round(topLeft.x() / grid) * grid;
+    const double y = std::round((topLeft.y() + a.y()) / grid) * grid - a.y();
+    return QPointF(x, y);
+}
+
 // ---- geometry -------------------------------------------------------------------------------------------------------------------------
 
 GraphNodeGeometry::GraphNodeGeometry(RGraphModel& model) : AbstractNodeGeometry(model), model_(model) {}
