@@ -62,6 +62,8 @@ private:
 
     // row builders
     QWidget* rowWidget(const tools::DetailsRow& row, QWidget* editor, QWidget* trailing = nullptr);
+    // DX.16b: the ghost preview rows (Preview checkbox, Progress slider) below the typed rows; nothing when the selection has no offset class.
+    void addOffsetRows(QVBoxLayout* v, QWidget* parent);
     QWidget* makeRow(const tools::DetailsRow& row);
     QWidget* numberEdit(const tools::DetailsRow& row, const std::string& text, const std::function<void(double)>& commit, const QString& name);
     QWidget* vecEdit(const tools::DetailsRow& row);

@@ -61,6 +61,7 @@
 #include "ui/app_actions.h"
 #include "ui/input_probe.h"
 #include "ui/mesh_display.h"
+#include "ui/offset_ghost.h"
 
 class QSettings;
 class QVulkanInstance;
@@ -764,6 +765,15 @@ public:
     // UV lock (REQUIREMENTS 8): on = textures stay on the faces when brushes or their vertices are transformed. Kept in the user settings ("edit/uvLock").
     bool uvLock() const { return uvLock_; }
     void setUvLock(bool on);
+    // DX.16b: the ghost preview of the open pose of a selected entity whose class has offset keys. The flag is kept in the settings ("view/offsetPreview");
+    // the setters only refresh the overlays (the Details panel keeps its slider drag).
+    bool offsetPreview() const { return offsetPreview_; }
+    void setOffsetPreview(bool on);
+    double offsetProgress() const { return offsetProgress_; }
+    void setOffsetProgress(double t);   // clamped to 0..1
+    // The ghost of the selection now: empty unless the preview is on and exactly one entity is the subject of the selection (all items name the same
+    // entityId, none inside a prefab instance) and its class has an offset key.
+    Ghost offsetGhostNow() const;
     void setEditorPrefs(const tools::EditorPrefs& prefs);
     // Reads game_profile.json and the entity definitions again (after the profile was edited, or its files changed): the scene's texture and relief
     // environment, the picker's class boxes, the Place panel. A malformed profile is reported and the previous one stays.
@@ -991,6 +1001,8 @@ private:
     std::optional<LastOperation> lastOp_;
     std::map<std::string, std::vector<std::string>> textureLists_;   // used when there are no settings (tests)
     bool uvLock_ = true;   // textures stay on the faces when brushes are moved, rotated, scaled or their vertices are dragged
+    bool offsetPreview_ = true;    // DX.16b: show the ghost preview of the open pose ("view/offsetPreview")
+    double offsetProgress_ = 1.0;  // DX.16b: progress of the ghost preview's move (0 = closed, 1 = open)
     std::map<std::string, std::string> selectionSets_;   // used when there are no settings (tests): key -> JSON
     std::map<std::string, std::string> bookmarks_;   // used when there are no settings (tests): key -> JSON
     HideDialog* hideDialog_ = nullptr;

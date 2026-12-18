@@ -22,6 +22,7 @@
 #include <QMimeData>
 #include <QProcess>
 #include <QPushButton>
+#include <QSlider>
 #include <QLocale>
 #include <QScrollArea>
 #include <QStatusBar>
@@ -32,6 +33,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -45,6 +47,7 @@
 #include "tools/properties.h"
 #include "ui/asset_picker.h"
 #include "ui/main_window.h"
+#include "ui/offset_ghost.h"
 
 namespace native::ui {
 
@@ -154,6 +157,43 @@ void DetailsPanel::rebuild() {
     build();
 }
 
+// DX.16b: the "Preview" checkbox and the "Progress" slider below the typed rows, when the selected entity's class has a positionOffset /
+// rotationOffset key. The controls only call the window's setters (which refresh the overlays); the panel is not rebuilt, so the slider keeps its drag.
+void DetailsPanel::addOffsetRows(QVBoxLayout* v, QWidget* parent) {
+    const doc::SelRef* sel = win_.selection().primary();
+    if (!sel || sel->entityId.empty() || !sel->instancePath.empty() || !win_.document() || !win_.entityDefinitions()) return;
+    const int ei = win_.document()->findEntity(sel->entityId);
+    if (ei < 0) return;
+    const core::EntClass* cls = win_.entityDefinitions()->find(win_.document()->entities[static_cast<size_t>(ei)]->typed.classname);
+    const OffsetKeys keys = offsetKeysOf(cls);
+    if (keys.position.empty() && keys.rotation.empty()) return;
+    const auto row = [parent](const QString& label, QWidget* editor) {
+        auto* w = new QWidget(parent);
+        auto* h = new QHBoxLayout(w);
+        h->setContentsMargins(0, 0, 0, 0);
+        h->setSpacing(4);
+        auto* l = new QLabel(label, w);
+        l->setFixedWidth(kLabelWidth);
+        l->setToolTip(label);
+        l->setMinimumHeight(20);
+        h->addWidget(l, 0, Qt::AlignTop);
+        h->addWidget(editor, 1);
+        return w;
+    };
+    auto* check = new QCheckBox(parent);
+    check->setObjectName(QStringLiteral("offsetPreview"));
+    check->setChecked(win_.offsetPreview());
+    QObject::connect(check, &QCheckBox::toggled, this, [this](bool on) { win_.setOffsetPreview(on); });
+    v->addWidget(row(QStringLiteral("Preview"), check));
+    auto* slider = new QSlider(Qt::Horizontal, parent);
+    slider->setObjectName(QStringLiteral("offsetProgress"));
+    slider->setRange(0, 100);
+    slider->setValue(static_cast<int>(std::lround(win_.offsetProgress() * 100.0)));
+    slider->setToolTip(QStringLiteral("Progress of the move: 0 = closed, 100 = open (the engine's lerp and slerp)"));
+    QObject::connect(slider, &QSlider::valueChanged, this, [this](int value) { win_.setOffsetProgress(value / 100.0); });
+    v->addWidget(row(QStringLiteral("Progress"), slider));
+}
+
 void DetailsPanel::build() {
     const std::shared_ptr<const doc::DocumentVersion> d = win_.document();
     const doc::SelRef* sel = win_.selection().primary();
@@ -200,6 +240,7 @@ void DetailsPanel::build() {
         v->addWidget(l);
     }
     for (const tools::DetailsRow& row : form_.rows) v->addWidget(makeRow(row));
+    addOffsetRows(v, content);   // DX.16b: the ghost preview controls of a selected entity whose class has offset keys
     v->addStretch(1);
     scroll_->setWidget(content);   // the old form is deleted
 }

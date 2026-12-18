@@ -133,6 +133,7 @@ MainWindow::MainWindow(const Services& services, QWidget* parent) : QMainWindow(
     QSettings* st = services_.settings;
     if (st) prefs_ = tools::prefsFromJson(st->value("prefs/editor").toString().toStdString());
     if (st) uvLock_ = st->value("edit/uvLock", true).toBool();
+    if (st) offsetPreview_ = st->value("view/offsetPreview", true).toBool();   // DX.16b
     if (st) for (const QString& c : st->value("edit/recentAddClasses").toStringList()) recentAddClasses_.push_back(c.toStdString());
     if (st && services_.forceViewports == 0) {
         const QByteArray geom = st->value(kGeometry).toByteArray();
@@ -754,6 +755,43 @@ void MainWindow::refreshOutline() {
     refreshOverlays();
 }
 
+// ---- ghost preview of the open pose (DX.16b) ----------------------------------------------------------------------------------------
+
+void MainWindow::setOffsetPreview(bool on) {
+    if (offsetPreview_ == on) return;
+    offsetPreview_ = on;
+    if (settings()) settings()->setValue(QStringLiteral("view/offsetPreview"), on);
+    refreshOverlays();
+}
+
+void MainWindow::setOffsetProgress(double t) {
+    t = std::clamp(t, 0.0, 1.0);
+    if (offsetProgress_ == t) return;
+    offsetProgress_ = t;
+    refreshOverlays();
+}
+
+Ghost MainWindow::offsetGhostNow() const {
+    Ghost ghost;
+    if (!offsetPreview_ || !document_ || !selection_) return ghost;
+    const std::vector<doc::SelRef>& sel = selection_->items();
+    if (sel.empty()) return ghost;
+    const std::string id = sel[0].entityId;
+    if (id.empty()) return ghost;
+    for (const doc::SelRef& r : sel)
+        if (r.entityId != id || !r.instancePath.empty()) return ghost;   // several entities or one inside a prefab instance: no ghost
+    const int ei = document_->findEntity(id);
+    if (ei < 0) return ghost;
+    const auto& node = *document_->entities[static_cast<size_t>(ei)];
+    const core::EntClass* cls = entityDefs_ ? entityDefs_->find(node.typed.classname) : nullptr;
+    if (!cls) return ghost;
+    const OffsetKeys keys = offsetKeysOf(cls);
+    if (keys.position.empty() && keys.rotation.empty()) return ghost;
+    core::Entity e = node.typed;   // the brushes live in the nodes, not in typed.brushes
+    for (const auto& b : node.brushes) e.brushes.push_back(b->brush);
+    return offsetGhost(e, cls, scene::classBoxes(entityDefs_.get()), offsetProgress_);
+}
+
 // ---- entity overlays and size labels (T3.6) ----------------------------------------------------------------------------------------
 
 void MainWindow::refreshOverlays() {
@@ -775,6 +813,9 @@ void MainWindow::refreshOverlays() {
     render::EntityOverlay overlay = render::buildEntityOverlay(*picker_->snapshot(), selection_->items(), entityDefs_.get(), opt);
     const std::vector<render::LineVertex> faceFills = meshFaceFills();   // DX.19a: the tinted faces of mesh mode ride the overlay's translucent fills
     overlay.fills.insert(overlay.fills.end(), faceFills.begin(), faceFills.end());
+    const Ghost ghost = offsetGhostNow();   // DX.16b: the open-pose ghost of the selected moving entity rides the overlay too
+    overlay.lines.insert(overlay.lines.end(), ghost.lines.begin(), ghost.lines.end());
+    overlay.fills.insert(overlay.fills.end(), ghost.fills.begin(), ghost.fills.end());
     services_.renderThread->setEntityOverlay(std::make_shared<const render::EntityOverlay>(std::move(overlay)));
     for (size_t i = 0; i < panels_.size(); ++i) refreshSizeLabels(i);
     refreshGizmos();
