@@ -134,3 +134,93 @@ offset keys, prefab rework, dropdown key, mesh display and operations panel.
 
 Every item is a Shell-file port with a known source, so each fits the executor flow (spec in `native_rewrite/specs`, one Qwen job,
 build + offscreen tests); PG.1's measurement and PG.3's design are mine.
+
+## 6. Second pass (2026-12-19): the rule is "native has no feature the web editor had"
+
+The user's rule: the native editor is the **evolution** of the web editor, so nothing the Shell can do may be missing. That makes
+every item the earlier checklist called "replaced" or "decided" a thing to **re-confirm**, and it makes the Shell's *tests* a list of
+behaviours to check. The second pass used: the Shell menus (`app.ts`), the whole key handler of `viewport.ts`, the action list of
+`state/actions.ts` (every exported function), all Shell test names (1027) against the native tests, the old REQUIREMENTS / DESIGN /
+NEXT_STEPS "open" lists, and the 13 checklist's G1-G9.
+
+### 6.1 More Shell features missing in native [V]
+
+| ID | Gap | Shell | Native now | Size |
+|---|---|---|---|---|
+| **PG.13** | **Frame all (F)** and a header button; (the natural twin) **Frame selection** | `viewport.ts` `frameAll()`, header button, menu *View > Frame all [F]*, the camera's `frame(min,max)` | the camera has `frame()` but only `main_window_document.cpp:643` calls it, once, after opening a map. No action, key or button. Very noticeable in a big map | small |
+| **PG.14** | **Named layout presets**: *Save layout preset...*, *Layout presets* list, *Delete layout preset*, **Reset layout** | `app.ts` menu *View*, `layoutPresets()` | the dock state is restored at start (ADS) and 1/2/4-viewport arrangements exist (`view.layout`), but no named presets, no delete and **no way back to the default layout** after a panel was lost | small |
+| **PG.15** | **Entity icons in Place**: the isometric class box per entity class (lifted class colour), so the list is a picture, not text | `placePanel.ts`, `groupPreview.ts`, the "icon box" maths in `entityBox` tests | colour swatch and box size (08 T4.4 deviation, never closed) | small-medium |
+| **PG.16** | **Entity angle handle**: drag the tip of the direction arrow in the viewport to set `angles` | `viewport.ts` `entityHandleMove`, the `angle` drag kind | 13 lists G2 as done (T13.2); confirm it works for every entity class with a direction and that the handle shows while hovering | verify |
+| **PG.17** | **View cube / axis widget** | not in the Shell (13 G5 is a native plan item) | not built, needs an overlay (ask) | medium |
+
+### 6.2 Decided earlier, to re-confirm now that the rule is "no feature missing"
+
+| Item | Earlier decision | What to ask |
+|---|---|---|
+| **Terrain tool and panel** (sculpt, paint, brush size keys `[` `]`, panel) | 13 G3: not ported, "terrain will be replaced" | Still skipped? The data model (`tools/terrain`) and a stash with the WIP exist |
+| Ghost while dragging from Place (PG.12) | waits for an overlay pass | approve (DX.16b already added the overlay path) |
+| Core-bake performance settings | replaced by the RT viewport | fine unless the Lit export bake needs the same controls |
+| Single instance of the editor | not implemented (G7) | optional |
+
+### 6.3 Shell behaviours the native tests do not mention (a test-port pass, "PG.T")
+
+Of 1027 Shell test names, 770 have no native test with the same words. Most of those are Core / model behaviours covered by the
+Core C++ tests under different names, so this is a **list to check, not a list of bugs**. The ones that describe editor behaviour
+and deserve a native test (or a look) because a regression would be felt:
+
+- **Origin gizmo** (`originGizmo`): click the origin square to edit the origin alone, arrows then move only the origin (brushes stay), Esc leaves origin editing but keeps the entity selected (native has `transform.leave_origin`; the other four rules unverified).
+- **Hide rules and the eye** (`hideRules`, `outlinerEye`): a ray goes through a hidden trigger class to what is behind it; a cut wall whose subtractor is hidden is skipped; the selection drops what got hidden; the eye of a brush row is locked when its entity is hidden or a rule hides it; rules are a view setting (no undo step).
+- **Select inside / touching** (`selectVolume`): touching uses the real shape, not the bounding box; reports "nothing matches".
+- **Auto func_detail** (`instanceActions`): a mesh edit that makes a worldspawn brush concave moves it into a new `func_detail`, the selection follows at every drag step and returns when convex again; "Make entity" origin = centre of the bounds of all selected brushes; "Move to world" refuses when already there.
+- **Instances** (`instanceActions`): rotate / scale of an instance writes angles / scale; grab moves only the origin; `modelscale_vec` is written, merged and dropped at `1 1 1`; spawn names are unique; rename refuses bad characters and says why.
+- **Texture keys** (`surfaceInspector`, `instanceActions`): Shift+arrows shift U/V on **every face of a selected brush**, Alt is 8x finer, Ctrl+Shift scales, Shift+PgUp/PgDn rotates, step fields change the step, invalid steps are ignored; typing a texture name and Enter applies at once; re-applying the same texture is **not** an undo step.
+- **Placement** (`entityBox`): entities rest on a floor, hang from a ceiling, sit against a wall; snap first, then offset, so the box still touches; Quake box conversion for `.ent` classes.
+- **Prefab from selection** (`prefabize`): refs between selected entities are kept, targets outside are dropped, the selection becomes one instance at the pivot.
+- **Level panel** (`levelSettings`): every key `levelSettingsOf` reads has a field (a test that fails when Core learns a key the panel lacks); values clamped, whole numbers where needed.
+- **Sky** (`sky`): face orientation of the six faces, "names: skyboxes end in cube" (the engine loads `env/<last part>`), the sky behind the geometry only with Auto sky and a skybox chosen. Part of PG.2.
+- **Face drag** (`faceDrag`): refuses to pass the opposite side, drags a corner shared by 3+ faces by re-intersecting planes, keeps the texture where it was on the neighbours.
+- **Store** (`store`): a drag is **one** history entry; an edit after undo drops the redo branch; a rejected update rolls back; pivot = origin for dynamic / point entities and bounds centre for structural brushes.
+- **Settings** (`settings`): dirty / clean tracking across undo and save, assets-relative path joining, "adds the extension once and refuses names that could leave the folder".
+
+Method: for each bullet write a native test next to the existing one (the executor flow does this per item), keep the Shell sentence as
+the test name so the next audit is a plain diff.
+
+### 6.4 Not in the Shell either, but the evolved editor should have them (found by searching native; **[N]**, confidence = "not found by grep")
+
+Grouped by how much the user is likely to feel them. Items already planned elsewhere carry their id.
+
+**Selection and visibility**
+- Isolate / **Hide unselected** (the Shell hides only the selection), a **selection filter** (brushes only / entities only / faces only), **Select by texture** ("everything with this texture"), **Select linked** (entity and everything it targets, and what targets it), undo / redo of the **selection** alone, circle / lasso select (13 G6).
+- Texture **Find and replace** across the map (and the "textures used / unused / missing" list: `texgroup_editor` has a per-group list only).
+
+**Transform and construction**
+- **Transform orientation** (world / local / face normal / view) for the gizmo and G / R / S; **temporary pivot** and *Set origin to pivot* (Scythe items in REQUIREMENTS §3); a **3D cursor** as a pivot and placement point.
+- **Array / clone with offset** and radial array (REQUIREMENTS §7 "Spin, array": later), **mirror copy** (mirror the selection and keep both), **paste in place** (same coordinates) and paste at the cursor, **align / distribute** objects, vertex-to-vertex snapping while moving whole brushes (native snaps to the grid and to other brushes' faces only where `brush_ops` says so: check).
+- Auto-UV for a whole brush: **box / cylindrical / spherical projection** (DESIGN §9), hold-and-drag path selection and knife points inside a face (REQUIREMENTS §7 "not built").
+
+**Entities and logic**
+- **Light handles**: drag the radius / cone angle in the viewport (NEXT_STEPS: "not done"); IES / light functions.
+- Copy / paste of **keyvalues** between entities, an entity **I/O or links panel** (what targets what, with click to jump), **map notes** (comments pinned in the level).
+- **Model and sound browsers** (DESIGN §8: model / sound / prefab tabs; native has Prefabs and Entities only), audio preview.
+
+**Viewing**
+- **Link / sync viewports** (camera follows another), **scale figure** (player silhouette), pointer **coordinates** under the cursor, a **walk mode** with collision and gravity, navmesh preview, an x-ray view of the selection, a screenshot action (the `--screenshot` flag exists only on the command line).
+
+**Files and checks**
+- **Revert to saved**, **autosave and recovery** (DX.9), the **problem checker** (DX.10: duplicate `targetname`, missing texture, missing model, unreachable entity, leaks), **play from the camera position**, **export selection only / cordon** (compile a region), backup file on save.
+
+### 6.5 Things the old docs list as open and neither editor has
+
+Patch natural UV (waits for patches), lightmap UV editing (PG.10), classic IBSP (13 G8), VRAM budget and texture residency,
+brush contents (triggers, water, clip) in the export, the Scythe wish-list items "block tool with Ctrl = flip grid to camera" and
+"Shift = place on wall" (confirm they exist in the box tool), "blockout materials", "Select edge ring", "convert selection between
+element types" (confirm: mesh grow / shrink and `mesh.element` exist).
+
+### 6.6 Updated priority (replaces §5 where they differ)
+
+1. PG.1 (drag lag), PG.13 (Frame all / selection), PG.2 (skybox picker), PG.7 (pipette), PG.14 (layout presets and Reset layout), PG.6 (face layout).
+2. PG.3 coplanar multi-face drag, PG.4 / PG.5 texture properties wall preview, PG.8 Surface panel details, PG.15 Place icons.
+3. **PG.T** test-port pass in slices of one Shell test file each (cheap with the executor, finds real regressions).
+4. PG.9, PG.11, PG.12, PG.16, the [S] list of §4.2.
+5. §6.4 in the order of the groups (selection and visibility first, files and checks next: DX.9 and DX.10 are already specified).
+6. Decide with the user: terrain (6.2) and the ghost.
