@@ -36,6 +36,7 @@
 
 #include "doc/prefabs.h"
 #include "doc/selection.h"
+#include "graph/graph_info.h"
 #include "tools/asset_picker_model.h"
 #include "tools/properties.h"
 #include "ui/asset_picker.h"
@@ -568,6 +569,96 @@ QWidget* DetailsPanel::makeRow(const tools::DetailsRow& row) {
                 e->setToolTip(assetFullPath(root, qs(row.value)));
             }
             return w;
+        }
+        case RowKind::Graph: {
+            // The graph key (DX.8a): the asset field plus Choose… (a .rgraph.json of the game folder), Open (the graph editor) and a
+            // status line under the row.
+            auto* e = new QLineEdit(qs(row.value));
+            e->setObjectName(objectNameOf(row));
+            e->setMinimumWidth(40);
+            e->setEnabled(!row.readOnly);
+            e->setAcceptDrops(true);
+            e->installEventFilter(this);   // a file dropped from Explorer fills the field; right-click adds the asset menu
+            const tools::DetailsRow r = row;
+            QObject::connect(e, &QLineEdit::editingFinished, e, [this, r, e] {
+                if (e->text().toStdString() == r.value) return;
+                tools::EditValue v;
+                v.text = e->text().toStdString();
+                apply(r.edit, v);
+            });
+            QWidget* reset = nullptr;
+            if (row.reset.kind != tools::DetailsEdit::Kind::None) {
+                auto* b = new QPushButton(QStringLiteral("\u21BA"));
+                b->setObjectName(QStringLiteral("reset:") + qs(row.label));
+                b->setFixedWidth(24);
+                b->setToolTip(qs(row.resetLabel));
+                b->setEnabled(row.resettable);
+                QObject::connect(b, &QPushButton::clicked, b, [this, r] { apply(r.reset, {}); });
+                reset = b;
+            }
+            auto* choose = new QToolButton;
+            choose->setText(QStringLiteral("Choose\u2026"));
+            choose->setObjectName(QStringLiteral("choose:") + qs(row.label));
+            choose->setToolTip(QStringLiteral("Pick a .rgraph.json of the game folder"));
+            QObject::connect(choose, &QToolButton::clicked, choose, [this, r, e] {
+                AssetPicker picker(qs(win_.assetsRoot()), {".rgraph.json"}, e->text(), this);
+                if (picker.exec() != QDialog::Accepted) return;
+                const QString chosen = picker.chosen();
+                if (chosen.isEmpty() || chosen == e->text()) return;
+                e->setText(chosen);
+                tools::EditValue v;
+                v.text = chosen.toStdString();
+                apply(r.edit, v);   // one undo step
+            });
+            auto* open = new QToolButton;
+            open->setText(QStringLiteral("Open"));
+            open->setObjectName(QStringLiteral("open:") + qs(row.label));
+            open->setToolTip(QStringLiteral("Open the graph in the graph editor"));
+            {
+                std::error_code ec;
+                const bool exists = !row.value.empty() && std::filesystem::is_regular_file(std::filesystem::path(win_.assetsRoot()) / row.value, ec);
+                open->setEnabled(exists);
+            }
+            QObject::connect(open, &QToolButton::clicked, open, [this, r] { win_.openGraph(r.value); });
+            auto* trailing = new QWidget;
+            auto* tl = new QHBoxLayout(trailing);
+            tl->setContentsMargins(0, 0, 0, 0);
+            tl->setSpacing(2);
+            tl->addWidget(choose);
+            tl->addWidget(open);
+            if (reset) tl->addWidget(reset);
+            QWidget* w = rowWidget(row, e, trailing);
+            // The missing mark and the path tooltip, like the asset row (set after rowWidget copied the label tooltip).
+            const std::string root = win_.assetsRoot();
+            if (!tools::assetExists(root, row.value)) {
+                e->setProperty("missing", true);
+                e->setStyleSheet(QStringLiteral("QLineEdit { border: 1px solid #d0473f; }"));
+                e->setToolTip(QStringLiteral("File not found in ") + qs(root));
+            } else if (!row.value.empty()) {
+                e->setToolTip(assetFullPath(root, qs(row.value)));
+            }
+            // The status line under the row.
+            auto* status = dimLabel(QString());
+            status->setObjectName(QStringLiteral("graphStatus:") + qs(row.label));
+            if (row.value.empty()) {
+                status->setText(QStringLiteral("No graph chosen: Choose\u2026 picks one"));
+                e->setProperty("needsGraph", true);
+            } else {
+                std::vector<std::string> values;   // the "graph" keyvalues of the level (the graph module does not read the document)
+                if (const auto d = win_.document())
+                    for (const auto& ent : d->entities) {
+                        const auto it = ent->typed.keyvalues.find("graph");
+                        if (it != ent->typed.keyvalues.end()) values.push_back(it->second);
+                    }
+                status->setText(qs(graph::graphStatusText(graph::graphInfo(std::filesystem::path(root), row.value), graph::graphUsers(values, row.value))));
+            }
+            auto* box = new QWidget;
+            auto* vb = new QVBoxLayout(box);
+            vb->setContentsMargins(0, 0, 0, 0);
+            vb->setSpacing(0);
+            vb->addWidget(w);
+            vb->addWidget(status);
+            return box;
         }
         case RowKind::Real:
         case RowKind::Integer: {

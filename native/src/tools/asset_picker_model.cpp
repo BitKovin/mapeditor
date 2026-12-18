@@ -73,7 +73,14 @@ std::vector<std::string> listAssets(const std::filesystem::path& root, const std
         if (!d.is_regular_file()) continue;
         const std::optional<std::string> rel = relativeUnder(root, d.path());
         if (!rel || rel->empty()) continue;
-        if (!wanted.empty() && std::find(wanted.begin(), wanted.end(), lower(d.path().extension().string())) == wanted.end()) continue;
+        // The extensions match as case-insensitive suffixes of the file name, so ".rgraph.json" works (its extension() is ".json").
+        if (!wanted.empty()) {
+            const std::string name = lower(d.path().filename().string());
+            const bool matched = std::any_of(wanted.begin(), wanted.end(), [&name](const std::string& w) {
+                return name.size() >= w.size() && name.compare(name.size() - w.size(), w.size(), w) == 0;
+            });
+            if (!matched) continue;
+        }
         // The search matches the relative path without its extension ("models/a.obj" does not contain "b" through ".obj").
         std::string stem = *rel;
         const size_t dot = stem.find_last_of('.');

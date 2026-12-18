@@ -9,6 +9,7 @@
 #include <QStatusBar>
 
 #include <cmath>
+#include <filesystem>
 
 #include "core/entdef.h"
 #include "doc/selection.h"
@@ -259,5 +260,38 @@ void MainWindow::addSelectionToGraph() {
     graphDock_->toggleView(true);
     graphDock_->setAsCurrentTab();
     graphPanel_->referenceSelected();
+}
+
+bool MainWindow::openGraph(const std::string& rel) {
+    if (!graphPanel_ || !graphDock_) return false;
+    if (assetsRoot_.empty()) {
+        statusBar()->showMessage(QStringLiteral("Open a game folder first"), 5000);
+        return false;
+    }
+    std::error_code ec;
+    const std::filesystem::path full = std::filesystem::path(assetsRoot_) / QString::fromStdString(rel).toStdString();
+    if (rel.empty() || !std::filesystem::is_regular_file(full, ec)) {
+        statusBar()->showMessage(QString::fromStdString(rel + " is not in the game folder " + assetsRoot_), 5000);
+        return false;
+    }
+    if (graphPanel_->dirty()) {
+        if (graphPanel_->filePath().isEmpty()) {   // unsaved and without a file: it would be lost
+            statusBar()->showMessage(QStringLiteral("Save the open graph first"), 5000);
+            return false;
+        }
+        QString err;
+        if (!graphPanel_->saveFile(graphPanel_->filePath(), &err)) {
+            if (!err.isEmpty()) statusBar()->showMessage(err, 6000);
+            return false;
+        }
+    }
+    graphDock_->toggleView(true);
+    QString err;
+    if (!graphPanel_->openFile(QString::fromStdString(full.string()), &err)) {
+        if (!err.isEmpty()) statusBar()->showMessage(err, 6000);
+        return false;
+    }
+    statusBar()->showMessage(QString::fromStdString("Opened " + rel), 5000);
+    return true;
 }
 } // namespace native::ui

@@ -22,7 +22,8 @@ std::optional<std::string> gameRelative(const std::filesystem::path& root, const
 // True when `value` is empty or names a regular file under root (root / value). False when root is empty and value is not.
 bool assetExists(const std::filesystem::path& root, const std::string& value);
 
-// Every file under root (recursive, folders whose name starts with '.' skipped) whose extension is in `exts` (case-insensitive;
+// Every file under root (recursive, folders whose name starts with '.' skipped) whose file name ends with one of `exts` (case-insensitive suffix, so
+// ".rgraph.json" works;
 // empty = all) and whose relative path contains `search` (case-insensitive, the extension not part of the match; empty = all);
 // relative '/' paths sorted case-insensitively; at most `limit` entries.
 std::vector<std::string> listAssets(const std::filesystem::path& root, const std::vector<std::string>& exts,

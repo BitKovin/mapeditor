@@ -190,6 +190,11 @@ DetailsRow typedRow(const core::EntKey& k, const core::Entity& e, bool ro) {
             r.assetType = k.type;
             r.assetKey = k.key;
             return r;
+        case FieldKind::Graph:
+            r.kind = RowKind::Graph;
+            r.assetType = k.type;
+            r.assetKey = k.key;
+            return r;
         case FieldKind::Color01:
         case FieldKind::Color255: {
             const bool c255 = fieldKind(k) == FieldKind::Color255;

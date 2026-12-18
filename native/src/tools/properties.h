@@ -15,7 +15,7 @@
 namespace native::tools {
 
 // How a key is edited. `Ref` is the entity picker (needs the document, so the panel builds it).
-enum class FieldKind { Ref, Asset, Boolean, List, Color01, Color255, Integer, Real, Vec3, Text };
+enum class FieldKind { Ref, Asset, Boolean, List, Color01, Color255, Integer, Real, Vec3, Text, Graph };   // Graph: a .rgraph.json file of the game folder (DX.8a)
 
 bool isRefType(const std::string& type);   // target, target_destination, killtarget
 FieldKind fieldKind(const std::string& type, bool hasItems);

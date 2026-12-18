@@ -60,6 +60,7 @@ FieldKind fieldKind(const std::string& type, bool hasItems) {
                                        vec = {"real3", "vector", "vec3", "angles", "origin"}, color01 = {"color1", "color"};
     if (isRefType(type)) return FieldKind::Ref;
     if (inSet(asset, type)) return FieldKind::Asset;
+    if (type == "graph") return FieldKind::Graph;
     if (hasItems) return FieldKind::List;
     if (type == "boolean" || type == "bool") return FieldKind::Boolean;
     if (inSet(color01, type)) return FieldKind::Color01;

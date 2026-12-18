@@ -655,6 +655,10 @@ public:
     graph::GraphPanel* graphPanel() const { return graphPanel_; }
     /// Shows the Graph dock and puts the selected entity in it (its reference, and its events and functions to pick from).
     void addSelectionToGraph();
+    /// Opens the graph file `rel` (relative to the game folder) in the graph editor (DX.8a): shows the Graph dock and loads it. A dirty
+    /// graph panel is saved to its file first; refuses (status message, false) when there is no game folder, the file is missing, or
+    /// the open graph has unsaved changes without a file ("Save the open graph first").
+    bool openGraph(const std::string& rel);
     AdjustPanel* adjustPanel() const { return adjustPanel_; }
     LightingPanel* lightingPanel() const { return lightingPanel_; }
     ads::CDockWidget* lightingDock() const { return lightingDock_; }

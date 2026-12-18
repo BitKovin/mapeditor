@@ -73,6 +73,7 @@ enum class RowKind {
     AddKey,     // new key + value + Add (the key is `value`... see the panel)
     Content,    // one entity of a prefab (click toggles its override editor)
     Summary,    // one override: path, what it overrides, Revert / Restore
+    Graph,      // a .rgraph.json file: like Asset, plus Choose… / Open and a status line (DX.8a)
 };
 
 struct DetailsRow {
@@ -93,6 +94,7 @@ struct DetailsRow {
     bool canShare = false;                                   // Ref: "Share first name" works
     std::string path;                                        // Content / Summary: the entity path inside the instance
     std::string assetType, assetKey;                         // Asset: the .ent type and key name (the picker's extensions)
+    std::string graphStatus;                                 // Graph: the status line text (filled by the panel, not by tools)
     DetailsEdit edit;                                        // what the row's widget edits
     DetailsEdit reset;                                       // the reset / remove / revert button (None = none)
     std::string resetLabel;                                  // "Revert" / "Restore" of a Summary row
