@@ -57,7 +57,7 @@ bool isRefType(const std::string& type) {
 
 FieldKind fieldKind(const std::string& type, bool hasItems) {
     static const std::set<std::string> asset = {"asset", "model"}, real = {"real", "float", "angle", "direction"}, integer = {"integer", "int"},
-                                       vec = {"real3", "vector", "vec3", "angles", "origin"}, color01 = {"color1", "color"};
+                                       vec = {"real3", "vector", "vec3", "angles", "origin", "positionOffset", "positionoffset", "rotationOffset", "rotationoffset"}, color01 = {"color1", "color"};
     if (isRefType(type)) return FieldKind::Ref;
     if (inSet(asset, type)) return FieldKind::Asset;
     if (type == "graph") return FieldKind::Graph;

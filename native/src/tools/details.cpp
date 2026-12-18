@@ -7,6 +7,7 @@
 #include <cstdlib>
 
 #include "core/entity_class.h"
+#include "tools/offsets.h"
 #include "tools/parametric.h"
 #include "tools/properties.h"
 
@@ -237,6 +238,10 @@ DetailsRow typedRow(const core::EntKey& k, const core::Entity& e, bool ro) {
                 r.kind = RowKind::Vec3;
                 for (size_t i = 0; i < 3; ++i) r.vec[i] = parts[i] ? formatNumber(*parts[i]) : std::string();
                 r.edit.kind = Kind::KeyvalueVec;
+                if (const OffsetKind ok = offsetKind(k.type); ok == OffsetKind::Position)
+                    r.tip += " (metres, world axes; where the object moves when open)";
+                else if (ok == OffsetKind::Rotation)
+                    r.tip += " (pitch yaw roll in degrees, around the entity origin, after the move)";
                 if (!r.step) r.step = 0.0;
                 return r;
             }

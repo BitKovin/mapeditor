@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "core/document.h"
+#include "core/entdef.h"
 #include "doc/document.h"
 #include "doc/selection.h"
 #include "scene/point_box.h"
@@ -63,9 +64,10 @@ struct Targets {
 Targets selectionTargets(const std::vector<doc::SelRef>& sels);
 
 // Applies the map to everything the selections cover. Returns `base` itself when nothing is covered, null when an edit was refused (invalid brush). `yawDeg` also
-// turns the angles of brush entities.
+// turns the angles of brush entities. With `defs` (the game's entity definitions) the positionOffset / rotationOffset keys of the entities follow the map (tools/offsets).
 std::shared_ptr<const doc::DocumentVersion> transformSelections(const std::shared_ptr<const doc::DocumentVersion>& base, const std::vector<doc::SelRef>& sels,
-                                                                const Affine& map, bool flip = false, double yawDeg = 0, bool lockUv = true);
+                                                                const Affine& map, bool flip = false, double yawDeg = 0, bool lockUv = true,
+                                                                const core::EntityDefinitions* defs = nullptr);
 // The same, moving only the origin of one entity (the origin handle of a brush entity): its brushes stay.
 std::shared_ptr<const doc::DocumentVersion> moveEntityOrigin(const std::shared_ptr<const doc::DocumentVersion>& base, const std::string& entityId, const V3& delta);
 

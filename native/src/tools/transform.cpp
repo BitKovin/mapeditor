@@ -8,6 +8,7 @@
 #include <sstream>
 
 #include "doc/edit.h"
+#include "tools/offsets.h"
 #include "tools/parametric.h"
 
 namespace native::tools {
@@ -298,7 +299,7 @@ void mapShapeKey(doc::VersionEditor& ed, const std::string& entityId, const doc:
 } // namespace
 
 std::shared_ptr<const doc::DocumentVersion> transformSelections(const std::shared_ptr<const doc::DocumentVersion>& base, const std::vector<doc::SelRef>& sels, const Affine& map,
-                                                                bool flip, double yawDeg, bool lockUv) {
+                                                                bool flip, double yawDeg, bool lockUv, const core::EntityDefinitions* defs) {
     if (!base) return base;
     const Targets t = selectionTargets(sels);
     if (t.empty()) return base;
@@ -306,7 +307,7 @@ std::shared_ptr<const doc::DocumentVersion> transformSelections(const std::share
     for (const auto& node : base->entities) {
         const std::string& id = node->typed.id;
         if (t.entities.count(id)) {
-            ed.replaceEntity(mapEntityPoints(node->typed, !node->brushes.empty(), map, yawDeg));
+            ed.replaceEntity(mapEntityOffsets(mapEntityPoints(node->typed, !node->brushes.empty(), map, yawDeg), map.m, defs));
             for (const auto& b : node->brushes) {
                 ed.replaceBrush(id, mapBrushPoints(b->brush, map, flip, lockUv));
                 mapShapeKey(ed, id, *b, map);
