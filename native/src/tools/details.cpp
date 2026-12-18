@@ -187,6 +187,8 @@ DetailsRow typedRow(const core::EntKey& k, const core::Entity& e, bool ro) {
             return r;
         case FieldKind::Asset:
             r.kind = RowKind::Asset;
+            r.assetType = k.type;
+            r.assetKey = k.key;
             return r;
         case FieldKind::Color01:
         case FieldKind::Color255: {

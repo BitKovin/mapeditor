@@ -1,29 +1,44 @@
 // ui/details_panel -- see details_panel.h.
 #include "ui/details_panel.h"
 
+#include <QAction>
 #include <QApplication>
 #include <QCheckBox>
 #include <QColor>
 #include <QColorDialog>
 #include <QComboBox>
 #include <QCompleter>
+#include <QContextMenuEvent>
+#include <QDesktopServices>
+#include <QDir>
 #include <QDoubleValidator>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
+#include <QMimeData>
+#include <QProcess>
 #include <QPushButton>
 #include <QLocale>
 #include <QScrollArea>
+#include <QStatusBar>
 #include <QStringListModel>
 #include <QTimer>
+#include <QToolButton>
+#include <QUrl>
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <filesystem>
 
 #include "doc/prefabs.h"
 #include "doc/selection.h"
+#include "tools/asset_picker_model.h"
 #include "tools/properties.h"
+#include "ui/asset_picker.h"
 #include "ui/main_window.h"
 
 namespace native::ui {
@@ -35,6 +50,12 @@ constexpr int kLabelWidth = 96;
 QString qs(const std::string& s) { return QString::fromStdString(s); }
 
 QString objectNameOf(const tools::DetailsRow& row) { return QStringLiteral("row:") + qs(row.label); }
+
+// The full path of an asset value under the game folder (empty when there is no value or no game folder).
+QString assetFullPath(const std::string& root, const QString& value) {
+    if (root.empty() || value.isEmpty()) return {};
+    return QString::fromStdString((std::filesystem::path(root) / value.toStdString()).string());
+}
 
 QLabel* dimLabel(const QString& text, QWidget* parent = nullptr) {
     auto* l = new QLabel(text, parent);
@@ -173,6 +194,73 @@ bool DetailsPanel::apply(const tools::DetailsEdit& edit, const tools::EditValue&
     // a refused or unchanged edit leaves the field showing what was typed: show the document again
     if (!ok) scheduleRefresh(true);
     return ok;
+}
+
+QMenu* DetailsPanel::assetContextMenu(QLineEdit* field, const QString& fullPath) {
+    QMenu* menu = field->createStandardContextMenu();
+    menu->addSeparator();
+    std::error_code ec;
+    const bool exists = !fullPath.isEmpty() && std::filesystem::is_regular_file(fullPath.toStdString(), ec);
+    auto* reveal = menu->addAction(QStringLiteral("Reveal in Explorer"));
+    reveal->setObjectName(QStringLiteral("assetReveal"));
+    reveal->setEnabled(exists);
+    QObject::connect(reveal, &QAction::triggered, field, [fullPath] {
+        QProcess::startDetached(QStringLiteral("explorer"), {QStringLiteral("/select,"), QDir::toNativeSeparators(fullPath)});
+    });
+    auto* open = menu->addAction(QStringLiteral("Open"));
+    open->setObjectName(QStringLiteral("assetOpen"));
+    open->setEnabled(exists);
+    QObject::connect(open, &QAction::triggered, field, [fullPath] { QDesktopServices::openUrl(QUrl::fromLocalFile(fullPath)); });
+    return menu;
+}
+
+bool DetailsPanel::eventFilter(QObject* watched, QEvent* event) {
+    auto* field = qobject_cast<QLineEdit*>(watched);
+    if (!field) return false;
+    if (event->type() == QEvent::DragEnter) {
+        auto* e = static_cast<QDragEnterEvent*>(event);
+        if (e->mimeData()->hasUrls()) {
+            e->acceptProposedAction();
+            return true;
+        }
+        return false;   // text drops keep the default behaviour
+    }
+    if (event->type() == QEvent::Drop) {
+        auto* e = static_cast<QDropEvent*>(event);
+        if (!e->mimeData()->hasUrls()) return false;   // text drops keep the default behaviour
+        for (const QUrl& url : e->mimeData()->urls()) {
+            if (!url.isLocalFile()) continue;
+            const QString file = url.toLocalFile();
+            const auto rel = tools::gameRelative(win_.assetsRoot(), file.toStdString());
+            if (!rel) {
+                win_.statusBar()->showMessage(file + QStringLiteral(" is outside the game folder"), 5000);
+                return true;
+            }
+            field->setText(qs(*rel));
+            // The same edit the field's editingFinished makes: one undo step.
+            const QString name = field->objectName();
+            if (name.startsWith(QStringLiteral("row:"))) {
+                const std::string label = name.mid(4).toStdString();
+                for (const tools::DetailsRow& r : form_.rows)
+                    if (r.label == label) {
+                        tools::EditValue v;
+                        v.text = *rel;
+                        apply(r.edit, v);
+                        break;
+                    }
+            }
+            return true;
+        }
+        return false;
+    }
+    if (event->type() == QEvent::ContextMenu) {
+        auto* cme = static_cast<QContextMenuEvent*>(event);
+        QMenu* menu = assetContextMenu(field, assetFullPath(win_.assetsRoot(), field->text()));
+        menu->exec(cme->globalPos());
+        delete menu;
+        return true;
+    }
+    return false;
 }
 
 // ---- rows ----------------------------------------------------------------------------------------------------------------------------
@@ -400,8 +488,7 @@ QWidget* DetailsPanel::makeRow(const tools::DetailsRow& row) {
             e->setEnabled(false);
             return rowWidget(row, e);
         }
-        case RowKind::Text:
-        case RowKind::Asset: {
+        case RowKind::Text: {
             auto* e = new QLineEdit(qs(row.value));
             e->setObjectName(objectNameOf(row));
             e->setMinimumWidth(40);
@@ -425,6 +512,62 @@ QWidget* DetailsPanel::makeRow(const tools::DetailsRow& row) {
                 reset = b;
             }
             return rowWidget(row, e, reset);
+        }
+        case RowKind::Asset: {
+            auto* e = new QLineEdit(qs(row.value));
+            e->setObjectName(objectNameOf(row));
+            e->setMinimumWidth(40);
+            e->setEnabled(!row.readOnly);
+            e->setAcceptDrops(true);
+            e->installEventFilter(this);   // a file dropped from Explorer fills the field; right-click adds the asset menu
+            const tools::DetailsRow r = row;
+            QObject::connect(e, &QLineEdit::editingFinished, e, [this, r, e] {
+                if (e->text().toStdString() == r.value) return;
+                tools::EditValue v;
+                v.text = e->text().toStdString();
+                apply(r.edit, v);
+            });
+            QWidget* reset = nullptr;
+            if (row.reset.kind != tools::DetailsEdit::Kind::None) {
+                auto* b = new QPushButton(QStringLiteral("↺"));
+                b->setObjectName(QStringLiteral("reset:") + qs(row.label));
+                b->setFixedWidth(24);
+                b->setToolTip(qs(row.resetLabel));
+                b->setEnabled(row.resettable);
+                QObject::connect(b, &QPushButton::clicked, b, [this, r] { apply(r.reset, {}); });
+                reset = b;
+            }
+            auto* browse = new QToolButton;
+            browse->setText(QStringLiteral("…"));
+            browse->setObjectName(QStringLiteral("browse:") + qs(row.label));
+            browse->setToolTip(QStringLiteral("Pick a file from the game folder"));
+            QObject::connect(browse, &QToolButton::clicked, browse, [this, r, e] {
+                AssetPicker picker(qs(win_.assetsRoot()), tools::assetExtensions(r.assetType, r.assetKey), e->text(), this);
+                if (picker.exec() != QDialog::Accepted) return;
+                const QString chosen = picker.chosen();
+                if (chosen.isEmpty() || chosen == e->text()) return;
+                e->setText(chosen);
+                tools::EditValue v;
+                v.text = chosen.toStdString();
+                apply(r.edit, v);   // one undo step
+            });
+            auto* trailing = new QWidget;
+            auto* tl = new QHBoxLayout(trailing);
+            tl->setContentsMargins(0, 0, 0, 0);
+            tl->setSpacing(2);
+            tl->addWidget(browse);
+            if (reset) tl->addWidget(reset);
+            QWidget* w = rowWidget(row, e, trailing);
+            // The missing mark and the path tooltip: rowWidget copies the label tooltip onto the editor, so they are set after it.
+            const std::string root = win_.assetsRoot();
+            if (!tools::assetExists(root, row.value)) {
+                e->setProperty("missing", true);
+                e->setStyleSheet(QStringLiteral("QLineEdit { border: 1px solid #d0473f; }"));
+                e->setToolTip(QStringLiteral("File not found in ") + qs(root));
+            } else if (!row.value.empty()) {
+                e->setToolTip(assetFullPath(root, qs(row.value)));
+            }
+            return w;
         }
         case RowKind::Real:
         case RowKind::Integer: {

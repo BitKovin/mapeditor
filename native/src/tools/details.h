@@ -92,6 +92,7 @@ struct DetailsRow {
     std::string warning;                                     // Ref: the targets have different names
     bool canShare = false;                                   // Ref: "Share first name" works
     std::string path;                                        // Content / Summary: the entity path inside the instance
+    std::string assetType, assetKey;                         // Asset: the .ent type and key name (the picker's extensions)
     DetailsEdit edit;                                        // what the row's widget edits
     DetailsEdit reset;                                       // the reset / remove / revert button (None = none)
     std::string resetLabel;                                  // "Revert" / "Restore" of a Summary row

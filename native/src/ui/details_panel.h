@@ -16,6 +16,9 @@
 
 #include "tools/details.h"
 
+class QEvent;
+class QLineEdit;
+class QMenu;
 class QScrollArea;
 class QTimer;
 class QVBoxLayout;
@@ -41,6 +44,14 @@ public:
     int rebuilds() const { return rebuilds_; }
     // The entity of the selected instance whose override editor is open (empty = none).
     void openOverride(const std::string& path);
+    // The context menu of an asset field: the field's standard menu plus a separator, "Reveal in Explorer" (objectName "assetReveal")
+    // and "Open" (objectName "assetOpen") for `fullPath`, both enabled only when the file exists. The caller owns the menu; tests
+    // read the actions without running them.
+    static QMenu* assetContextMenu(QLineEdit* field, const QString& fullPath);
+
+protected:
+    // The asset fields' drag and drop (a file dropped from Explorer fills the field) and their context menu.
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     void scheduleRefresh(bool force = false);
