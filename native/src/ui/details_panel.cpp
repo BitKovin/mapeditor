@@ -33,6 +33,10 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
+
+#include <rgraph/rgraph.h>
 
 #include "doc/prefabs.h"
 #include "doc/selection.h"
@@ -163,6 +167,21 @@ void DetailsPanel::build() {
     ctx.prefab = &flat;
     ctx.library = &win_.prefabLibrary();
     ctx.openPath = openPath_;
+    // DX.8d: the exposed variables of a graph file of the game folder (nullopt when the folder, the file or the load fails).
+    ctx.graphVars = [this](const std::string& rel) -> std::optional<std::vector<tools::GraphVar>> {
+        const std::string root = win_.assetsRoot();
+        if (root.empty()) return std::nullopt;
+        std::ifstream in(std::filesystem::path(root) / rel, std::ios::binary);
+        if (!in.good()) return std::nullopt;
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        rgraph::Document doc;
+        std::string error;
+        if (!rgraph::Document::Load(text, doc, &error)) return std::nullopt;
+        std::vector<tools::GraphVar> vars;
+        for (const rgraph::Variable& v : doc.variables)
+            if (v.expose) vars.push_back({v.symbol, v.type, v.defaultText});
+        return vars;
+    };
     if (d && sel && !sel->entityId.empty() && sel->instancePath.empty()) {
         auto& pending = pendingRefs_[sel->entityId];
         if (const int i = d->findEntity(sel->entityId); i >= 0)

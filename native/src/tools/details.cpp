@@ -404,7 +404,86 @@ void entityRows(DetailsForm& f, const DetailsContext& ctx, const doc::EntityNode
             }
         }
     }
-    const auto shown = [&](const std::string& k) { return std::find(hidden.begin(), hidden.end(), k) != hidden.end() || isTyped(k); };
+    // DX.8d: the exposed variables of the entity's graph become typed rows ("Graph variables"); the var_* keys the graph no longer
+    // has become stale rows ("Stale graph variables"). The var_* keys of these sections are not repeated under "Other keyvalues";
+    // when the graph cannot be read (the provider returns nullopt) nothing changes and the var_* keys stay plain keyvalues.
+    std::set<std::string> graphVarKeys;
+    if (ctx.graphVars) {
+        std::string rel;
+        for (const core::EntKey* k : typed)
+            if (fieldKind(*k) == FieldKind::Graph && !kv(e, k->key).empty()) { rel = kv(e, k->key); break; }
+        if (!rel.empty())
+            if (const auto vars = ctx.graphVars(rel)) {
+                f.rows.push_back(section("Graph variables"));
+                if (vars->empty()) f.rows.push_back(note("The graph has no exposed variables"));
+                for (const GraphVar& v : *vars) {
+                    const std::string key = "var_" + v.symbol;
+                    graphVarKeys.insert(key);
+                    const bool isSet = e.keyvalues.count(key) > 0;
+                    const std::string raw = kv(e, key);
+                    DetailsRow r;
+                    r.label = v.symbol;
+                    r.tip = v.type + " variable of " + rel;
+                    r.readOnly = ro;
+                    r.changed = isSet;
+                    r.edit = base;
+                    r.edit.key = key;
+                    r.reset = base;   // the reset removes the key whatever the row's editor is (like a typed row's)
+                    r.reset.kind = Kind::Keyvalue;
+                    r.reset.key = key;
+                    r.reset.remove = true;
+                    r.resettable = !ro && isSet;
+                    r.resetLabel = "Back to the graph's default (" + v.defaultText + ")";
+                    if (v.type == "bool") {
+                        r.kind = RowKind::Check;
+                        r.checked = isSet ? isChecked(raw) : v.defaultText == "true" || v.defaultText == "1";
+                        r.edit.kind = Kind::KeyvalueBool;
+                    } else if (v.type == "int32" || v.type == "int64") {
+                        r.kind = RowKind::Integer;
+                        r.value = isSet ? raw : (v.defaultText.empty() ? std::string("0") : v.defaultText);
+                        r.edit.kind = Kind::KeyvalueNumber;
+                        r.step = 1;
+                    } else if (v.type == "float" || v.type == "double") {
+                        r.kind = RowKind::Real;
+                        r.value = isSet ? raw : (v.defaultText.empty() ? std::string("0") : v.defaultText);
+                        r.edit.kind = Kind::KeyvalueNumber;
+                    } else {
+                        r.kind = RowKind::Text;
+                        r.value = isSet ? raw : (v.type == "string" && v.defaultText.size() >= 2 && v.defaultText.front() == '"' && v.defaultText.back() == '"'
+                                                                       ? v.defaultText.substr(1, v.defaultText.size() - 2)
+                                                                       : v.defaultText);
+                        if (v.type != "string") r.tip += " (the game does not read this type from keyvalues yet)";
+                        r.edit.kind = Kind::Keyvalue;
+                    }
+                    f.rows.push_back(std::move(r));
+                }
+                std::vector<std::string> stale;
+                for (const auto& entry : e.keyvalues)
+                    if (entry.first.rfind("var_", 0) == 0 && graphVarKeys.find(entry.first) == graphVarKeys.end()) stale.push_back(entry.first);
+                std::sort(stale.begin(), stale.end());
+                if (!stale.empty()) {
+                    f.rows.push_back(section("Stale graph variables"));
+                    for (const std::string& k : stale) {
+                        graphVarKeys.insert(k);
+                        DetailsRow r;
+                        r.kind = RowKind::KeyValue;
+                        r.label = k;
+                        r.value = e.keyvalues.at(k);
+                        r.tip = rel + " has no variable " + k.substr(4);
+                        r.readOnly = ro;
+                        r.edit.kind = Kind::Keyvalue;
+                        r.edit.entityId = e.id;
+                        r.edit.key = k;
+                        r.reset = r.edit;
+                        r.reset.remove = true;
+                        r.resettable = !ro;
+                        r.resetLabel = "Remove the key";
+                        f.rows.push_back(std::move(r));
+                    }
+                }
+            }
+    }
+    const auto shown = [&](const std::string& k) { return std::find(hidden.begin(), hidden.end(), k) != hidden.end() || isTyped(k) || graphVarKeys.count(k) != 0; };
     // keys the class does not define: references set on the entity (or just added) keep their picker, the rest are text
     std::vector<std::string> otherRefs;
     const auto addRef = [&](const std::string& k) {

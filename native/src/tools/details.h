@@ -7,6 +7,7 @@
 #pragma once
 
 #include <array>
+#include <functional>
 #include <optional>
 #include <set>
 #include <string>
@@ -112,6 +113,9 @@ struct DetailsForm {
     std::string entityId, instanceId;                        // what the form shows
 };
 
+// DX.8d: one exposed variable of a graph file: the "Graph variables" rows of the Details entity form are built from these.
+struct GraphVar { std::string symbol, type, defaultText; };
+
 struct DetailsContext {
     std::shared_ptr<const doc::DocumentVersion> doc;
     const doc::SelRef* selection = nullptr;                  // the primary selection
@@ -122,6 +126,9 @@ struct DetailsContext {
     std::set<std::string> pendingRefs;                       // reference keys added with "Add" that have no target yet (shown as an empty picker)
     std::string openPath;                                    // the entity of the selected instance whose override editor is open
     bool readOnly = false;
+    // DX.8d: the exposed variables of the graph file `rel` (a path under the game folder, '/' separators); nullopt when the file
+    // cannot be read (missing or broken). Unset: the "Graph variables" feature is off.
+    std::function<std::optional<std::vector<GraphVar>>(const std::string& rel)> graphVars;
 };
 
 // Is the entity a brush entity (has brushes, or is the world)?
