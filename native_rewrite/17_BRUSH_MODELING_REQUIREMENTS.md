@@ -112,7 +112,7 @@ requirement: the editor has no patch type.
 
   | Displaced NRC feature | NRC key | New key |
   |---|---|---|
-  | UV mode | `G` | `U` |
+  | UV mode | `G` | **`U` (confirmed by the user)** |
   | Surface inspector | `S` | `Shift+S` |
   | Rotate gizmo | `R` | `Ctrl+W` (`W` translate, `Shift+W` scale, `Ctrl+W` rotate); native's `E` is taken by NRC's drag edges |
   | Show textures in use | `U` | menu entry only |
