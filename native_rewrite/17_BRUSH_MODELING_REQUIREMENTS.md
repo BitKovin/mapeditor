@@ -35,7 +35,7 @@ Required:
 
 ### BR.2 The keys of select mode and brush mode match NRC
 
-**Rule.** In the *select* tool and the *brush* tool the default keymap is NRC's, key for key, taken from the file above. The *mesh*
+**Rule.** In the *select* tool and the *brush* tool the default keymap is NRC's, key for key, taken from the file above, **except `G` `R` `S` (D2), `Tab` (D1)**. The *mesh*
 mode (Blender keys, `1 2 3 G R S E I K`...) keeps its own keys because it is not an NRC feature. The keymap stays editable (`keymap_edit`);
 the NRC set is shipped as the default profile and the old Blender-style object keys as a second profile (*Keymap > Profile*), so nobody loses the old muscle memory.
 
@@ -49,13 +49,13 @@ the NRC set is shipped as the default profile and the old Blender-style object k
 
 | NRC key | NRC command | Native now |
 |---|---|---|
-| `Q` | Drag / select tool | `≠` native `V` is the select tool |
+| `Q` | Drag / select tool | `≠` native `V` is the select tool (`V` becomes drag vertices) |
 | `W` | Translate gizmo | `=` (`gizmo.mode move`) |
-| `R` | Rotate gizmo | `≠` `R` is the modal rotate, the gizmo is `E` |
+| `R` | Rotate gizmo | `≠` kept: `R` stays the Blender modal rotate (D2); rotate gizmo = `E` today, `Ctrl+W` after D2 |
 | `Shift+R` / `Ctrl+Shift+S` | Arbitrary rotation / scale (dialogs with numbers) | `✘` |
-| `G` | **UV mode** | `≠` `G` is the modal grab |
+| `G` | **UV mode** | `≠` kept: `G` stays the modal grab (D2); UV mode gets **`U`** |
 | `B` | **Brush (build) mode** | `≈` `B` picks the box shape, no double-press toggle |
-| `V` `E` `F` | Drag vertices / edges / faces of a brush in place (component modes) | `≠` `V` select, `E` gizmo rotate, `F` fill (mesh); mesh mode is reached by `Tab` and `1 2 3` |
+| `V` `E` `F` | Drag vertices / edges / faces of a brush in place (component modes) | `≠` `V` select, `E` gizmo rotate, `F` fill (mesh); mesh mode is reached by `Tab` and `1 2 3`. After D1: `Tab` still toggles mesh mode and `V` / `E` / `F` enter it with that element (select tool: `Q`) |
 | `X` | Clipper on / off | `=` (check that a second `X` leaves) |
 | `Enter` / `Shift+Enter` / `Ctrl+Enter` | Clip / split / flip clip side | `≈` (`clip_back` / `clip_both` / `clip_front`: check that the sides match NRC) |
 | `Space` / `Shift+Space` | Clone selection / clone and make unique | `≠` `Ctrl+D` |
@@ -77,15 +77,15 @@ the NRC set is shipped as the default profile and the old Blender-style object k
 | `Ctrl+R` / `Alt+R` | Repeat transforms / reset transforms | `✘` |
 | `Shift+V` / `Ctrl+Shift+V` | Paste to camera / move to camera | `✘` |
 | `Ctrl+C` `Ctrl+V` `Ctrl+Z` `Ctrl+Y` `Ctrl+Shift+Z` `Ctrl+O` `Ctrl+S` | file and clipboard | `=` |
-| `Tab` | **Focus the camera on the selection** (`` ` `` focuses the 2D views) | `≠` `Tab` toggles mesh mode (see decision D1) |
-| `End` / `Ctrl+Shift+Tab` | Center view / center the 2D view | `✘` (PG.13 Frame) |
+| `Tab`, `` ` `` | Focus the camera on the selection (`` ` `` for the 2D views) | `≠` kept: `Tab` stays the mesh toggle (D1); Frame selection = `` ` `` |
+| `End` / `Ctrl+Shift+Tab` | Center view / center the 2D view | `✘` (PG.13: **Frame all = `End`**) |
 | `F12` / `F11` | Maximize the view / fullscreen | `≈` (viewport header button; no keys) |
 | `Ctrl+Tab`, `Shift+[` `Shift+]` | Next view; previous / next camera mode | `✘` |
 | `Num 7 / 1 / 3` | Top / front / side view | `=` |
 | `[` `]` | Grid down / up | `=` |
 | `1`..`9` | Grid 1, 2, 4, 8, 16, 32, 64, 128, 256 | `✘` (`grid.set` exists, no keys; `1 2 3` are mesh elements in mesh mode only) |
 | `0` | Toggle grid | `✘` |
-| `S` | Surface inspector | `≠` `S` is modal scale |
+| `S` | Surface inspector | `≠` kept: `S` stays modal scale (D2); Surface inspector gets **`Shift+S`** |
 | `Shift+T` | Texture lock | `✘` (the action `texture.uv_lock` has no key) |
 | `Ctrl+F` | Fit texture | `✘` (action exists) |
 | `Shift+N` | Reset / cap texture | `✘` (action exists as Reset) |
@@ -102,12 +102,21 @@ the NRC set is shipped as the default profile and the old Blender-style object k
 Patch commands (`Patch*`, `Ctrl+N` naturalize, `Ctrl+T` thicken), `bobToolz` and the per-game plug-ins of the file are **not** part of this
 requirement: the editor has no patch type.
 
-**Decisions to confirm (D).**
-- **D1** `Tab`: NRC uses it to focus the selection. Native's `Tab` toggles mesh mode. With `V`, `E`, `F` entering the component modes (as NRC) `Tab`
-  is free for **Frame selection**, and `Shift+Tab` (or `Ctrl+Tab`?) can keep a mesh toggle. Proposal: `Tab` = Frame selection, mesh mode through `V` / `E` / `F`.
-- **D2** The Blender keys `G R S` in select mode: NRC uses `G` for UV and `R` for the rotate tool, so the Blender modal keys move to the second
-  profile and stay always on inside mesh mode. Proposal: confirm.
-- **D3** `1`..`9` are grid sizes in NRC, element modes in native's mesh mode: proposal: grid in select / brush mode, elements in mesh mode (the contexts already differ).
+**Decisions (answered by the user, 2026-12-19).**
+- **D1 `Tab` stays the mesh-mode toggle** (answer: no). NRC's "focus the camera on the selection" gets no `Tab`: **Frame selection = `` ` ``** (NRC's own
+  `XYFocusOnSelected` key) and **Frame all = `End`** (NRC's `CenterView`), plus the header button (PG.13). `F` is NRC's drag-faces key, so the web editor's `F` for
+  Frame all goes away (the header button and the menu entry stay).
+- **D2 `G` `R` `S` keep the Blender modal tools** (grab / rotate / scale, with a typed number and the axis keys). The NRC features that would take these
+  keys are **remapped**. The rule is the requirement: *every conflict is resolved in favour of `G R S`, and the displaced NRC feature gets the nearest free key*.
+  Proposed keys (the keymap is editable, the shipped profile and the key help overlay list the final ones):
+
+  | Displaced NRC feature | NRC key | New key |
+  |---|---|---|
+  | UV mode | `G` | `U` |
+  | Surface inspector | `S` | `Shift+S` |
+  | Rotate gizmo | `R` | `Ctrl+W` (`W` translate, `Shift+W` scale, `Ctrl+W` rotate); native's `E` is taken by NRC's drag edges |
+  | Show textures in use | `U` | menu entry only |
+- **D3 `1`..`9` = grid sizes in select / brush mode, mesh elements in mesh mode**: not answered, proposal stands (the contexts already differ).
 
 Acceptance: a test loads the shipped keymap and compares every row marked "must match" against a table derived from the NRC ini
 (the same file format: `Name=Key`), so a later edit cannot drift; one window test per mode key checks the double press.
@@ -135,17 +144,28 @@ A **Polygon / points** shape next to box, cylinder, wedge, arch, stairs, sphere:
    brush on `Enter`; points can be dragged before confirming.
 - Both are pure functions in `tools/` (outline to brush, hull to brush, convex split) with tests of the refusals (collinear, flat hull, concave).
 
-### BR.5 Double-click a face to take its shape, then stretch it with Alt
+### BR.5 Double-click a face in draw mode: a new shape of that face, then extrude it
 
-In brush mode, **double-click on a brush face** creates a new brush with **that face's shape** (its outline polygon), one grid step thick, lying on the face
-on its outer side, and leaves the tool in the stretch state. While **Alt is held**, the pointer moves the new brush's far side along the face normal
-(the same stretch as BR.3, the preview updates every move); a click or Enter confirms, `Esc` removes it. Without Alt the brush stays one step thick
-and can be left as it is (a floor tile, a trim). Texturing as BR.3. (TrenchBroom does this with the double-clicked face; **check the exact TB gesture**
-in the installed TB before the job.)
+Confirmed by the user as TrenchBroom's behaviour: **in draw mode, double-clicking a face makes a new face shape identical to the clicked face**,
+which is then **extruded to give it volume**. Example: double-click one face of a hexagonal brush and a hexagon-shaped base appears on that face;
+move the pointer to pull the height and click: a hexagonal prism. The point is not having to draw the same outline by hand.
 
-### BR.6 UV editing mode (`G`, as NRC's `MouseUV`)
+Required behaviour:
+1. Double-click on any brush face (any entity, also faces seen at a steep angle) while the draw tool is active: the face's outline polygon (all its vertices, holes ignored) becomes
+   the **base of the shape being drawn**, lying on the face's plane, and the tool goes straight to the **height phase** (the same phase as after the second click of a box):
+   a live preview of the prism, dimension labels (DX.3), height following the pointer along the face normal, grid snapped, `Shift` free, typed number accepted.
+2. Pulling outwards makes a brush on the outside of the face, pulling inwards one inside the clicked brush (a subtractive brush when the operation says so); a click or `Enter` confirms (one undo
+   step), `Esc` cancels, `Backspace` returns to a flat base to pick another face.
+3. **Holding Alt while pulling** stretches the same way, and **Alt + drag on a face without a double-click** is BR.3 (extrude from any face without the double-click); both end in the same
+   preview, so the user may use either.
+4. The new brush takes the sides' texture and projection from the clicked face (the UV continues), the cap takes the active texture; it joins the entity of the clicked brush
+   (worldspawn / `func_detail`), a setting forces worldspawn.
+5. Works on the outline of a **selected face set** too: several selected coplanar faces make one prism per face as one undo step (ties in with PG.3).
+- Pure function in `tools/` (face polygon + height to convex brush, with the face's UV frame), tested for a hexagon, a triangle, a slanted face, negative height.
 
-A tool mode of its own, entered with `G` (BR.2) or from the tool bar, left with `G` again, `Q` or `Esc`:
+### BR.6 UV editing mode (NRC's `MouseUV`, here on `U`)
+
+A tool mode of its own, entered with **`U`** (NRC uses `G`, which stays the modal grab, D2) or from the tool bar, left with `U` again, `Q` or `Esc`:
 1. The faces selected in the viewport (single, several, or all faces of a selected brush) get an **on-surface manipulator** in the 3D view and the 2D views:
    drag inside = **shift** the texture (follows the pointer exactly, in texels, snapped to the texture grid; `Shift` = free, `Alt` = fine), a ring or corner
    handle = **rotate** (snapped to 15°, `Shift` free), edge / corner handles = **scale** (`Ctrl` = uniform), with the numbers shown live next to the pointer.
@@ -153,7 +173,7 @@ A tool mode of its own, entered with `G` (BR.2) or from the tool bar, left with 
    transforming in the first face's texture space and mapping into each face; the Surface panel shows the same numbers (shift / scale / rotate stay in sync).
 3. Honours **texture lock** (`Shift+T`), face-aligned vs world-aligned projection, and mirrored faces; one undo step per drag.
 4. Keys inside the mode are NRC's (`Shift+arrows` shift, `Ctrl+arrows` scale, `Shift+PgUp/PgDn` rotate, `Ctrl+F` fit, `Shift+N` reset, `Alt` = fine,
-   `Shift+T` lock), a `Ctrl+click` = pick the texture (lift) and `Ctrl+Shift+click` = apply it (NRC / Radiant convention, **check**), and the fast texture tool
+   `Shift+T` lock; `Shift+S` opens the Surface inspector), a `Ctrl+click` = pick the texture (lift) and `Ctrl+Shift+click` = apply it (NRC / Radiant convention, **check**), and the fast texture tool
    (`Shift+Q`) stays as the flat window version.
 5. The face under the pointer is highlighted before the drag; faces of the selected brush that are hidden behind others are reachable as in BR.1.
 - **Check against NRC** before the job: what `MouseUV` shows and how it maps the mouse (I only know the key `G` from the ini file).
@@ -167,7 +187,7 @@ Recorded in 13_CUTOVER_CHECKLIST.md G3 and 16_PARITY_GAPS.md §6.2.
 
 | Order | Item | Size | Needs |
 |---|---|---|---|
-| 1 | BR.2 keymap profile + double-press toggles + table test | medium (many small action changes, the test is the safety net) | D1-D3 answered |
+| 1 | BR.2 keymap profile + double-press toggles + table test | medium (many small action changes, the test is the safety net) | D1 and D2 answered; D3 proposal stands |
 | 2 | BR.1 Alt picks only the selection's faces, hidden ones too | small-medium | none (renderer overlay without depth: the DX.16b ghost / line overlay path) |
 | 3 | BR.3 Alt-extrude any face, BR.5 double-click face shape | medium | BR.1 |
 | 4 | BR.4 point placement (outline + hull) | medium | snap marker (DX.3) is nice to have |
@@ -175,7 +195,7 @@ Recorded in 13_CUTOVER_CHECKLIST.md G3 and 16_PARITY_GAPS.md §6.2.
 
 Each runs through the executor flow (spec in `native_rewrite/specs`, one job, build, offscreen tests, my review); the pure functions come first, the window glue second.
 
-## 3. Things I need from the user (small)
+## 3. Open questions
 
-- D1, D2, D3 above (a yes on the proposals is enough).
-- Whether the TrenchBroom gesture for BR.5 should be copied exactly (I will read TB's source / manual if allowed to download or open the installed TB).
+- D3 (`1`..`9` as grid sizes outside mesh mode): a yes on the proposal is enough. Everything else is decided.
+- BR.6: before the job I check in NetRadiant Custom (installed) what its UV mode does with the mouse; I only know its key from the shortcuts file.
