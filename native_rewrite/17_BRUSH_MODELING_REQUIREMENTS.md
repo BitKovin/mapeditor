@@ -189,8 +189,12 @@ A brush entity (door, lift, trigger, `func_*`, anything with its own `origin`) *
 for every way of turning it: the rotate gizmo, the modal `R`, the typed rotation (Details angles), 90-degree rotate, the 2D views, and prefab / instance rotation.
 - The origin stays where it is while the brushes turn around it; `angles` is written and the brushes keep their authored positions relative to the origin (as the engine
   does with `MovebleBrush`: a door turns about its entity origin, DX.16).
-- With several things selected, each brush entity turns about its **own** origin when the pivot mode is "individual origins"; with "median point" the group turns about
-  the common pivot, and the entity origins move with it (a setting on the tool options; default: individual origins for entities, shared pivot for plain brushes).
+- **With several objects selected (of any kind: brushes, brush entities, point entities, lights, instances, mixed) the whole selection rotates, and scales, about the
+  middle point of the one bounding box that contains all of it** (user, 2026-12-19). Every object is moved and turned rigidly about that point as one body, so the
+  arrangement keeps its shape; a brush entity's origin moves with it and its `angles` change by the same turn. A **single** selected brush entity still turns about its own
+  origin (above); a single plain brush or point entity as today. No "individual origins" mode.
+- The bounding box is the union of the selected objects' bounds (brush vertices, point-entity boxes, instance bounds), in world space; the pivot is drawn at its
+  middle while the gizmo or `R` is active, and the tool line says "pivot: middle of the selection".
 - Moving the origin with the origin gizmo (click the origin square, `Esc` leaves it, as in the Shell) changes the pivot without moving the brushes, so the author can
   place a hinge; the origin square is drawn for every selected brush entity.
 - The same pivot applies to scale, and to the ghost / preview of the door keys (`rotationOffset`, DX.16), so the preview and the engine agree.
