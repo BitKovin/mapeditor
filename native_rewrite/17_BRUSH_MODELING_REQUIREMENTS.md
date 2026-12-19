@@ -183,6 +183,19 @@ A tool mode of its own, entered with **`U`** (NRC uses `G`, which stays the moda
 
 Recorded in 13_CUTOVER_CHECKLIST.md G3 and 16_PARITY_GAPS.md §6.2.
 
+### BR.8 Brush entities rotate around their origin point
+
+A brush entity (door, lift, trigger, `func_*`, anything with its own `origin`) **rotates around its origin point**, not around the centre of its brushes' bounds,
+for every way of turning it: the rotate gizmo, the modal `R`, the typed rotation (Details angles), 90-degree rotate, the 2D views, and prefab / instance rotation.
+- The origin stays where it is while the brushes turn around it; `angles` is written and the brushes keep their authored positions relative to the origin (as the engine
+  does with `MovebleBrush`: a door turns about its entity origin, DX.16).
+- With several things selected, each brush entity turns about its **own** origin when the pivot mode is "individual origins"; with "median point" the group turns about
+  the common pivot, and the entity origins move with it (a setting on the tool options; default: individual origins for entities, shared pivot for plain brushes).
+- Moving the origin with the origin gizmo (click the origin square, `Esc` leaves it, as in the Shell) changes the pivot without moving the brushes, so the author can
+  place a hinge; the origin square is drawn for every selected brush entity.
+- The same pivot applies to scale, and to the ghost / preview of the door keys (`rotationOffset`, DX.16), so the preview and the engine agree.
+- Tests: a door with its origin on a hinge edge turned 90 degrees about Y puts its brushes where the engine formula puts them; the origin keeps its value; undo restores brushes and `angles` in one step.
+
 ## 2. Order and size
 
 | Order | Item | Size | Needs |
