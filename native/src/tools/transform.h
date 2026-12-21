@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "tools/modal.h"
 #include "core/document.h"
 #include "core/entdef.h"
 #include "doc/document.h"
@@ -87,5 +88,11 @@ struct PivotBounds {
 std::optional<V3> gizmoPivot(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>& sels, const PivotBounds* bounds = nullptr);
 // The middle of the box around the selections. Nullopt when nothing is covered.
 std::optional<V3> selectionPivot(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>& sels, const PivotBounds* bounds = nullptr);
+
+// Vertex snapping while moving whole objects: the corner of the selection that was nearest `press` on screen goes onto the corner of another brush nearest `pointer`
+// (within `reach` pixels). The returned move is from the base document; nullopt when no corner is in reach. `screen` gives the pixel of a point (nullopt: behind the
+// camera); `skip` leaves out brushes that must not be snapped to (hidden ones). A point entity of the selection counts with its origin.
+std::optional<V3> vertexSnapDelta(const doc::DocumentVersion& base, const std::vector<doc::SelRef>& sels, const std::function<std::optional<Pixel>(const V3&)>& screen,
+                                  Pixel press, Pixel pointer, double reach = 12, const std::function<bool(const std::string& entityId, const std::string& brushId)>& skip = {});
 
 } // namespace native::tools

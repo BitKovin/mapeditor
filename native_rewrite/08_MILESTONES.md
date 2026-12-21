@@ -656,6 +656,7 @@ ative` alone with `--assets coressets --map demo.map.json --screenshot`, exits 
 | PG.S3 | yes: `test_tools_outliner` (fold arrow and eye tooltips) 17/17 with the outliner UI tests; the search rules already matched | `native: PG.S3 outliner fold and eye tooltips` |
 | PG.S4 | yes: `test_ui_small` (groups read from game_profile.json, written when the list changes, not on switching one on, a broken file left alone) | `native: PG.S4 hide groups are shared through game_profile.json` |
 | DX.3 | yes: `test_tools_box` (snap marker lines), `test_tools_brush_ops` (kept edges of the clipper); full run 808/808. Snap marker under the pointer for Box, Decal and Clipper (grid cell in 2D), dimensions while a box is drawn, the kept piece of a clip outlined; live sizes during scale already existed. The viewport wiring was not tried in a window | `native: DX.3 snap marker, box dimensions, clipper preview` |
+| EX.12 | yes: V during a move snaps a corner of the selection onto a corner of another brush | `native: EX.12 vertex snap` |
 | EX.11 | yes: temporary pivot (Shift+P / Alt+P) for rotate, scale and flip; origin to pivot | `native: EX.11 temporary pivot` |
 | EX.10 | yes: drag handles for a light's radius and a spot light's cone angle | `native: EX.10 light handles` |
 | EX.9 | yes: View > Scale figure, a player-sized silhouette at the pointer | `native: EX.9 scale figure` |

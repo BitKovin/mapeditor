@@ -1,6 +1,10 @@
 // tools/transform -- see transform.h.
 #include "tools/transform.h"
 
+#include <set>
+
+#include <limits>
+
 #include <core/entity_class.h>
 
 #include <algorithm>
@@ -433,6 +437,45 @@ std::optional<V3> selectionPivot(const doc::DocumentVersion& doc, const std::vec
     }
     if (!any) return std::nullopt;
     return V3{(mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2};
+}
+
+std::optional<V3> vertexSnapDelta(const doc::DocumentVersion& base, const std::vector<doc::SelRef>& sels, const std::function<std::optional<Pixel>(const V3&)>& screen,
+                                  Pixel press, Pixel pointer, double reach, const std::function<bool(const std::string&, const std::string&)>& skip) {
+    std::set<std::string> wholeEntities, brushes;
+    for (const doc::SelRef& s : sels) {
+        if (!s.instancePath.empty()) continue;
+        if (!s.brushId.empty()) brushes.insert(s.entityId + "|" + s.brushId);
+        else if (!s.entityId.empty()) wholeEntities.insert(s.entityId);
+    }
+    std::optional<V3> from, to;
+    double fromBest = std::numeric_limits<double>::max(), toBest = reach;
+    const auto offer = [&](const V3& p, bool moving) {
+        const std::optional<Pixel> s = screen(p);
+        if (!s) return;
+        const Pixel& near = moving ? press : pointer;
+        const double d = std::hypot(s->x - near.x, s->y - near.y);
+        if (moving) {
+            if (d < fromBest) {
+                fromBest = d;
+                from = p;
+            }
+        } else if (d <= toBest) {
+            toBest = d;
+            to = p;
+        }
+    };
+    for (const auto& node : base.entities) {
+        const std::string& id = node->typed.id;
+        const bool whole = wholeEntities.count(id) > 0;
+        if (whole && node->brushes.empty()) offer({node->typed.origin.x, node->typed.origin.y, node->typed.origin.z}, true);
+        for (const auto& brush : node->brushes) {
+            const bool moving = whole || brushes.count(id + "|" + brush->brush.id) > 0;
+            if (!moving && skip && skip(id, brush->brush.id)) continue;
+            for (const core::Vec3& v : brush->brush.vertices) offer({v.x, v.y, v.z}, moving);
+        }
+    }
+    if (!from || !to) return std::nullopt;
+    return V3{(*to)[0] - (*from)[0], (*to)[1] - (*from)[1], (*to)[2] - (*from)[2]};
 }
 
 } // namespace native::tools

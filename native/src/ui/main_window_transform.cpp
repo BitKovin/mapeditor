@@ -261,6 +261,7 @@ void MainWindow::updateTransform() {
                 render::Vec3 delta{0, 0, 0};
                 if (typed) delta = tools::axisDir(t.axis < 0 ? 0 : t.axis) * *typed;
                 else delta = tools::grabDelta(ray, t.startPoint, t.pivot, t.forward, t.axis, render::snapStep(settings));
+                if (const auto snapped = vertexSnapped(t)) delta = *snapped;
                 t.value = render::length(delta);
                 map = tools::translateBy(asV3(delta));
                 break;
@@ -305,7 +306,8 @@ void MainWindow::updateTransform() {
         vec[static_cast<size_t>(t.axis)] = f;
         after = moved(tools::scaleAbout(pivot, vec), f < 0);
     } else {
-        const render::Vec3 delta = tools::dragDelta(ray, t.pivot, t.axis, t.startT, render::snapStep(settings));
+        render::Vec3 delta = tools::dragDelta(ray, t.pivot, t.axis, t.startT, render::snapStep(settings));
+        if (const auto snapped = vertexSnapped(t)) delta = *snapped;
         t.value = render::length(delta);
         if (!t.originEntity.empty()) {
             after = tools::moveEntityOrigin(t.base, t.originEntity, asV3(delta));
@@ -376,6 +378,14 @@ void MainWindow::toggleTransformAxis(int axis) {
 // ---- input ------------------------------------------------------------------------------------------------------------------------------
 
 bool MainWindow::transformKey(const QKeyEvent& e, bool press) {
+    if (press && transform_ && e.key() == Qt::Key_V && e.modifiers() == Qt::NoModifier && transform_->kind == tools::ModalKind::Grab && !transform_->mesh.active &&
+        !transform_->face.active && !transform_->resize.active && transform_->originEntity.empty()) {
+        transform_->vertexSnap = !transform_->vertexSnap;
+        updateTransform();
+        statusBar()->showMessage(transform_->vertexSnap ? QStringLiteral("Vertex snap on: point at a corner of another brush (V turns it off)")
+                                                        : QStringLiteral("Vertex snap off"), 3000);
+        return true;
+    }
     if (!transform_ || (transform_->source != TransformSession::Source::Modal && !transform_->face.active) || !press) return false;
     const Qt::KeyboardModifiers refused = transform_->face.active ? Qt::ControlModifier | Qt::MetaModifier   // Alt is held through an Alt + drag
                                                                   : Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier;
@@ -712,6 +722,27 @@ tools::PivotBounds MainWindow::pivotBounds() const {
         return box;
     };
     return bounds;
+}
+
+std::optional<render::Vec3> MainWindow::vertexSnapped(const TransformSession& t) const {
+    if (!t.vertexSnap || !t.viewport || !t.base) return std::nullopt;
+    const render::ViewState view = t.viewport->currentView();
+    const QSizeF size = t.viewport->size();
+    const render::PickOptions options = pickOptions();
+    const auto screen = [&](const tools::V3& p) -> std::optional<tools::Pixel> {
+        const render::Vec3 n = render::mat4Transform(view.viewProj, {p[0], p[1], p[2]});
+        if (n.z < 0 || n.z > 1) return std::nullopt;
+        return screenOf(view, size, {p[0], p[1], p[2]});
+    };
+    const auto snapped = tools::vertexSnapDelta(*t.base, t.selection, screen, {t.mouse0.x(), t.mouse0.y()}, {t.mouse.x(), t.mouse.y()}, 12,
+                                                [&](const std::string& e, const std::string& b) { return options.isHidden({"", e, b}); });
+    if (!snapped) return std::nullopt;
+    render::Vec3 d{(*snapped)[0], (*snapped)[1], (*snapped)[2]};
+    if (t.axis >= 0) {   // held to one axis: only that part of the move
+        const render::Vec3 along = tools::axisDir(t.axis);
+        d = along * render::dot(d, along);
+    }
+    return d;
 }
 
 std::optional<tools::V3> MainWindow::turnPivot(const std::vector<doc::SelRef>& sels) const {

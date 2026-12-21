@@ -112,6 +112,7 @@ struct TransformSession {
     ResizeSession resize;
     AngleSession angle;
     LightSession light;
+    bool vertexSnap = false;   // V during a move: snap a corner of the selection to a corner of another brush
 };
 
 } // namespace native::ui

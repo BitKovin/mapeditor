@@ -347,3 +347,22 @@ TEST_CASE("pivots: typing an angle in Details turns a door's brushes about its o
     REQUIRE(back.version);
     checkBounds(nodeOf(back.version, "door").brushes[0]->brush, 0, 0, 0, 2, 3, 0.25);
 }
+
+TEST_CASE("vertex snap: the corner grabbed goes onto the corner pointed at") {
+    core::Entity world;
+    world.id = "w";
+    world.classname = "worldspawn";
+    core::Brush a = core::Brush::makeBox("a", {0, 0, 0}, {1, 1, 1});
+    core::Brush b = core::Brush::makeBox("b", {5, 0, 0}, {6, 1, 1});
+    world.brushes = {a, b};
+    const auto doc = docOf({world});
+    // a view straight down: the screen is x and z, 100 pixels a metre
+    const auto screen = [](const V3& p) -> std::optional<Pixel> { return Pixel{p[0] * 100, p[2] * 100}; };
+    const std::vector<doc::SelRef> sels{doc::SelRef::brush("w", "a")};
+    const auto d = vertexSnapDelta(*doc, sels, screen, {98, 3}, {503, 101});
+    REQUIRE(d);
+    CHECK((*d)[0] == doctest::Approx(4));   // corner x = 1 goes to x = 5
+    CHECK((*d)[2] == doctest::Approx(1));
+    CHECK_FALSE(vertexSnapDelta(*doc, sels, screen, {98, 3}, {300, 300}));
+    CHECK_FALSE(vertexSnapDelta(*doc, sels, screen, {98, 3}, {503, 101}, 12, [](const std::string&, const std::string& id) { return id == "b"; }));
+}

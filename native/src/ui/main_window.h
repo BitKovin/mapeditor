@@ -1309,6 +1309,7 @@ private:
     std::optional<core::Vec3> scaleFigure_;   // its feet
     std::optional<tools::V3> tempPivot_;
     std::optional<tools::V3> turnPivot(const std::vector<doc::SelRef>& sels) const;   // tempPivot_, else the middle of the selection
+    std::optional<render::Vec3> vertexSnapped(const TransformSession& t) const;   // the move vertex snapping asks for, when it is on and in reach
     std::vector<render::LineVertex> scaleFigureLinesFor(size_t panelIndex) const;
     bool measureMouse(size_t panelIndex, const actions::InputEvent& e);
     std::vector<render::LineVertex> measureLines(size_t panelIndex) const;
