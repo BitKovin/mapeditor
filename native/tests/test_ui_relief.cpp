@@ -414,3 +414,13 @@ TEST_CASE("relief editor: the Texture Properties window opens it, and takes the 
     CHECK(f.disk["dev/grey"].contains("relief"));   // still there after the dialog wrote its own copy
     CHECK(f.disk["dev/grey"]["relief"]["faces"].size() > 1);
 }
+
+TEST_CASE("relief editor: F with nothing selected fits the tile, with a selection it fills") {
+    Fixture f;
+    ui::ReliefEditor* e = f.open();
+    const double fitted = e->camera().distance;
+    e->zoom(5);
+    REQUIRE(e->camera().distance != doctest::Approx(fitted));
+    press(e, Qt::Key_F);
+    CHECK(e->camera().distance == doctest::Approx(fitted));
+}

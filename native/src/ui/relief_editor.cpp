@@ -536,7 +536,7 @@ void ReliefEditor::build() {
           {"btn:view:side", "Side", "From the side: shows the depth", [this] { setView(kPi / 2, 0); }},
           {"btn:view:top", "Top", "From above", [this] { setView(0, 1.5); }},
           {"btn:view:3d", "3D", "A three-quarter view", [this] { setView(0.55, 0.3); }},
-          {"btn:view:frame", "Frame (Home)", "Fits the tile to the window", [this] { frameTile(); }}},
+          {"btn:view:frame", "Frame (Home)", "Fits the tile to the window (also F with nothing selected)", [this] { frameTile(); }}},
          3);
 
     heading(QStringLiteral("Display"));
@@ -1015,7 +1015,10 @@ bool ReliefEditor::key(int k, Qt::KeyboardModifiers mods, const QString&) {
         case Qt::Key_M: run(session_.merge()); return true;
         case Qt::Key_X: run(session_.dissolve()); return true;
         case Qt::Key_Delete: run(session_.deleteSelectedFaces()); return true;
-        case Qt::Key_F: run(session_.fill()); return true;
+        case Qt::Key_F:   // with nothing selected there is nothing to fill: fit the tile (as the Shell)
+            if (session_.sel().verts.empty()) frameTile();
+            else run(session_.fill());
+            return true;
         case Qt::Key_G: startModal(tl::ModalKind::Grab); return true;
         case Qt::Key_R: startModal(tl::ModalKind::Rotate); return true;
         case Qt::Key_S: startModal(tl::ModalKind::Scale); return true;
