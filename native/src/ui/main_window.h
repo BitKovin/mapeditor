@@ -342,9 +342,14 @@ public:
     // An export (of the map as it is now, in the game folder's format) runs on its own thread; the status bar shows its progress. Only one at a time.
     bool exporting() const;
     // Asks where to put the main file (assets relative, with the exporter's extension) and starts the export.
-    void exportWithDialog();
+    void exportWithDialog(bool selectionOnly = false);
     // Starts an export to `path` (assets relative or absolute inside the game folder); `play` starts the game with the file once it is written. False when it did not start (the reason is reported).
-    bool startExport(const std::string& path, bool play, bool bake = true);
+    bool startExport(const std::string& path, bool play, bool bake = true, bool selectionOnly = false);
+    // Reads the map file again (asks first when there are unsaved changes; they stay recoverable from the autosave).
+    bool revertToSaved();
+    // The picture of the active viewport as a PNG.
+    void screenshotWithDialog();
+    bool saveScreenshot(const std::string& path);
     // Export next to the map file, then start the game of Settings > General > Run game with it.
     void playMap();
     void cancelExport();

@@ -18,6 +18,8 @@
 #include "exporting/export_job.h"
 #include "exporting/import_map.h"
 #include "ui/main_window.h"
+#include "tools/select_ops.h"
+#include "tools/edit_ops.h"
 
 namespace native::ui {
 
@@ -59,7 +61,7 @@ void MainWindow::setLaunchSettings(const exporting::LaunchSettings& s) {
     st->setValue(base + QStringLiteral("workingDir"), qs(s.workingDir));
 }
 
-void MainWindow::exportWithDialog() {
+void MainWindow::exportWithDialog(bool selectionOnly) {
     if (!document_) return;
     if (exporting()) {
         cancelExport();
@@ -79,16 +81,17 @@ void MainWindow::exportWithDialog() {
     const fs::path map = document_->path.empty() ? fs::path("maps/untitled") : fs::path(document_->path);
     std::string base = map.filename().string();
     if (const size_t dot = base.find('.'); dot != std::string::npos) base.resize(dot);   // "lvl2.map.json" -> "lvl2"
+    if (selectionOnly) base += "_selection";
     const QString folder = lastFolder("export", qs((fs::path(assetsRoot_) / map.parent_path()).generic_string()));
     const fs::path suggested = fs::path(folder.toStdString()) / (base + info.extension);
     const QString filter = QStringLiteral("%1 (*%2);;All files (*)").arg(qs(info.name), qs(info.extension));
     const QString file = QFileDialog::getSaveFileName(this, QStringLiteral("Export %1").arg(qs(info.name)), qs(suggested.generic_string()), filter);
     if (file.isEmpty()) return;
     rememberFolder("export", file);
-    startExport(file.toUtf8().toStdString(), false);
+    startExport(file.toUtf8().toStdString(), false, true, selectionOnly);
 }
 
-bool MainWindow::startExport(const std::string& path, bool play, bool bake) {
+bool MainWindow::startExport(const std::string& path, bool play, bool bake, bool selectionOnly) {
     autosaveNow(true);   // before the game runs or the files are written
     if (!document_) return false;
     if (exporting()) {
@@ -104,10 +107,19 @@ bool MainWindow::startExport(const std::string& path, bool play, bool bake) {
     options.assetsRoot = fs::path(assetsRoot_);
     options.outPath = rp.relative;
     options.bake = bake;
+    std::shared_ptr<const doc::DocumentVersion> source = document_;
+    if (selectionOnly) {   // the map without everything that is not selected (the world's own settings stay)
+        if (selection_->empty()) {
+            statusBar()->showMessage(QStringLiteral("Export selection: select what to export (lights included)"), 6000);
+            return false;
+        }
+        const tools::EditResult kept = tools::deleteSelection(document_, tools::invertedItems(*document_, selection_->items()));
+        if (kept.ok()) source = kept.version;
+    }
     core::ExportRequest request;
     std::string warning;
     try {
-        request = exporting::makeExportRequest(*document_, options, &warning);
+        request = exporting::makeExportRequest(*source, options, &warning);
     } catch (const std::exception& e) {
         reportError(QStringLiteral("Export: ") + QString::fromUtf8(e.what()));
         return false;

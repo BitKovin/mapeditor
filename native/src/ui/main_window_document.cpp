@@ -317,7 +317,12 @@ void MainWindow::saveTo(const std::string& relative, const std::string& absolute
     const std::shared_ptr<const doc::DocumentVersion> snapshot = document_;
     statusBar()->showMessage(QStringLiteral("Saving %1 ...").arg(QString::fromStdString(relative)));
     auto error = std::make_shared<std::string>();
-    runJob([snapshot, absolute, error] { *error = doc::saveDocumentFile(*snapshot, fs::path(absolute)); },
+    runJob([snapshot, absolute, error] {
+               // the file as it was stays beside it (<name>.bak), as Radiant does; a failed copy does not stop the save
+               std::error_code ec;
+               if (fs::is_regular_file(fs::path(absolute), ec)) fs::copy_file(fs::path(absolute), fs::path(absolute + ".bak"), fs::copy_options::overwrite_existing, ec);
+               *error = doc::saveDocumentFile(*snapshot, fs::path(absolute));
+           },
            [this, snapshot, relative, absolute, error] {
                if (!error->empty()) {
                    reportError(QString::fromStdString(*error));
@@ -698,6 +703,17 @@ bool MainWindow::frameScene() {
         panel.window->rig().frame({box.mn.x, box.mn.y, box.mn.z}, {box.mx.x, box.mx.y, box.mx.z});
         panel.window->viewChanged();
     }
+    return true;
+}
+
+bool MainWindow::revertToSaved() {
+    if (!document_ || busy() || document_->path.empty()) {
+        statusBar()->showMessage(QStringLiteral("Revert: the map has no file yet"), 4000);
+        return false;
+    }
+    if (isDirty() && !confirm(QStringLiteral("Revert to saved"), QStringLiteral("Read \"%1\" again and drop the changes made since it was saved?").arg(QString::fromStdString(document_->path))))
+        return false;
+    openDocument(document_->path);
     return true;
 }
 

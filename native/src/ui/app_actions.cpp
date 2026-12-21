@@ -799,6 +799,39 @@ void registerAppActions(actions::Registry& r) {
     }
     {
         ActionDef d;
+        d.id = "file.export_selection";
+        d.label = "Export selection...";
+        d.category = "File";
+        d.description = "Exports only what is selected (with the world's settings), to a file of its own. Select the lights too.";
+        d.menu = "&File";
+        d.enabled = [windowOf](const ActionEnv& env, const json&) { auto* w = windowOf(env); return w && w->document() && !w->busy() && !w->exporting() && !w->selection().empty(); };
+        d.run = [windowOf](ActionEnv& env, const Invocation&) { if (auto* w = windowOf(env)) w->exportWithDialog(true); };
+        add(r, std::move(d));
+    }
+    {
+        ActionDef d;
+        d.id = "file.revert";
+        d.label = "Revert to saved";
+        d.category = "File";
+        d.description = "Reads the map file again, dropping the changes made since it was saved.";
+        d.menu = "&File";
+        d.enabled = [windowOf](const ActionEnv& env, const json&) { auto* w = windowOf(env); return w && w->document() && !w->document()->path.empty() && !w->busy(); };
+        d.run = [windowOf](ActionEnv& env, const Invocation&) { if (auto* w = windowOf(env)) w->revertToSaved(); };
+        add(r, std::move(d));
+    }
+    {
+        ActionDef d;
+        d.id = "view.screenshot";
+        d.label = "Screenshot...";
+        d.category = "View";
+        d.description = "Saves the picture of the active viewport as a PNG.";
+        d.menu = "&View";
+        d.enabled = [windowOf](const ActionEnv& env, const json&) { return windowOf(env) != nullptr; };
+        d.run = [windowOf](ActionEnv& env, const Invocation&) { if (auto* w = windowOf(env)) w->screenshotWithDialog(); };
+        add(r, std::move(d));
+    }
+    {
+        ActionDef d;
         d.id = "file.cancel_export";
         d.label = "Cancel export";
         d.category = "File";

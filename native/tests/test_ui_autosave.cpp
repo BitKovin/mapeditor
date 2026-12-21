@@ -1,6 +1,7 @@
 // DX.9: a map with unsaved changes is written beside the settings; a newer autosave is offered back with buttons, once, and never over newer work unasked.
 #include <doctest.h>
 
+#include <QCoreApplication>
 #include <QTemporaryDir>
 
 #include <filesystem>
@@ -98,4 +99,33 @@ TEST_CASE("autosave: saving removes it, and a map saved later than its autosave 
     const fs::path map = fs::path(dir.path().toStdString()) / "maps" / "one.map.json";
     fs::last_write_time(named, fs::last_write_time(map) - std::chrono::hours(1));
     CHECK_FALSE(window.offerRecovery("maps/one.map.json", map.generic_string()));
+}
+
+TEST_CASE("files: saving keeps the old file as .bak, revert reads the saved file again") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const fs::path file = fs::path(dir.path().toStdString()) / "m.map.json";
+    ui::MainWindow window(services(dir));
+    CHECK_FALSE(window.revertToSaved());   // nothing to read
+    setBox(window, "one");
+    const auto settle = [&] {
+        for (int i = 0; i < 2000 && window.busy(); ++i) QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        QCoreApplication::processEvents();
+    };
+    window.saveDocumentAs("m.map.json");
+    settle();
+    REQUIRE(fs::is_regular_file(file));
+    CHECK_FALSE(fs::is_regular_file(fs::path(file.string() + ".bak")));   // there was nothing before
+    window.saveDocument();
+    settle();
+    CHECK(fs::is_regular_file(fs::path(file.string() + ".bak")));
+
+    window.setConfirmHandler([](const QString&, const QString&) { return true; });
+    window.selection().select(doc::SelRef::brush("w", "one"));
+    REQUIRE(window.deleteSelected());
+    REQUIRE(window.isDirty());
+    CHECK(window.revertToSaved());
+    settle();
+    CHECK_FALSE(window.isDirty());
+    CHECK(window.document()->findBrush("w", "one") >= 0);
 }

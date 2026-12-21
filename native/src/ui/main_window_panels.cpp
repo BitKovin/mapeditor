@@ -11,6 +11,8 @@
 
 #include <cmath>
 #include <filesystem>
+#include <QFileDialog>
+#include <QImage>
 
 #include "core/entdef.h"
 #include "doc/selection.h"
@@ -446,6 +448,33 @@ bool MainWindow::openGraph(const std::string& rel) {
 void MainWindow::rescanTextures() {
     if (services_.renderThread) services_.renderThread->refreshTextures();
     if (textureBrowser_) textureBrowser_->reload();
+}
+
+void MainWindow::screenshotWithDialog() {
+    const QString folder = lastFolder("screenshot", QString::fromStdString(assetsRoot_));
+    const std::filesystem::path map = document_ && !document_->path.empty() ? std::filesystem::path(document_->path) : std::filesystem::path("untitled");
+    std::string base = map.filename().string();
+    if (const size_t dot = base.find('.'); dot != std::string::npos) base.resize(dot);
+    const QString file = QFileDialog::getSaveFileName(this, QStringLiteral("Save screenshot"), folder + QLatin1Char('/') + QString::fromStdString(base) + QStringLiteral(".png"), QStringLiteral("PNG (*.png)"));
+    if (file.isEmpty()) return;
+    rememberFolder("screenshot", file);
+    saveScreenshot(file.toUtf8().toStdString());
+}
+
+bool MainWindow::saveScreenshot(const std::string& path) {
+    render::ViewportWindow* vp = activeViewport();
+    const render::CapturedImage frame = vp ? vp->capture() : render::CapturedImage{};
+    if (!frame.ok()) {
+        statusBar()->showMessage(QStringLiteral("Screenshot: there is no picture to save"), 5000);
+        return false;
+    }
+    const QImage image(frame.rgba.data(), static_cast<int>(frame.width), static_cast<int>(frame.height), static_cast<qsizetype>(frame.width) * 4, QImage::Format_RGBA8888);
+    if (!image.save(QString::fromStdString(path), "PNG")) {
+        reportError(QStringLiteral("Screenshot: cannot write %1").arg(QString::fromStdString(path)));
+        return false;
+    }
+    statusBar()->showMessage(QStringLiteral("Saved %1").arg(QString::fromStdString(path)), 6000);
+    return true;
 }
 
 } // namespace native::ui
