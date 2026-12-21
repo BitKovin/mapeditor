@@ -166,6 +166,10 @@ bool MainWindow::textureCommand(const std::string& op, const json& params) {
         return applyBrushEdit(tex::nudgeTexture(document_, sels, nudgeModeOf(str(params, "mode", "shift")), *key, flag(params, "fine"), steps, info));
     }
     if (op == "reset") return applyBrushEdit(tex::resetProjection(document_, sels, info));
+    if (op == "fit" && params.contains("countU")) {   // N x M repeats (PG.8)
+        const tex::V2 counts{std::max(0.01, num(params, "countU", 1)), std::max(0.01, num(params, "countV", 1))};
+        return applyBrushEdit(tex::editProjection(document_, sels, "Fit texture", [counts](const tex::Projection& p, const core::Brush& b, const core::BrushFace& f) { return tex::fitBoth(b, f, p, counts); }, info));
+    }
     if (op == "fit") return applyBrushEdit(tex::fitTexture(document_, sels, info));
     if (op == "hotspot") return applyBrushEdit(tex::applyHotspot(document_, sels, hotspotSource()));
     if (op == "justify") {

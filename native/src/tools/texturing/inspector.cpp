@@ -68,7 +68,11 @@ SurfaceFields surfaceFields(const doc::DocumentVersion& doc, const std::vector<d
     }
     if (info) {
         if (const tp::TexInfo* ti = info(first->texture.empty() ? "dev/grey" : first->texture))
-            if (const auto heat = faceHeat(*firstBrush, *first, ti, info)) out.density = heatLabel(*heat);
+            if (const auto heat = faceHeat(*firstBrush, *first, ti, info)) {
+                out.density = heatLabel(*heat);
+                out.pxPerMetre = faceDensity(*firstBrush, *first, ti->width, ti->height, info);
+                out.authored = ti->ppm;
+            }
     }
     return out;
 }

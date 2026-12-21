@@ -29,6 +29,8 @@ struct SurfaceFields {
     double lightmap = 1;
     bool mixedLightmap = false;
     std::string density;         // "" = unknown (the texture is not loaded), else e.g. "as authored"
+    V2 pxPerMetre{0, 0};         // the face's texel density (0 = unknown)
+    double authored = 0;         // the texture's own pixels per metre (0 = unknown)
     bool mixedProjection = false;
 };
 

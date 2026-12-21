@@ -8,6 +8,7 @@
 
 #include <QWidget>
 
+#include <map>
 #include <string>
 
 #include "tools/texturing/inspector.h"
@@ -38,10 +39,19 @@ public:
     // Makes the edit of a field as if the user typed it (the widgets call this; tests too): `field` is one of the names above.
     bool setField(const QString& field, double value);
     bool setTexture(const QString& texture);
+    // The spinner step of a field ("shiftU", "shiftV", "stretchU", "stretchV", "rotate", "shear"): kept in the settings.
+    void setStep(const QString& field, double step);
+    double step(const QString& field) const;
 
 private:
     void build();
     void fill();
+    void fitRepeats(int axis);   // 0 width, 1 height, -1 both, with the counts of the two boxes
+    QDoubleSpinBox* stepSpin(const QString& field);
+    QLabel* thumb_ = nullptr;
+    std::string thumbOf_;
+    QDoubleSpinBox* fit_[2] = {};
+    std::map<QString, QDoubleSpinBox*> fields_spins_;
     void fillLayout();   // the texture group layout section (PG.6, ui/surface_layout.cpp)
     QGroupBox* layoutBox_ = nullptr;
     QWidget* layoutContent_ = nullptr;

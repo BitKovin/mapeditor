@@ -332,6 +332,35 @@ TEST_CASE("texture browser: the textures that were used come back as Recent, the
     CHECK(f.window.textureList("favourites") == std::vector<std::string>{"base/wall02"});
 }
 
+TEST_CASE("surface panel: Fit with repeat counts, a step per field, the px/m readout and the key hint (PG.8)") {
+    Fixture f;
+    ui::SurfacePanel* panel = f.window.surface();
+    f.window.selection().select(SelRef::face("w", "a", 0));
+    panel->refreshNow();
+    const auto box = [&](const char* name) { return static_cast<QDoubleSpinBox*>(panel->part(name)); };
+    CHECK(box("shiftU")->singleStep() == doctest::Approx(1));
+    CHECK(box("step:shear")->value() == doctest::Approx(0.05));
+    box("step:shiftU")->setValue(8);
+    CHECK(box("shiftU")->singleStep() == doctest::Approx(8));
+    CHECK(panel->step("shiftU") == doctest::Approx(8));
+    CHECK(box("shiftV")->singleStep() == doctest::Approx(1));
+    // the face is fitted N x M times: the stretch halves when the count doubles
+    static_cast<QPushButton*>(panel->part("btn:fit"))->click();
+    panel->refreshNow();
+    const double once = panel->fields().stretch[0], onceV = panel->fields().stretch[1];
+    box("fitU")->setValue(2);
+    static_cast<QPushButton*>(panel->part("btn:fit"))->click();
+    panel->refreshNow();
+    CHECK(panel->fields().stretch[0] == doctest::Approx(once / 2));
+    CHECK(panel->fields().stretch[1] == doctest::Approx(onceV));
+    box("fitV")->setValue(4);
+    static_cast<QPushButton*>(panel->part("btn:fitHeight"))->click();
+    panel->refreshNow();
+    CHECK(panel->fields().stretch[1] == doctest::Approx(onceV / 4));
+    CHECK(panel->part("keys") != nullptr);
+    CHECK(panel->part("thumb") != nullptr);
+}
+
 TEST_CASE("surface panel: every row fits a dock of 360 px (nothing is cut off at the right edge)") {
     struct Dark {
         Dark() { ui::applyAppearance({"dark", 100}); }
