@@ -50,4 +50,8 @@ std::vector<float> previewLines(const DrawPlane& plane, const Rect& rect, std::o
 // A fresh id "<prefix>_<8 hex digits>" (like the Shell's newId).
 std::string newId(const std::string& prefix);
 
+// A new entity's id starts with its class, so graphs, logs and runtime faults are readable: "func_door_sd21sf" (six base-36 characters).
+// Ids that already exist are never rewritten.
+std::string newEntityId(const std::string& classname);
+
 } // namespace native::tools

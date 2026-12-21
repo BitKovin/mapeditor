@@ -6,6 +6,7 @@
 #include <QEvent>
 #include <QLabel>
 #include <QMenu>
+#include <QPainter>
 #include <QSizePolicy>
 #include <QToolButton>
 
@@ -29,6 +30,18 @@ QString titled(const std::string& name) {
     QString t = qs(name);
     if (!t.isEmpty()) t[0] = t[0].toUpper();
     return t;
+}
+
+QIcon withDot(const QIcon& base) {
+    QPixmap pixmap = base.pixmap(QSize(36, 36));
+    QPainter p(&pixmap);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(0xf0, 0xa0, 0x30));
+    const double r = pixmap.width() / pixmap.devicePixelRatio() * 0.2;
+    p.drawEllipse(QPointF(pixmap.width() / pixmap.devicePixelRatio() - r, r), r, r);
+    p.end();
+    return QIcon(pixmap);
 }
 
 } // namespace
@@ -211,6 +224,11 @@ void MainToolBar::refresh() {
         if (!def->description.empty()) tip += QStringLiteral("\n") + qs(def->description);
         if (!it.qaction->isEnabled()) tip += QStringLiteral("\nNot now: ") + qs(win_.whyNot(*def, env, it.params));
         it.qaction->setToolTip(tip);
+        if (it.actionId == "file.save") {   // a dot on the button while there is something to save
+            const bool dirty = win_.isDirty();
+            it.qaction->setIcon(dirty ? withDot(icon(it.icon)) : icon(it.icon));
+            it.qaction->setProperty("dirty", dirty);
+        }
     }
     const bool mesh = win_.meshMode();
     const bool haveDoc = win_.document() != nullptr;
@@ -244,7 +262,7 @@ void MainToolBar::refresh() {
 
 void MainToolBar::refreshIcons() {
     if (!object_ || !mesh_ || !search_) return;   // a style event while the bar is still being built
-    for (const Item& it : items_) it.qaction->setIcon(icon(it.icon));
+    for (const Item& it : items_) it.qaction->setIcon(it.qaction->property("dirty").toBool() ? withDot(icon(it.icon)) : icon(it.icon));
     object_->setIcon(icon("object"));
     mesh_->setIcon(icon("mesh"));
     search_->setIcon(icon("search"));

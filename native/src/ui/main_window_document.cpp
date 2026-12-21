@@ -26,6 +26,7 @@
 #include <core/texplan.h>
 
 #include "base/jobs.h"
+#include "base/hash.h"
 #include "base/log.h"
 #include "doc/commands.h"
 #include "doc/document.h"
@@ -44,6 +45,7 @@
 #include "scene/model_entity.h"
 #include "scene/model_store.h"
 #include "scene/point_box.h"
+#include "ui/asset_picker.h"
 #include "ui/main_window.h"
 #include "ui/registry_menus.h"
 
@@ -484,14 +486,47 @@ bool MainWindow::newDocument() {
     return true;
 }
 
+// ---- what the dialogs remember, per game folder (DX.12) ------------------------------------------------------------------------
+
+namespace {
+QString memoryKey(const std::string& assetsRoot, const char* what) {
+    return QStringLiteral("memory/%1/%2").arg(static_cast<quint32>(base::hashString(assetsRoot)), 8, 16, QLatin1Char('0')).arg(QLatin1String(what));
+}
+} // namespace
+
+QString MainWindow::lastFolder(const char* kind, const QString& fallback) const {
+    if (!services_.settings) return fallback;
+    const QString dir = services_.settings->value(memoryKey(assetsRoot_, kind)).toString();
+    return !dir.isEmpty() && QDir(dir).exists() ? dir : fallback;
+}
+
+void MainWindow::rememberFolder(const char* kind, const QString& file) {
+    if (services_.settings && !file.isEmpty()) services_.settings->setValue(memoryKey(assetsRoot_, kind), QFileInfo(file).absolutePath());
+}
+
+void MainWindow::restorePicker(AssetPicker& picker) const {
+    if (!services_.settings) return;
+    const QSize size = services_.settings->value(memoryKey(assetsRoot_, "pickerSize")).toSize();
+    if (size.isValid()) picker.resize(size);
+    picker.setBrowseFolder(lastFolder("asset", QString::fromStdString(assetsRoot_)));
+}
+
+void MainWindow::rememberPicker(const AssetPicker& picker) {
+    if (!services_.settings) return;
+    services_.settings->setValue(memoryKey(assetsRoot_, "pickerSize"), picker.size());
+    services_.settings->setValue(memoryKey(assetsRoot_, "asset"), picker.browseFolder());
+}
+
 void MainWindow::openWithDialog() {
     if (assetsRoot_.empty()) {
         chooseAssetsRootWithDialog();
         if (assetsRoot_.empty()) return;
     }
-    const QString file = QFileDialog::getOpenFileName(this, QStringLiteral("Open map"), QString::fromStdString(assetsRoot_ + "/maps"),
+    const QString file = QFileDialog::getOpenFileName(this, QStringLiteral("Open map"), lastFolder("maps", QString::fromStdString(assetsRoot_ + "/maps")),
                                                       QStringLiteral("Maps (*.map.json);;All files (*)"));
-    if (!file.isEmpty()) openDocument(file.toStdString());
+    if (file.isEmpty()) return;
+    rememberFolder("maps", file);
+    openDocument(file.toStdString());
 }
 
 void MainWindow::saveAsWithDialog() {
@@ -500,11 +535,14 @@ void MainWindow::saveAsWithDialog() {
         chooseAssetsRootWithDialog();
         if (assetsRoot_.empty()) return;
     }
-    const std::string startRel = document_->path.empty() ? "maps/untitled.map.json" : document_->path;
-    const QString file = QFileDialog::getSaveFileName(this, QStringLiteral("Save map as"),
-                                                      QString::fromStdString(assetsRoot_ + "/" + startRel),
+    // a map that has a file starts there; a new one starts in the folder last used
+    const QString start = document_->path.empty() ? lastFolder("maps", QString::fromStdString(assetsRoot_ + "/maps")) + QStringLiteral("/untitled.map.json")
+                                                  : QString::fromStdString(assetsRoot_ + "/" + document_->path);
+    const QString file = QFileDialog::getSaveFileName(this, QStringLiteral("Save map as"), start,
                                                       QStringLiteral("Maps (*.map.json);;All files (*)"));
-    if (!file.isEmpty()) saveDocumentAs(file.toStdString());
+    if (file.isEmpty()) return;
+    rememberFolder("maps", file);
+    saveDocumentAs(file.toStdString());
 }
 
 

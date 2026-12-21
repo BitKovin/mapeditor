@@ -74,7 +74,12 @@ OutlinerModel buildOutliner(const doc::DocumentVersion& doc, const std::vector<d
         const std::string cls = e.classname.empty() ? "point_entity" : e.classname;
         const auto tn = e.keyvalues.find("targetname");
         const std::string target = tn == e.keyvalues.end() ? std::string() : trimmed(tn->second);
-        const std::string eText = cls + " " + e.id + " " + target;
+        std::string graphName;
+        if (const auto g = e.keyvalues.find("graph"); e.classname == "logic_graph" && g != e.keyvalues.end() && !g->second.empty()) {
+            graphName = g->second.substr(g->second.find_last_of('/') + 1);
+            graphName = graphName.substr(0, graphName.find(".rgraph.json"));
+        }
+        const std::string eText = cls + " " + e.id + " " + target + " " + graphName;
         const bool eHit = !filtering || hit(eText);
         const auto brushHit = [&](const doc::BrushNode& b) { return hit(eText + " " + (b.brush.op == core::BrushOp::Subtract ? "subtract" : "add") + " brush " + b.brush.id); };
         if (filtering && !eHit && !std::any_of(node->brushes.begin(), node->brushes.end(), [&](const auto& b) { return brushHit(*b); })) continue;
@@ -88,7 +93,7 @@ OutlinerModel buildOutliner(const doc::DocumentVersion& doc, const std::vector<d
         row.entityId = e.id;
         row.label = cls;
         row.target = target;
-        row.detail = e.id + (nBrushes && !open ? " \xC2\xB7 " + std::to_string(nBrushes) + (nBrushes == 1 ? " brush" : " brushes") : "");
+        row.detail = (graphName.empty() ? std::string() : graphName + " \xC2\xB7 ") + e.id + (nBrushes && !open ? " \xC2\xB7 " + std::to_string(nBrushes) + (nBrushes == 1 ? " brush" : " brushes") : "");
         row.foldable = nBrushes > 0;
         row.open = open;
         row.selected = entitySelected(e.id, open);

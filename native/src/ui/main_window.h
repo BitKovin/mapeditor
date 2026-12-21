@@ -125,6 +125,7 @@ class QMenu;
 
 namespace native::ui {
 
+class AssetPicker;
 struct BoxDrawing;
 struct TransformSession;
 class StatsPanel;
@@ -557,6 +558,12 @@ public:
     const std::vector<tools::MapProblem>& problems() const { return problems_; }
     bool selectProblem(size_t index);   // selects what the line is about and frames it
     void showMessagesPanel();
+
+    // ---- what the dialogs remember, per game folder (DX.12; main_window_document.cpp) ----
+    QString lastFolder(const char* kind, const QString& fallback) const;   // the fallback when none is remembered or it is gone
+    void rememberFolder(const char* kind, const QString& file);            // the folder of a file the person chose
+    void restorePicker(AssetPicker& picker) const;                         // its size and where Browse starts
+    void rememberPicker(const AssetPicker& picker);
 
     // ---- autosave and recovery (DX.9; main_window_autosave.cpp) ----
     bool autosaveNow(bool wait = false);   // writes a map with unsaved changes beside the settings; false when there is nothing to write

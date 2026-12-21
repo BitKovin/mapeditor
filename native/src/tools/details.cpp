@@ -161,7 +161,7 @@ void shapeRows(DetailsForm& f, const std::string& entityId, const std::string& b
 DetailsRow typedRow(const core::EntKey& k, const core::Entity& e, bool ro) {
     DetailsRow r;
     r.label = k.name.empty() ? k.key : k.name;
-    r.tip = (k.key != k.name ? k.key + " (" + k.type + ")" : k.type) + (k.description.empty() ? "" : "\n" + k.description);
+    r.tip = k.key + " (" + k.type + ")" + (k.description.empty() ? "" : "\n" + k.description);
     r.readOnly = ro;
     const bool isSet = e.keyvalues.count(k.key) > 0;
     const std::string value = currentValue(e, k);

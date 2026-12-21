@@ -1,0 +1,107 @@
+// DX.12, the small items: class-named entity ids, the Save button's dot, the graph name in the Outliner, and what the dialogs remember per game folder.
+#include <doctest.h>
+
+#include <QAction>
+#include <QSettings>
+#include <QTemporaryDir>
+
+#include <filesystem>
+#include <set>
+
+#include "doc/edit.h"
+#include "doc/io.h"
+#include "tools/box_tool.h"
+#include "tools/entity_edit.h"
+#include "tools/visibility.h"
+#include "tools/outliner.h"
+#include "ui/asset_picker.h"
+#include "ui/main_toolbar.h"
+#include "ui/main_window.h"
+
+using namespace native;
+namespace fs = std::filesystem;
+
+namespace {
+
+std::shared_ptr<const doc::DocumentVersion> emptyDoc() {
+    const doc::LoadResult r = doc::loadDocumentText(R"({"schemaVersion": "0.2", "entities": []})");
+    REQUIRE(r.version);
+    return r.version;
+}
+
+} // namespace
+
+TEST_CASE("small: a new entity's id starts with its class") {
+    std::set<std::string> seen;
+    for (int i = 0; i < 200; ++i) {
+        const std::string id = tools::newEntityId("func_door");
+        CHECK(id.rfind("func_door_", 0) == 0);
+        CHECK(id.size() == std::string("func_door_").size() + 6);
+        CHECK(id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") == std::string::npos);
+        seen.insert(id);
+    }
+    CHECK(seen.size() == 200);
+    CHECK(tools::newEntityId("").rfind("entity_", 0) == 0);
+    const tools::EditResult added = tools::addPointEntity(emptyDoc(), "light_point", {0, 0, 0}, {}, std::nullopt);
+    REQUIRE(added.version);
+    CHECK(added.version->entities.back()->typed.id.rfind("light_point_", 0) == 0);
+}
+
+TEST_CASE("small: a logic_graph row names its graph") {
+    tools::EditResult added = tools::addPointEntity(emptyDoc(), "logic_graph", {0, 0, 0}, {{"graph", "graphs/open_door.rgraph.json"}}, std::nullopt);
+    REQUIRE(added.version);
+    const tools::OutlinerModel model = tools::buildOutliner(*added.version, {}, {}, {});
+    REQUIRE(model.rows.size() == 1);
+    CHECK(model.rows[0].detail.rfind("open_door \xC2\xB7 logic_graph_", 0) == 0);
+    tools::OutlinerState state;
+    state.query = "open_door";   // and it is found by that name
+    CHECK(tools::buildOutliner(*added.version, {}, {}, state).rows.size() == 1);
+}
+
+TEST_CASE("small: the Save button carries a dot while there is something to save") {
+    ui::Services sv;
+    sv.keymapPresetPath = std::string(NATIVE_ASSETS_DIR) + "/keymaps/default.json";
+    ui::MainWindow window(sv);
+    window.setDocument(emptyDoc(), true);
+    const auto* bar = window.findChild<ui::MainToolBar*>();
+    REQUIRE(bar);
+    const QAction* save = bar->find("file.save");
+    REQUIRE(save);
+    CHECK_FALSE(save->property("dirty").toBool());
+    const tools::EditResult added = tools::addPointEntity(window.document(), "light_point", {0, 0, 0}, {}, std::nullopt);
+    REQUIRE(added.version);
+    window.setDocument(added.version, false);
+    CHECK(save->property("dirty").toBool());
+    window.setDocument(window.document(), true);
+    CHECK_FALSE(save->property("dirty").toBool());
+}
+
+TEST_CASE("small: dialogs remember folders and the picker its size, per game folder") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const std::string root = dir.path().toStdString();
+    fs::create_directories(root + "/a/deep");
+    fs::create_directories(root + "/b");
+    QSettings settings(dir.filePath("layout.ini"), QSettings::IniFormat);
+    ui::Services sv;
+    sv.settings = &settings;
+    sv.assetsRoot = root + "/a";
+    ui::MainWindow window(sv);
+    const QString fallback = QStringLiteral("nowhere");
+    CHECK(window.lastFolder("maps", fallback) == fallback);
+    window.rememberFolder("maps", dir.filePath("a/deep/one.map.json"));
+    CHECK(window.lastFolder("maps", fallback) == dir.filePath("a/deep"));
+    CHECK(window.lastFolder("export", fallback) == fallback);
+    {
+        ui::AssetPicker picker(dir.filePath("a"), {".png"}, {});
+        picker.resize(700, 520);
+        picker.setBrowseFolder(dir.filePath("a/deep"));
+        window.rememberPicker(picker);
+    }
+    ui::AssetPicker again(dir.filePath("a"), {".png"}, {});
+    window.restorePicker(again);
+    CHECK(again.size() == QSize(700, 520));
+    CHECK(again.browseFolder() == dir.filePath("a/deep"));
+    window.setAssetsRoot(root + "/b");   // another game has its own
+    CHECK(window.lastFolder("maps", fallback) == fallback);
+}

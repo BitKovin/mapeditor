@@ -79,10 +79,13 @@ void MainWindow::exportWithDialog() {
     const fs::path map = document_->path.empty() ? fs::path("maps/untitled") : fs::path(document_->path);
     std::string base = map.filename().string();
     if (const size_t dot = base.find('.'); dot != std::string::npos) base.resize(dot);   // "lvl2.map.json" -> "lvl2"
-    const fs::path suggested = fs::path(assetsRoot_) / map.parent_path() / (base + info.extension);
+    const QString folder = lastFolder("export", qs((fs::path(assetsRoot_) / map.parent_path()).generic_string()));
+    const fs::path suggested = fs::path(folder.toStdString()) / (base + info.extension);
     const QString filter = QStringLiteral("%1 (*%2);;All files (*)").arg(qs(info.name), qs(info.extension));
     const QString file = QFileDialog::getSaveFileName(this, QStringLiteral("Export %1").arg(qs(info.name)), qs(suggested.generic_string()), filter);
-    if (!file.isEmpty()) startExport(file.toUtf8().toStdString(), false);
+    if (file.isEmpty()) return;
+    rememberFolder("export", file);
+    startExport(file.toUtf8().toStdString(), false);
 }
 
 bool MainWindow::startExport(const std::string& path, bool play, bool bake) {
@@ -216,8 +219,10 @@ void MainWindow::launchGame(const std::string& bspRelative) {
 
 void MainWindow::importQuakeMapWithDialog() {
     if (busy()) return;
-    const QString file = QFileDialog::getOpenFileName(this, QStringLiteral("Import Quake map"), QString(), QStringLiteral("Quake maps (*.map);;All files (*)"));
-    if (!file.isEmpty()) importQuakeMap(file.toUtf8().toStdString());
+    const QString file = QFileDialog::getOpenFileName(this, QStringLiteral("Import Quake map"), lastFolder("quake", QString()), QStringLiteral("Quake maps (*.map);;All files (*)"));
+    if (file.isEmpty()) return;
+    rememberFolder("quake", file);
+    importQuakeMap(file.toUtf8().toStdString());
 }
 
 bool MainWindow::importQuakeMap(const std::string& file) {

@@ -23,6 +23,9 @@ public:
 
     // The chosen file, relative to the game folder with '/' separators (empty = none): the selected list item, or the file Browse chose.
     QString chosen() const;
+    // Where Browse starts; a folder that is gone falls back to the game folder. Browse moves it to where the file was picked (DX.12).
+    void setBrowseFolder(const QString& folder);
+    const QString& browseFolder() const { return browseFolder_; }
     // Types into the search field and refills the list (tests).
     void setSearch(const QString& text);
 
@@ -30,6 +33,7 @@ private:
     void refill();
 
     QString root_;
+    QString browseFolder_;
     std::vector<std::string> exts_;
     QString browsed_;   // the relative path of a file chosen with Browse
     QLineEdit* search_ = nullptr;

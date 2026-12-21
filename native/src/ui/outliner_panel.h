@@ -30,9 +30,11 @@ public:
     static constexpr const char* kEntityMime = "application/x-mapeditor-entity";
 signals:
     void rowPressed(int row, int part, Qt::KeyboardModifiers mods);   // part: 0 the row, 1 its fold arrow, 2 its eye
+    void rowDoubleClicked(int row);
     void contextRequested(const QPoint& globalPos);
 protected:
     void mousePressEvent(QMouseEvent* e) override;
+    void mouseDoubleClickEvent(QMouseEvent* e) override;
     void mouseMoveEvent(QMouseEvent* e) override;
     void contextMenuEvent(QContextMenuEvent* e) override;
 private:
@@ -56,6 +58,7 @@ public:
 
     // What a click on a row does (the view calls these; tests too).
     void clickRow(const std::string& key, Qt::KeyboardModifiers mods = {});
+    void doubleClickRow(const std::string& key);   // a logic_graph opens its graph
     void clickFold(const std::string& key);
     void clickEye(const std::string& key);
 

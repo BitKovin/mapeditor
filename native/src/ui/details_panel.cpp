@@ -629,7 +629,10 @@ QWidget* DetailsPanel::makeRow(const tools::DetailsRow& row) {
             browse->setToolTip(QStringLiteral("Pick a file from the game folder"));
             QObject::connect(browse, &QToolButton::clicked, browse, [this, r, e] {
                 AssetPicker picker(qs(win_.assetsRoot()), tools::assetExtensions(r.assetType, r.assetKey), e->text(), this);
-                if (picker.exec() != QDialog::Accepted) return;
+                win_.restorePicker(picker);
+                const int answer = picker.exec();
+                win_.rememberPicker(picker);
+                if (answer != QDialog::Accepted) return;
                 const QString chosen = picker.chosen();
                 if (chosen.isEmpty() || chosen == e->text()) return;
                 e->setText(chosen);
@@ -692,7 +695,10 @@ QWidget* DetailsPanel::makeRow(const tools::DetailsRow& row) {
                 }
                 // Several entities at once (MultiKeyvalue): the plain file picker keeps the simple behaviour.
                 AssetPicker picker(qs(win_.assetsRoot()), {".rgraph.json"}, e->text(), this);
-                if (picker.exec() != QDialog::Accepted) return;
+                win_.restorePicker(picker);
+                const int answer = picker.exec();
+                win_.rememberPicker(picker);
+                if (answer != QDialog::Accepted) return;
                 const QString chosen = picker.chosen();
                 if (chosen.isEmpty() || chosen == e->text()) return;
                 e->setText(chosen);

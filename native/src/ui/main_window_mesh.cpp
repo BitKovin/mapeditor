@@ -327,7 +327,7 @@ bool MainWindow::setupMeshSession(TransformSession& t, tools::ModalKind kind, co
     m = MeshSession{};
     m.entityId = target->entityId;
     m.brushId = target->brushId;
-    m.detailId = tools::newId("e");
+    m.detailId = tools::newEntityId("func_detail");
     m.mode = mode;
     m.startSel = sel;
     m.radius = propRadius_;

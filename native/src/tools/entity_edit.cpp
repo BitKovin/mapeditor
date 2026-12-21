@@ -288,7 +288,7 @@ EditResult addPointEntity(const BasePtr& base, const std::string& classname, con
                           const std::optional<core::Vec3>& angles) {
     if (!base) return refused("no document");
     core::Entity e;
-    e.id = newId("e");
+    e.id = newEntityId(classname);
     e.classname = classname;
     e.origin = origin;
     for (const auto& [k, v] : keyvalues) e.keyvalues[k] = v;
@@ -303,7 +303,7 @@ EditResult addBrushEntity(const BasePtr& base, const std::string& classname, con
     if (!base) return refused("no document");
     if (classname.empty()) return refused("Add entity: no class name");
     core::Entity e;
-    e.id = newId("e");
+    e.id = newEntityId(classname);
     e.classname = classname;
     e.origin = {(min.x + max.x) / 2, (min.y + max.y) / 2, (min.z + max.z) / 2};   // the pivot is the centre of the box, as Make entity puts it
     e.brushes.push_back(core::Brush::makeBox(newId("b"), min, max, texture));

@@ -103,7 +103,7 @@ MeshApply applyMeshOp(const std::shared_ptr<const doc::DocumentVersion>& base, c
     if (problem) {
         // concave in a class that needs convex solids: a valid solid goes into func_detail instead (when the setting allows)
         if (!autoDetail || r.brush.checkStructure()) return refuse(label, label + ": " + *problem);
-        const std::string detail = detailId.empty() ? newId("e") : detailId;
+        const std::string detail = detailId.empty() ? newEntityId("func_detail") : detailId;
         doc::VersionEditor ed(base);
         ed.removeBrush(t->entityId, t->brushId);
         if (base->findEntity(detail) >= 0) {

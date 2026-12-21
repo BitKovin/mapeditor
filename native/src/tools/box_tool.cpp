@@ -107,11 +107,28 @@ std::vector<float> previewLines(const DrawPlane& plane, const Rect& rect, std::o
     return out;
 }
 
-std::string newId(const std::string& prefix) {
+namespace {
+std::mt19937& idRng() {
     static std::mt19937 rng{std::random_device{}()};
+    return rng;
+}
+} // namespace
+
+std::string newId(const std::string& prefix) {
     char buf[16];
-    std::snprintf(buf, sizeof buf, "_%08x", static_cast<unsigned>(rng()));
+    std::snprintf(buf, sizeof buf, "_%08x", static_cast<unsigned>(idRng()()));
     return prefix + buf;
+}
+
+std::string newEntityId(const std::string& classname) {
+    std::string out;
+    for (const char c : classname)
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-') out += c;
+    if (out.empty()) out = "entity";
+    out += '_';
+    uint32_t n = idRng()();
+    for (int i = 0; i < 6; ++i, n /= 36) out += "0123456789abcdefghijklmnopqrstuvwxyz"[n % 36];
+    return out;
 }
 
 } // namespace native::tools

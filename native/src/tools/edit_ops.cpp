@@ -233,7 +233,7 @@ EditResult duplicateSelection(const Base& base, const std::vector<SelRef>& sels,
         const doc::EntityNode& n = *base->entities[static_cast<size_t>(ei)];
         if (n.typed.classname == "worldspawn") continue;   // there is only one world
         core::Entity copy = entityWithBrushes(n);
-        copy.id = newId("e");
+        copy.id = newEntityId(copy.classname);
         for (core::Brush& b : copy.brushes) b.id = newId("b");
         if (!ed.addEntity(copy, n.raw, brushRaws(n))) continue;
         r.select.push_back(SelRef::entity(copy.id));
@@ -357,7 +357,7 @@ EditResult makeEntityFromSelection(const Base& base, const std::vector<SelRef>& 
                 return refused("Make entity: " + classname + " needs convex brushes - use func_detail for the concave one");
     doc::VersionEditor ed(base);
     core::Entity entity;
-    entity.id = newId("e");
+    entity.id = newEntityId(classname);
     entity.classname = classname;
     std::vector<Json> raws;
     for (const BrushTarget& t : targets) {
@@ -489,7 +489,7 @@ EditResult pasteInto(const Base& base, const ClipboardPayload& payload, const co
                     continue;
                 }
                 core::Entity e = src;
-                e.id = newId("e");
+                e.id = newEntityId(e.classname);
                 e.origin = add(e.origin, offset);
                 for (core::Brush& b : e.brushes) {
                     b = translated(b, offset);

@@ -142,6 +142,16 @@ private:
 
 // ---- the view ------------------------------------------------------------------------------------------------------------------------
 
+void OutlinerView::mouseDoubleClickEvent(QMouseEvent* e) {
+    const QModelIndex index = indexAt(e->position().toPoint());
+    if (e->button() == Qt::LeftButton && index.isValid()) {
+        emit rowDoubleClicked(index.row());
+        e->accept();
+        return;
+    }
+    QListView::mouseDoubleClickEvent(e);
+}
+
 void OutlinerView::mousePressEvent(QMouseEvent* e) {
     const QModelIndex index = indexAt(e->position().toPoint());
     if (e->button() == Qt::LeftButton && index.isValid()) {
@@ -227,6 +237,9 @@ OutlinerPanel::OutlinerPanel(MainWindow& window, QWidget* parent) : QWidget(pare
         state_.query = t.toStdString();
         scheduleRefresh();
     });
+    connect(view_, &OutlinerView::rowDoubleClicked, this, [this](int row) {
+        if (row >= 0 && row < static_cast<int>(model_.rows.size())) doubleClickRow(model_.rows[static_cast<size_t>(row)].key);
+    });
     QObject::connect(view_, &OutlinerView::rowPressed, this, [this](int row, int part, Qt::KeyboardModifiers mods) {
         if (row < 0 || row >= static_cast<int>(model_.rows.size())) return;
         const std::string key = model_.rows[static_cast<size_t>(row)].key;
@@ -296,6 +309,16 @@ void OutlinerPanel::clickRow(const std::string& key, Qt::KeyboardModifiers mods)
     if (i < 0) return;
     const tools::OutlinerRow& row = model_.rows[static_cast<size_t>(i)];
     win_.selectFromOutliner(refOf(row), row.hidden(), mods.testFlag(Qt::ControlModifier) || mods.testFlag(Qt::MetaModifier));
+}
+
+void OutlinerPanel::doubleClickRow(const std::string& key) {
+    const int i = rowOfKey(key);
+    const auto doc = win_.document();
+    if (i < 0 || !doc || model_.rows[static_cast<size_t>(i)].kind != tools::OutlinerRow::Kind::Entity) return;
+    const int ei = doc->findEntity(model_.rows[static_cast<size_t>(i)].entityId);
+    if (ei < 0) return;
+    const core::Entity& e = doc->entities[static_cast<size_t>(ei)]->typed;
+    if (const auto g = e.keyvalues.find("graph"); e.classname == "logic_graph" && g != e.keyvalues.end() && !g->second.empty()) win_.openGraph(g->second);
 }
 
 void OutlinerPanel::clickFold(const std::string& key) {

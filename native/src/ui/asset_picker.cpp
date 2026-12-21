@@ -2,6 +2,8 @@
 #include "ui/asset_picker.h"
 
 #include <QDialogButtonBox>
+#include <QDir>
+#include <QFileInfo>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -22,7 +24,7 @@ QString qs(const std::string& s) { return QString::fromStdString(s); }
 } // namespace
 
 AssetPicker::AssetPicker(const QString& root, const std::vector<std::string>& exts, const QString& current, QWidget* parent)
-    : QDialog(parent), root_(root), exts_(exts) {
+    : QDialog(parent), root_(root), browseFolder_(root), exts_(exts) {
     setWindowTitle(QStringLiteral("Pick a file from the game folder"));
     auto* layout = new QVBoxLayout(this);
 
@@ -54,8 +56,9 @@ AssetPicker::AssetPicker(const QString& root, const std::vector<std::string>& ex
     QObject::connect(box, &QDialogButtonBox::accepted, this, &QDialog::accept);
     QObject::connect(box, &QDialogButtonBox::rejected, this, &QDialog::reject);
     QObject::connect(browse, &QPushButton::clicked, this, [this] {
-        const QString file = QFileDialog::getOpenFileName(this, QStringLiteral("Pick a file"), root_, QString());
+        const QString file = QFileDialog::getOpenFileName(this, QStringLiteral("Pick a file"), browseFolder_, QString());
         if (file.isEmpty()) return;
+        browseFolder_ = QFileInfo(file).absolutePath();
         const auto rel = tools::gameRelative(root_.toStdString(), file.toStdString());
         if (!rel) {
             error_->setText(QStringLiteral("That file is outside the game folder (%1). Put it under the game folder first.").arg(root_));
@@ -73,6 +76,10 @@ AssetPicker::AssetPicker(const QString& root, const std::vector<std::string>& ex
             list_->setCurrentItem(list_->item(i));
             break;
         }
+}
+
+void AssetPicker::setBrowseFolder(const QString& folder) {
+    browseFolder_ = !folder.isEmpty() && QDir(folder).exists() ? folder : root_;
 }
 
 QString AssetPicker::chosen() const {

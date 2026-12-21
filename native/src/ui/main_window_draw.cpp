@@ -194,7 +194,7 @@ bool MainWindow::addDrawnBrushes(const std::vector<core::Brush>& brushes, const 
     std::string owner;
     if (brushes.size() > 1) {
         core::Entity group;
-        group.id = owner = tools::newId("e");
+        group.id = owner = tools::newEntityId("func_group");
         group.classname = "func_group";
         if (!ed.addEntity(group)) return false;
     } else {
