@@ -587,3 +587,17 @@ TEST_CASE("angle handle: setAngles is one edit that turns the entity and nothing
     CHECK(turned.label == "Turn entity");
     CHECK_FALSE(tools::setAngles(turned.version, id, {0, 90, 0}).version);
 }
+
+// PG.T (Shell tests/entityBox.test.ts, "where a dropped entity lands")
+TEST_CASE("placement: rests on a floor, hangs from a ceiling, sits against a wall; snapped along the surface, then offset") {
+    const core::Vec3 lo{-0.5, -0.75, -0.5}, hi{0.5, 1.0, 0.5};
+    const auto at = [&](core::Vec3 p, core::Vec3 n, double step) { return tools::restingOrigin(p, n, lo, hi, step); };
+    const auto same = [](const core::Vec3& a, const core::Vec3& b) { return (a - b).length() < 1e-9; };
+    CHECK(same(at({4, 0, 2}, {0, 1, 0}, 0), {4, 0.75, 2}));
+    CHECK(same(at({4, 3, 2}, {0, -1, 0}, 0), {4, 2, 2}));
+    CHECK(same(at({4, 1, 2}, {1, 0, 0}, 0), {4.5, 1, 2}));
+    CHECK(same(at({4, 1, 2}, {0, 0, -1}, 0), {4, 1, 1.5}));
+    CHECK(same(at({4.13, 0.2, 2.4}, {0, 1, 0}, 0.5), {4, 0.95, 2.5}));   // the floor is not on the grid: the box still touches it
+    CHECK(same(at({1.2, 0.1, 3.9}, {0, 1, 0}, 0.5) , {1, 0.85, 4}));
+    CHECK(same(tools::restingOrigin({1.2, 0.1, 3.9}, {0, 1, 0}, {0, 0, 0}, {0, 0, 0}, 0.5), {1, 0.1, 4}));   // a prefab
+}

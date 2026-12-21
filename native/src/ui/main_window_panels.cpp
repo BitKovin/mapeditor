@@ -283,7 +283,7 @@ bool MainWindow::editDetails(const tools::DetailsEdit& edit, const tools::EditVa
     return applyEdit(tools::applyDetailsEdit(document_, entityDefs_.get(), edit, value), false);
 }
 
-render::Vec3 MainWindow::placementPoint(const std::string& classname, const render::Ray* through, render::Vec3* surfaceNormal) const {
+render::Vec3 MainWindow::placementPoint(const std::string& classname, const render::Ray* through, render::Vec3* surfaceNormal, double step) const {
     render::Vec3 point{0, 0, 0}, normal{0, 1, 0};
     std::optional<render::Ray> ray;
     if (through) {   // a drop: the ray through the pointer
@@ -312,20 +312,18 @@ render::Vec3 MainWindow::placementPoint(const std::string& classname, const rend
         }
     }
     if (surfaceNormal) *surfaceNormal = normal;
-    // the entity rests on the surface it lands on: its box is pushed out along the normal
-    if (classname.empty()) return point;   // a prefab: the point itself
-    const scene::Box box = scene::classBoxes(entityDefs_.get())(classname);
-    render::Vec3 o = point;
-    for (int i = 0; i < 3; ++i) {
-        if (normal[i] > 0.5) o[i] = point[i] - box.min[static_cast<size_t>(i)];
-        else if (normal[i] < -0.5) o[i] = point[i] - box.max[static_cast<size_t>(i)];
-    }
-    return o;
+    // the entity rests on the surface it lands on (tools::restingOrigin); a prefab is the point itself
+    const scene::Box box = classname.empty() ? scene::Box{} : scene::classBoxes(entityDefs_.get())(classname);
+    const core::Vec3 o = tools::restingOrigin({point.x, point.y, point.z}, {normal.x, normal.y, normal.z}, {box.min[0], box.min[1], box.min[2]},
+                                              {box.max[0], box.max[1], box.max[2]}, step);
+    return {o.x, o.y, o.z};
 }
+
+double MainWindow::placementStep(const render::ViewportWindow* vp) const { return vp ? render::snapStep(vp->rig().settings()) : 0.0; }
 
 bool MainWindow::placeEntity(const std::string& classname, const std::vector<std::pair<std::string, std::string>>& keyvalues) {
     if (!document_ || classname.empty()) return false;
-    const render::Vec3 o = placementPoint(classname);
+    const render::Vec3 o = placementPoint(classname, nullptr, nullptr, placementStep(activeViewport()));
     return applyEdit(tools::addPointEntity(document_, classname, {o.x, o.y, o.z}, keyvalues));
 }
 
@@ -346,16 +344,16 @@ bool MainWindow::dropPlaceable(QPoint global, const PlaceDrop& what) {
     if (!vp || !document_) return false;
     const render::Ray ray = rayAt(vp->currentView(), vp->size(), p);
     if (what.prefab) {
-        const render::Vec3 o = placementPoint("", &ray);
+        const render::Vec3 o = placementPoint("", &ray, nullptr, placementStep(vp));
         return applyEdit(tools::spawnInstance(document_, what.id, {o.x, o.y, o.z}));
     }
-    const render::Vec3 o = placementPoint(what.id, &ray);
+    const render::Vec3 o = placementPoint(what.id, &ray, nullptr, placementStep(vp));
     return applyEdit(tools::addPointEntity(document_, what.id, {o.x, o.y, o.z}, what.keyvalues));
 }
 
 bool MainWindow::placePrefab(const std::string& file) {
     if (!document_ || file.empty()) return false;
-    const render::Vec3 o = placementPoint("");
+    const render::Vec3 o = placementPoint("", nullptr, nullptr, placementStep(activeViewport()));
     return applyEdit(tools::spawnInstance(document_, file, {o.x, o.y, o.z}));
 }
 

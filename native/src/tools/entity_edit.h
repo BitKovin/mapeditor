@@ -43,6 +43,10 @@ EditResult setCarve(const BasePtr& base, const std::string& entityId, const std:
 // The default angles of a new light: spot, directional and rect lights point straight down (90 0 0).
 std::optional<std::array<double, 3>> defaultLightAngles(const std::string& classname);
 // A new point entity (selected afterwards).
+// Where an entity lands on a surface: the point snapped to the grid on the axes the surface does not face along (step 0 = no snap), then pushed out along the
+// normal by the box's extent on that side, so the box still touches: it rests on a floor, hangs from a ceiling, sits against a wall. A prefab has an empty box.
+core::Vec3 restingOrigin(const core::Vec3& point, const core::Vec3& normal, const core::Vec3& boxMin, const core::Vec3& boxMax, double step);
+
 EditResult addPointEntity(const BasePtr& base, const std::string& classname, const core::Vec3& origin, const std::vector<std::pair<std::string, std::string>>& keyvalues = {},
                           const std::optional<core::Vec3>& angles = std::nullopt);
 

@@ -272,6 +272,18 @@ std::optional<std::array<double, 3>> defaultLightAngles(const std::string& class
     return std::nullopt;
 }
 
+core::Vec3 restingOrigin(const core::Vec3& point, const core::Vec3& normal, const core::Vec3& boxMin, const core::Vec3& boxMax, double step) {
+    const double n[3] = {normal.x, normal.y, normal.z}, lo[3] = {boxMin.x, boxMin.y, boxMin.z}, hi[3] = {boxMax.x, boxMax.y, boxMax.z};
+    double o[3] = {point.x, point.y, point.z};
+    const int facing = std::fabs(n[0]) >= std::fabs(n[1]) && std::fabs(n[0]) >= std::fabs(n[2]) ? 0 : std::fabs(n[1]) >= std::fabs(n[2]) ? 1 : 2;
+    for (int i = 0; i < 3; ++i) {
+        if (i != facing && step > 0) o[i] = std::round(o[i] / step) * step;
+        if (n[i] > 0.5) o[i] -= lo[i];
+        else if (n[i] < -0.5) o[i] -= hi[i];
+    }
+    return {o[0], o[1], o[2]};
+}
+
 EditResult addPointEntity(const BasePtr& base, const std::string& classname, const core::Vec3& origin, const std::vector<std::pair<std::string, std::string>>& keyvalues,
                           const std::optional<core::Vec3>& angles) {
     if (!base) return refused("no document");

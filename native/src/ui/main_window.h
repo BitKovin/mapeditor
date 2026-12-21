@@ -791,7 +791,9 @@ public:
     bool editDetails(const tools::DetailsEdit& edit, const tools::EditValue& value);
     // Where a new entity of `classname` goes: resting on the surface in the middle of the active view (else on the ground, else at the camera's target).
     // `surfaceNormal`: the normal of the surface it lands on ((0, 1, 0) for the ground and for the fallback), so the caller knows which axis is the surface's.
-    render::Vec3 placementPoint(const std::string& classname, const render::Ray* through = nullptr, render::Vec3* surfaceNormal = nullptr) const;   // `through`: the ray of a drop, else where the camera looks
+    render::Vec3 placementPoint(const std::string& classname, const render::Ray* through = nullptr, render::Vec3* surfaceNormal = nullptr,
+                                double step = 0) const;   // `through`: the ray of a drop, else where the camera looks; `step`: grid snap along the surface
+    double placementStep(const render::ViewportWindow* viewport) const;
     // "Add entity" of the right-click menu (DX.13): adds `classname` where the right-click happened (`ray`, the press ray of the menu) or, without one, where the active
     // camera looks. A point class becomes a point entity resting on the surface, its origin snapped to the viewport's grid on the two axes the surface is not facing
     // along; a brush class takes the selected brushes (Make entity) or gets a box brush of the active texture in a new entity. One undo step, the new entity is selected,
