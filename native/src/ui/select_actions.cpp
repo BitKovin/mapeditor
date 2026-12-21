@@ -72,6 +72,31 @@ void registerSelectActions(actions::Registry& r) {
 
     {
         ActionDef d;
+        d.id = "edit.select_filter";
+        d.label = "Selection filter";
+        d.category = "Edit";
+        d.description = "Limits what clicks, box selections and Select all pick: everything, only brushes, only entities, or only faces.";
+        d.kind = actions::ActionKind::Toggle;
+        d.menu = "&Edit/Selection &filter";
+        d.params = json{{"filter", "all"}};
+        d.variants = {{"&Everything", {{"filter", "all"}}}, {"&Brushes only", {{"filter", "brushes"}}}, {"E&ntities only", {{"filter", "entities"}}}, {"&Faces only", {{"filter", "faces"}}}};
+        d.enabled = [](const ActionEnv& env, const json&) { return windowOf(env) != nullptr; };
+        const auto filterOf = [](const json& p) {
+            const std::string f = p.is_object() ? p.value("filter", std::string("all")) : std::string("all");
+            return f == "brushes" ? tools::SelectFilter::Brushes : f == "entities" ? tools::SelectFilter::Entities : f == "faces" ? tools::SelectFilter::Faces : tools::SelectFilter::All;
+        };
+        d.checked = [filterOf](const ActionEnv& env, const json& p) {
+            const MainWindow* w = windowOf(env);
+            return w && w->selectFilter() == filterOf(p);
+        };
+        d.run = [filterOf](ActionEnv& env, const Invocation& inv) {
+            if (auto* w = windowOf(env)) w->setSelectFilter(filterOf(inv.params));
+        };
+        r.add(std::move(d));
+    }
+
+    {
+        ActionDef d;
         d.id = "edit.select_coplanar";
         d.label = "Select coplanar faces";
         d.category = "Edit";

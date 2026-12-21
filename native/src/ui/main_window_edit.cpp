@@ -144,7 +144,7 @@ bool MainWindow::selectCoplanar(bool wholeMap, const std::optional<doc::SelRef>&
 
 bool MainWindow::selectAllItems() {
     if (!document_ || meshMode()) return false;
-    const std::vector<doc::SelRef> all = tools::pruneHidden(*document_, tools::selectableItems(*document_), hide_);
+    const std::vector<doc::SelRef> all = tools::filterRefs(*document_, tools::pruneHidden(*document_, tools::selectableItems(*document_), hide_), selectFilter_);
     if (all.empty()) {
         statusBar()->showMessage(QStringLiteral("Nothing to select"), 3000);
         return false;
@@ -538,6 +538,26 @@ bool MainWindow::setLevelKeys(const std::string& label, const std::vector<std::p
 }
 
 // ---- hiding --------------------------------------------------------------------------------------------------------------------------
+
+void MainWindow::setSelectFilter(tools::SelectFilter filter) {
+    if (selectFilter_ == filter) return;
+    selectFilter_ = filter;
+    statusBar()->showMessage(filter == tools::SelectFilter::All        ? QStringLiteral("Selection filter off")
+                             : filter == tools::SelectFilter::Brushes  ? QStringLiteral("Selection filter: only brushes")
+                             : filter == tools::SelectFilter::Entities ? QStringLiteral("Selection filter: only entities")
+                                                                       : QStringLiteral("Selection filter: only faces"),
+                             5000);
+    emit toolLineChanged();
+}
+
+render::PickOptions MainWindow::selectOptions() const {
+    render::PickOptions o = pickOptions();
+    if (selectFilter_ == tools::SelectFilter::All || !picker_ || !picker_->snapshot()) return o;
+    filterSet_ = tools::filteredOut(*picker_->snapshot(), selectFilter_);
+    if (hiddenSet_) filterSet_.insert(hiddenSet_->begin(), hiddenSet_->end());
+    o.hidden = &filterSet_;
+    return o;
+}
 
 render::PickOptions MainWindow::pickOptions() const {
     render::PickOptions o;

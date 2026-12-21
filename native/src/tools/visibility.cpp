@@ -256,4 +256,43 @@ std::unordered_set<scene::ObjectKey, scene::ObjectKey::Hash> hiddenObjects(const
     return out;
 }
 
+std::unordered_set<scene::ObjectKey, scene::ObjectKey::Hash> filteredOut(const scene::SceneSnapshot& snap, SelectFilter filter) {
+    std::unordered_set<scene::ObjectKey, scene::ObjectKey::Hash> out;
+    if (!snap.doc || filter == SelectFilter::All) return out;
+    const bool wantEntities = filter == SelectFilter::Entities;
+    for (const auto& entry : snap.objects) {
+        const scene::ObjectKey& key = entry.first;
+        if (!key.instance.empty()) {
+            if (!wantEntities) out.insert(key);
+            continue;
+        }
+        const int ei = snap.doc->findEntity(key.entityId);
+        const bool world = ei < 0 || snap.doc->entities[static_cast<size_t>(ei)]->typed.classname == "worldspawn";
+        if (wantEntities && world) out.insert(key);
+    }
+    if (!wantEntities) {   // the markers of point entities and instances
+        for (const auto& e : snap.doc->entities)
+            if (e->brushes.empty()) out.insert({"", e->typed.id, ""});
+        for (const auto& n : snap.doc->instances) out.insert({n->typed.id, "", ""});
+    }
+    return out;
+}
+
+std::vector<doc::SelRef> filterRefs(const doc::DocumentVersion& d, const std::vector<doc::SelRef>& sels, SelectFilter filter) {
+    if (filter == SelectFilter::All) return sels;
+    std::vector<doc::SelRef> out;
+    for (const doc::SelRef& s : sels) {
+        bool isEntity = !s.instancePath.empty(), isBrush = false;
+        if (s.instancePath.empty()) {
+            const int ei = d.findEntity(s.entityId);
+            if (ei < 0) continue;
+            const doc::EntityNode& node = *d.entities[static_cast<size_t>(ei)];
+            isEntity = node.typed.classname != "worldspawn";
+            isBrush = !s.brushId.empty() || !node.brushes.empty();
+        }
+        if (filter == SelectFilter::Entities ? isEntity : isBrush) out.push_back(s);
+    }
+    return out;
+}
+
 } // namespace native::tools

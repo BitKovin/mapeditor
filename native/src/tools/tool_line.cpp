@@ -8,7 +8,8 @@ namespace native::tools {
 std::string toolStepText(ToolStep step, const ToolLineInfo& info) {
     switch (step) {
     case ToolStep::Select:
-        return std::string("Select: click an object, drag for a box selection") + (info.sharedPivot ? " (pivot: middle of the selection)" : "");
+        return std::string("Select: click an object, drag for a box selection") + (info.filter.empty() ? "" : " (only " + info.filter + ")") +
+               (info.sharedPivot ? " (pivot: middle of the selection)" : "");
     case ToolStep::Mesh:
         switch (info.element) {
         case mesh::SelMode::Vertex: return "Mesh: click a vertex, drag for a box selection";

@@ -93,6 +93,7 @@ tools::ToolLineInfo MainWindow::toolLineInfo() const {
         info.decalH = decalParams_.height;
     }
     info.sharedPivot = !meshMode() && selection_ && transformSelection().size() > 1;
+    info.filter = selectFilter_ == tools::SelectFilter::Brushes ? "brushes" : selectFilter_ == tools::SelectFilter::Entities ? "entities" : selectFilter_ == tools::SelectFilter::Faces ? "faces" : "";
     return info;
 }
 

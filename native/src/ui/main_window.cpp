@@ -970,7 +970,8 @@ void MainWindow::pickAt(render::ViewportWindow* vp, QPointF p, PickOp op) {
     if (size.width() < 1 || size.height() < 1) return;
     const render::ViewState view = vp->currentView();
     const render::Ray ray = render::rayThrough(view.viewProj, p.x() / size.width() * 2.0 - 1.0, p.y() / size.height() * 2.0 - 1.0);
-    const std::optional<render::PickHit> hit = picker_->pick(ray, pickOptions());
+    const std::optional<render::PickHit> hit = picker_->pick(ray, selectOptions());
+    if (op == PickOp::Replace && selectFilter_ == tools::SelectFilter::Faces) op = PickOp::Face;
     switch (op) {
         case PickOp::Replace:
             if (hit) selectHit(*hit);
@@ -993,7 +994,7 @@ void MainWindow::boxSelectIn(render::ViewportWindow* vp, QPointF a, QPointF b, P
     const render::ViewState view = vp->currentView();
     const auto nx = [&](double x) { return x / size.width() * 2.0 - 1.0; };
     const auto ny = [&](double y) { return y / size.height() * 2.0 - 1.0; };
-    std::vector<doc::SelRef> list = picker_->boxSelect(view.viewProj, nx(a.x()), ny(a.y()), nx(b.x()), ny(b.y()), pickOptions());
+    std::vector<doc::SelRef> list = picker_->boxSelect(view.viewProj, nx(a.x()), ny(a.y()), nx(b.x()), ny(b.y()), selectOptions());
     if (op != PickOp::Replace) {
         // Ctrl / Shift add to what is selected
         std::vector<doc::SelRef> all = selection_->items();

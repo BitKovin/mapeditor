@@ -731,6 +731,9 @@ public:
     HideDialog* openHideDialog(bool show = true);
     HideDialog* hideDialog() const { return hideDialog_; }
     bool hideSelected();
+    // What clicks, box selections and Select all may pick (a view setting of this run).
+    tools::SelectFilter selectFilter() const { return selectFilter_; }
+    void setSelectFilter(tools::SelectFilter filter);
     bool hideUnselected();   // hides everything that is not selected (a view setting, like Hide)
     void unhideAll();
     void setHideRules(const std::vector<tools::HideRule>& rules);
@@ -1238,6 +1241,9 @@ private:
         std::vector<float> lines;
     };
     std::optional<SnapMarker> snapMarker_;
+    tools::SelectFilter selectFilter_ = tools::SelectFilter::All;
+    mutable std::unordered_set<scene::ObjectKey, scene::ObjectKey::Hash> filterSet_;   // hidden plus filtered out, for the current pick
+    render::PickOptions selectOptions() const;
     bool snapMarkerWanted() const;
     void updateSnapMarker(size_t panelIndex, QPointF p);
     std::optional<core::Vec3> clipperPointUnder(render::ViewportWindow* vp, QPointF p) const;

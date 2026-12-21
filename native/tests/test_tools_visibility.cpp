@@ -151,3 +151,15 @@ TEST_CASE("hide unselected: keeps the picked brushes and whole entities, hides t
     CHECK(tools::unselectedKeys(*doc, {SelRef::brush("door", "doorb")}) ==
           std::vector<std::string>{tools::brushKey("w", "wb"), tools::brushKey("w", "other"), tools::entityKey("lift")});
 }
+
+TEST_CASE("selection filter: brushes, entities, faces") {
+    core::Entity lamp;
+    lamp.id = "lamp";
+    lamp.classname = "light_point";
+    const auto doc = docOf({brushEnt("w", "worldspawn", 0), brushEnt("door", "func_door", 6), lamp});
+    const std::vector<SelRef> all{SelRef::brush("w", "wb"), SelRef::entity("door"), SelRef::entity("lamp")};
+    CHECK(tools::filterRefs(*doc, all, tools::SelectFilter::All) == all);
+    CHECK(tools::filterRefs(*doc, all, tools::SelectFilter::Brushes) == std::vector<SelRef>{SelRef::brush("w", "wb"), SelRef::entity("door")});
+    CHECK(tools::filterRefs(*doc, all, tools::SelectFilter::Entities) == std::vector<SelRef>{SelRef::entity("door"), SelRef::entity("lamp")});
+    CHECK(tools::filterRefs(*doc, all, tools::SelectFilter::Faces) == tools::filterRefs(*doc, all, tools::SelectFilter::Brushes));
+}

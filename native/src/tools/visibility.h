@@ -72,6 +72,13 @@ std::vector<std::string> unselectedKeys(const doc::DocumentVersion& doc, const s
 // The selection without what is hidden now.
 std::vector<doc::SelRef> pruneHidden(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>& sels, const HideState& hide);
 
+// What a click, a box selection and Select all may pick. Faces: brushes only, and a plain click takes the face it hits.
+enum class SelectFilter { All, Brushes, Entities, Faces };
+// The objects of a snapshot the filter keeps from being picked, in the form of hiddenObjects (markers for point entities and instances included).
+std::unordered_set<scene::ObjectKey, scene::ObjectKey::Hash> filteredOut(const scene::SceneSnapshot& snapshot, SelectFilter filter);
+// The selectable items the filter allows. "Entities" are point entities, brush entities and instances; "brushes" are any brushes, the world's included.
+std::vector<doc::SelRef> filterRefs(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>& sels, SelectFilter filter);
+
 // The entities as the views see them: hidden entities left out, hidden brushes removed (an entity whose brushes are all hidden goes too).
 struct VisibleEntity {
     std::string entityId;
