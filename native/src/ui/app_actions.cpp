@@ -821,6 +821,17 @@ void registerAppActions(actions::Registry& r) {
     }
     {
         ActionDef d;
+        d.id = "view.scale_figure";
+        d.label = "Scale figure";
+        d.category = "View";
+        d.description = "Stands a player-sized silhouette at the pointer (or where the view looks) to judge the size of things; again takes it away.";
+        d.menu = "&View";
+        d.enabled = [windowOf](const ActionEnv& env, const json&) { auto* w = windowOf(env); return w && w->document(); };
+        d.run = [windowOf](ActionEnv& env, const Invocation&) { if (auto* w = windowOf(env)) w->toggleScaleFigure(); };
+        add(r, std::move(d));
+    }
+    {
+        ActionDef d;
         d.id = "view.screenshot";
         d.label = "Screenshot...";
         d.category = "View";

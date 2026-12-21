@@ -109,3 +109,20 @@ TEST_CASE("tool line: the context of every step and the join of the line") {
     CHECK(tools::toolLine("a", "") == "a");
     CHECK(tools::toolLine("a", "b") == "a  \xC2\xB7  b");
 }
+
+TEST_CASE("scale figure: stands on its feet, is as tall and wide as asked, and faces the camera") {
+    const std::vector<float> lines = tools::scaleFigureLines({1, 2, 3}, {0, 0.5, 1}, 1.0, 2.0);   // right is along Z once flattened
+    REQUIRE(lines.size() % 6 == 0);
+    REQUIRE_FALSE(lines.empty());
+    float lo = 1e9f, hi = -1e9f, zLo = 1e9f, zHi = -1e9f;
+    for (size_t i = 0; i + 2 < lines.size(); i += 3) {
+        lo = std::min(lo, lines[i + 1]);
+        hi = std::max(hi, lines[i + 1]);
+        zLo = std::min(zLo, lines[i + 2]);
+        zHi = std::max(zHi, lines[i + 2]);
+    }
+    CHECK(lo == doctest::Approx(2));
+    CHECK(hi == doctest::Approx(4));
+    CHECK(zLo == doctest::Approx(2.5));
+    CHECK(zHi == doctest::Approx(3.5));
+}

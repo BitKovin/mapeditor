@@ -521,6 +521,8 @@ void MainWindow::leaveOrigin() {
 std::vector<render::LineVertex> MainWindow::gizmoLinesFor(size_t index) {
     std::vector<render::LineVertex> lines = gizmoLinesOnly(index);
     if (index >= panels_.size()) return lines;
+    const std::vector<render::LineVertex> figure = scaleFigureLinesFor(index);
+    lines.insert(lines.end(), figure.begin(), figure.end());
     if (snapMarker_ && snapMarker_->panel == index && snapMarkerWanted()) {   // DX.3
         const uint32_t color = render::packColor(0.45f, 0.85f, 1.0f, 1.0f);
         const std::vector<float>& flat = snapMarker_->lines;

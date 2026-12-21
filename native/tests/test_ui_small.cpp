@@ -217,3 +217,18 @@ TEST_CASE("small: the array dialog makes the copies, paste in place keeps the pl
     CHECK(window.document()->entities.back()->typed.origin.x == doctest::Approx(9));
     CHECK(window.document()->entities.back()->typed.origin.z == doctest::Approx(3));
 }
+
+TEST_CASE("small: the scale figure is put down and taken away, and goes with its map") {
+    ui::Services sv;
+    sv.keymapPresetPath = std::string(NATIVE_ASSETS_DIR) + "/keymaps/default.json";
+    ui::MainWindow window(sv);
+    window.setDocument(emptyDoc(), true);
+    CHECK_FALSE(window.scaleFigure());
+    window.toggleScaleFigure();
+    CHECK(window.scaleFigure());
+    window.toggleScaleFigure();
+    CHECK_FALSE(window.scaleFigure());
+    window.toggleScaleFigure();
+    window.setDocument(emptyDoc(), true);
+    CHECK_FALSE(window.scaleFigure());
+}

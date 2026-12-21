@@ -208,6 +208,7 @@ void MainWindow::drainCompleted() {
 // ---- document ------------------------------------------------------------------------------------------------------------------
 
 void MainWindow::setDocument(std::shared_ptr<const doc::DocumentVersion> version, bool saved) {
+    scaleFigure_.reset();
     if (saved && version) savedVersion_ = version->version;
     uvEndDrag(false);
     if (uv_) uv_ = UvState{};   // the faces belonged to the old document

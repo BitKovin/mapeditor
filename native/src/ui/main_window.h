@@ -555,6 +555,9 @@ public:
     bool selectSimilar(const std::string& kind);
     // The Measure tool (U13): two clicked points, the distance and per-axis deltas in the status bar. A third click starts over; Esc or the action ends it.
     bool startMeasure();
+    // View > Scale figure: a player-sized silhouette (the box of info_player_start) standing where the pointer is (else where the view looks); again takes it away.
+    void toggleScaleFigure();
+    const std::optional<core::Vec3>& scaleFigure() const { return scaleFigure_; }
     void stopMeasure();
     bool measureActive() const { return measure_.has_value(); }
     std::vector<core::Vec3> measurePoints() const;
@@ -1290,6 +1293,8 @@ private:
         std::optional<core::Vec3> hover;
     };
     std::optional<MeasureState> measure_;
+    std::optional<core::Vec3> scaleFigure_;   // its feet
+    std::vector<render::LineVertex> scaleFigureLinesFor(size_t panelIndex) const;
     bool measureMouse(size_t panelIndex, const actions::InputEvent& e);
     std::vector<render::LineVertex> measureLines(size_t panelIndex) const;
     bool applyBrushEdit(const tools::BrushEdit& edit);

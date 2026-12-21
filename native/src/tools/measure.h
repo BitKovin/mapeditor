@@ -4,6 +4,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "core/math3.h"
 
@@ -19,5 +20,9 @@ Measurement measure(const core::Vec3& a, const core::Vec3& b);
 
 // "5.39 m   dX 3.00   dY 2.00 (up)   dZ 4.00   ground 5.00 m": signed deltas, two decimals (trailing zeros are kept so the columns do not jump while moving).
 std::string measureText(const Measurement& m);
+
+// The scale figure: a standing person `height` tall and `width` wide with its feet at `feet`, drawn in the upright plane along `right` (the camera's right, so it
+// faces the viewer), with its footprint on the ground. Line segments as x, y, z triples, two per segment.
+std::vector<float> scaleFigureLines(const core::Vec3& feet, const core::Vec3& right, double width, double height);
 
 } // namespace native::tools

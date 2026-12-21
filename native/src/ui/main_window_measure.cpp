@@ -1,6 +1,7 @@
 // ui/main_window_measure -- MainWindow: the Measure tool (10_UI_AND_INPUT.md U13). Left clicks place two points on a surface (or the ground, or the plane through the view target in
 // an orthographic view), snapped to the grid; while the second one is not placed the point under the cursor stands in for it; a third click starts over. The status bar shows the
 // distance and the per-axis deltas, the viewport draws the line with its X / Y / Z legs. Esc or the action again ends the tool.
+#include <QCursor>
 #include <QStatusBar>
 
 #include <algorithm>
@@ -9,6 +10,7 @@
 #include "render/line_vertex.h"
 #include "render/picking.h"
 #include "render/viewport_window.h"
+#include "scene/point_box.h"
 #include "tools/brush_ops.h"
 #include "tools/gizmo.h"
 #include "tools/measure.h"
@@ -140,6 +142,36 @@ std::vector<render::LineVertex> MainWindow::measureLines(size_t index) const {
         addLine(out, p1, p2, zc);
         addLine(out, p2, b, yc);
     }
+    return out;
+}
+
+void MainWindow::toggleScaleFigure() {
+    if (scaleFigure_) {
+        scaleFigure_.reset();
+    } else {
+        if (!document_) return;
+        std::optional<render::Ray> ray;
+        if (render::ViewportWindow* vp = activeViewport()) {
+            const QPoint p = vp->mapFromGlobal(QCursor::pos());
+            if (QRect(QPoint(0, 0), vp->size()).contains(p)) ray = rayAt(vp->currentView(), vp->size(), QPointF(p));
+        }
+        scaleFigure_ = toCore(placementPoint(std::string(), ray ? &*ray : nullptr, nullptr, placementStep(activeViewport())));
+        statusBar()->showMessage(tr("Scale figure placed; View > Scale figure takes it away."), 4000);
+    }
+    refreshGizmos();
+}
+
+std::vector<render::LineVertex> MainWindow::scaleFigureLinesFor(size_t index) const {
+    std::vector<render::LineVertex> out;
+    if (!scaleFigure_ || index >= panels_.size() || !panels_[index].window) return out;
+    const core::EntityDefinitions* defs = entityDefinitions();
+    const core::EntClass* player = defs ? defs->find("info_player_start") : nullptr;
+    const scene::Box box = player && player->box ? scene::classBoxes(defs)("info_player_start")
+                                                 : scene::boxFromQuake(std::array<double, 6>{-16, -16, -24, 16, 16, 32});
+    const render::Vec3 right = panels_[index].window->rig().active().basis().right;
+    const std::vector<float> flat = tools::scaleFigureLines(*scaleFigure_, {right.x, right.y, right.z}, box.max[0] - box.min[0], box.max[1] - box.min[1]);
+    const uint32_t color = render::packColor(0.95f, 0.6f, 1.0f, 1.0f);
+    for (size_t i = 0; i + 2 < flat.size(); i += 3) out.push_back({{flat[i], flat[i + 1], flat[i + 2]}, color});
     return out;
 }
 
