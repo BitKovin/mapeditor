@@ -19,6 +19,7 @@ struct ToolLineInfo {
     double decalW = 0, decalH = 0;                   // Decal size
     mesh::SelMode element = mesh::SelMode::Face;     // Mesh
     std::string label;                               // Transform: the session label ("Move", "Drag face" ...)
+    bool sharedPivot = false;                        // Select / Transform: several objects, turned and scaled about the middle of all (BR.8)
 };
 
 // What the next click does, one sentence, starting with the tool name and a colon. Numbers through shortNumber.

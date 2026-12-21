@@ -7,6 +7,7 @@
 
 #include "doc/edit.h"
 #include "doc/io.h"
+#include "tools/entity_edit.h"
 #include "tools/transform.h"
 
 using namespace native;
@@ -248,4 +249,101 @@ TEST_CASE("prefab instances: a move changes the origin, a rotation composes into
     const core::PrefabInstance scaled = mapInstancePoints(p, scaleAbout({0, 0, 0}, {2, 2, 2}));
     REQUIRE(scaled.scale.has_value());
     CHECK(scaled.scale->x == doctest::Approx(2));
+}
+
+// ---- BR.8 ---------------------------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+std::shared_ptr<const doc::DocumentVersion> hingeDoc() {
+    const doc::LoadResult r = doc::loadDocumentText(R"({"schemaVersion": "0.2", "entities": []})");
+    REQUIRE(r.version);
+    doc::VersionEditor ed(r.version);
+    core::Entity door;
+    door.id = "door";
+    door.classname = "func_door";
+    door.origin = {0, 0, 0};   // the hinge edge
+    door.brushes.push_back(core::Brush::makeBox("leaf", {0, 0, 0}, {2, 3, 0.25}, "dev/grey"));
+    REQUIRE(ed.addEntity(door));
+    core::Entity detail;
+    detail.id = "detail";
+    detail.classname = "func_detail";
+    detail.brushes.push_back(core::Brush::makeBox("trim", {4, 0, 0}, {6, 1, 1}, "dev/grey"));
+    REQUIRE(ed.addEntity(detail));
+    const auto v = ed.finish();
+    REQUIRE(v);
+    return v;
+}
+
+const doc::EntityNode& nodeOf(const std::shared_ptr<const doc::DocumentVersion>& v, const std::string& id) {
+    return *v->entities[static_cast<size_t>(v->findEntity(id))];
+}
+
+void checkBounds(const core::Brush& b, double x0, double y0, double z0, double x1, double y1, double z1) {
+    core::Vec3 lo, hi;
+    REQUIRE(b.bounds(lo, hi));
+    CHECK(lo.x == doctest::Approx(x0));
+    CHECK(lo.y == doctest::Approx(y0));
+    CHECK(lo.z == doctest::Approx(z0));
+    CHECK(hi.x == doctest::Approx(x1));
+    CHECK(hi.y == doctest::Approx(y1));
+    CHECK(hi.z == doctest::Approx(z1));
+}
+
+}   // namespace
+
+TEST_CASE("pivots: a door turns about its origin, the origin stays and its angles turn with it (BR.8)") {
+    const auto d = hingeDoc();
+    const std::vector<doc::SelRef> door{doc::SelRef::entity("door")};
+    const auto pivot = tools::gizmoPivot(*d, door);
+    REQUIRE(pivot);
+    CHECK((*pivot)[0] == doctest::Approx(0));
+    CHECK((*pivot)[2] == doctest::Approx(0));
+    const auto turned = tools::transformSelections(d, door, tools::rotateAbout(*pivot, {0, 1, 0}, 1.5707963267948966));
+    REQUIRE(turned);
+    const doc::EntityNode& e = nodeOf(turned, "door");
+    checkBounds(e.brushes[0]->brush, 0, 0, -2, 0.25, 3, 0);   // the engine's Ry(90): +X goes to -Z, +Z to +X
+    CHECK(e.typed.origin.x == doctest::Approx(0));
+    CHECK(e.typed.origin.z == doctest::Approx(0));
+    CHECK(e.typed.angles.y == doctest::Approx(90));
+    CHECK(e.typed.angles.x == doctest::Approx(0));
+
+    // a turn about another axis is written too, not only a yaw
+    const auto rolled = tools::transformSelections(d, door, tools::rotateAbout(*pivot, {0, 0, 1}, 1.5707963267948966));
+    REQUIRE(rolled);
+    CHECK(nodeOf(rolled, "door").typed.angles.z == doctest::Approx(90));
+
+    // func_detail has no origin of its own: its angles stay as they are
+    const auto detail = tools::transformSelections(d, {doc::SelRef::entity("detail")}, tools::rotateAbout({5, 0.5, 0.5}, {0, 1, 0}, 1.5707963267948966));
+    REQUIRE(detail);
+    CHECK(nodeOf(detail, "detail").typed.angles.y == doctest::Approx(0));
+}
+
+TEST_CASE("pivots: several objects turn and scale about the middle of the one box around them") {
+    const auto d = hingeDoc();
+    const std::vector<doc::SelRef> both{doc::SelRef::entity("door"), doc::SelRef::entity("detail")};
+    const auto pivot = tools::gizmoPivot(*d, both);
+    REQUIRE(pivot);
+    CHECK((*pivot)[0] == doctest::Approx(3));       // x 0..6
+    CHECK((*pivot)[1] == doctest::Approx(1.5));     // y 0..3
+    CHECK((*pivot)[2] == doctest::Approx(0.5));     // z 0..1
+    const auto turned = tools::transformSelections(d, both, tools::rotateAbout(*pivot, {0, 1, 0}, 3.14159265358979323846));
+    REQUIRE(turned);
+    checkBounds(nodeOf(turned, "door").brushes[0]->brush, 4, 0, 0.75, 6, 3, 1);
+    CHECK(nodeOf(turned, "door").typed.origin.x == doctest::Approx(6));   // the door's own origin moves with it
+    CHECK(nodeOf(turned, "door").typed.origin.z == doctest::Approx(1));
+    CHECK(std::fabs(nodeOf(turned, "door").typed.angles.y) == doctest::Approx(180));
+    checkBounds(nodeOf(turned, "detail").brushes[0]->brush, 0, 0, 0, 2, 1, 1);
+}
+
+TEST_CASE("pivots: typing an angle in Details turns a door's brushes about its origin, the typed number is kept") {
+    const auto d = hingeDoc();
+    const tools::EditResult r = tools::setAngle(d, "door", 1, 90);
+    REQUIRE(r.version);
+    CHECK(nodeOf(r.version, "door").typed.angles.y == 90);
+    checkBounds(nodeOf(r.version, "door").brushes[0]->brush, 0, 0, -2, 0.25, 3, 0);
+    CHECK_FALSE(tools::setAngle(r.version, "door", 1, 90).version);   // nothing to change
+    const tools::EditResult back = tools::setAngle(r.version, "door", 1, 0);
+    REQUIRE(back.version);
+    checkBounds(nodeOf(back.version, "door").brushes[0]->brush, 0, 0, 0, 2, 3, 0.25);
 }

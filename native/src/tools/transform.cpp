@@ -1,6 +1,8 @@
 // tools/transform -- see transform.h.
 #include "tools/transform.h"
 
+#include <core/entity_class.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -74,6 +76,17 @@ LocalAxes localAxes(const Mat3& R, bool decal) {
 }
 
 enum class Kind { None, Point, Spot, Directional, Rect, Sky };
+bool isRotation(const Mat3& m) {
+    for (int i = 0; i < 3; ++i)
+        for (int j = i; j < 3; ++j) {
+            double s = 0;
+            for (int k = 0; k < 3; ++k) s += m[static_cast<size_t>(3 * k + i)] * m[static_cast<size_t>(3 * k + j)];
+            if (!nearly(s, i == j ? 1.0 : 0.0)) return false;
+        }
+    const double det = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]);
+    return nearly(det, 1.0);
+}
+
 Kind lightKind(const std::string& c) {
     if (c == "light_point") return Kind::Point;
     if (c == "light_spot") return Kind::Spot;
@@ -246,9 +259,11 @@ core::Entity mapEntityProps(const core::Entity& e, const Affine& map) {
     return out;
 }
 
-core::Entity mapEntityPoints(const core::Entity& e, bool hasBrushes, const Affine& map, double yawDeg) {
-    core::Entity out = hasBrushes ? e : mapEntityProps(e, map);   // brush entities only turn their yaw (legacy) when asked to
-    if (hasBrushes && yawDeg != 0) out.angles = {e.angles.x, e.angles.y + yawDeg, e.angles.z};
+core::Entity mapEntityPoints(const core::Entity& e, bool hasBrushes, const Affine& map) {
+    core::Entity out = hasBrushes ? e : mapEntityProps(e, map);
+    const Mat3& M = map.m;
+    if (hasBrushes && core::EntityClassRegistry::showsCustomOriginGizmo(e.classname) && !isIdentity(M) && isRotation(M))   // a door turns with its brushes (BR.8)
+        out.angles = cvec(anglesFromRotation(mul3(M, scene::rotationFromAngles(vec(e.angles)))));
     out.origin = cvec(map(vec(e.origin)));
     return out;
 }
@@ -299,7 +314,7 @@ void mapShapeKey(doc::VersionEditor& ed, const std::string& entityId, const doc:
 } // namespace
 
 std::shared_ptr<const doc::DocumentVersion> transformSelections(const std::shared_ptr<const doc::DocumentVersion>& base, const std::vector<doc::SelRef>& sels, const Affine& map,
-                                                                bool flip, double yawDeg, bool lockUv, const core::EntityDefinitions* defs) {
+                                                                bool flip, bool lockUv, const core::EntityDefinitions* defs) {
     if (!base) return base;
     const Targets t = selectionTargets(sels);
     if (t.empty()) return base;
@@ -307,7 +322,7 @@ std::shared_ptr<const doc::DocumentVersion> transformSelections(const std::share
     for (const auto& node : base->entities) {
         const std::string& id = node->typed.id;
         if (t.entities.count(id)) {
-            ed.replaceEntity(mapEntityOffsets(mapEntityPoints(node->typed, !node->brushes.empty(), map, yawDeg), map.m, defs));
+            ed.replaceEntity(mapEntityOffsets(mapEntityPoints(node->typed, !node->brushes.empty(), map), map.m, defs));
             for (const auto& b : node->brushes) {
                 ed.replaceBrush(id, mapBrushPoints(b->brush, map, flip, lockUv));
                 mapShapeKey(ed, id, *b, map);
@@ -338,9 +353,9 @@ std::shared_ptr<const doc::DocumentVersion> moveEntityOrigin(const std::shared_p
     return ed.finish();
 }
 
-std::optional<V3> gizmoPivot(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>& sels) {
+std::optional<V3> gizmoPivot(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>& sels, const PivotBounds* bounds) {
     if (sels.empty()) return std::nullopt;
-    if (sels.size() > 1) return selectionPivot(doc, sels);
+    if (sels.size() > 1) return selectionPivot(doc, sels, bounds);
     const doc::SelRef& s = sels[0];
     if (s.isInstance()) {
         for (const auto& inst : doc.instances)
@@ -352,7 +367,7 @@ std::optional<V3> gizmoPivot(const doc::DocumentVersion& doc, const std::vector<
     if (ei < 0) return std::nullopt;
     const auto& node = *doc.entities[static_cast<size_t>(ei)];
     const bool brushEntity = !node.brushes.empty() || node.typed.classname == "worldspawn";
-    if (s.brushId.empty() && (!brushEntity || node.typed.showsCustomOriginGizmo())) return vec(node.typed.origin);
+    if (s.brushId.empty() && (!brushEntity || core::EntityClassRegistry::showsCustomOriginGizmo(node.typed.classname))) return vec(node.typed.origin);   // (node.typed holds no brushes)
     V3 mn{1e300, 1e300, 1e300}, mx{-1e300, -1e300, -1e300};
     bool any = false;
     for (const auto& b : node.brushes) {
@@ -369,7 +384,7 @@ std::optional<V3> gizmoPivot(const doc::DocumentVersion& doc, const std::vector<
     return V3{(mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2};
 }
 
-std::optional<V3> selectionPivot(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>& sels) {
+std::optional<V3> selectionPivot(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>& sels, const PivotBounds* bounds) {
     V3 mn{1e300, 1e300, 1e300}, mx{-1e300, -1e300, -1e300};
     bool any = false;
     const auto grow = [&](const V3& p) {
@@ -387,14 +402,29 @@ std::optional<V3> selectionPivot(const doc::DocumentVersion& doc, const std::vec
         return true;
     };
     const Targets t = selectionTargets(sels);
-    for (const auto& inst : doc.instances)
-        if (t.instances.count(inst->typed.id)) grow(vec(inst->typed.origin));
+    for (const auto& inst : doc.instances) {
+        if (!t.instances.count(inst->typed.id)) continue;
+        const V3 o = vec(inst->typed.origin);
+        const std::optional<scene::Box> box = bounds && bounds->instance ? bounds->instance(inst->typed.id) : std::nullopt;
+        if (box) {
+            grow(add(o, box->min));
+            grow(add(o, box->max));
+        } else {
+            grow(o);
+        }
+    }
     for (const auto& node : doc.entities) {
         const auto ids = t.brushes.find(node->typed.id);
         if (t.entities.count(node->typed.id)) {
             bool boxed = false;
             for (const auto& b : node->brushes) boxed = growBrush(b->brush) || boxed;
-            if (!boxed) grow(vec(node->typed.origin));
+            if (!boxed && bounds && bounds->boxOf && node->brushes.empty()) {
+                const scene::Box box = scene::boundsOfBox(scene::pointBox(node->typed, bounds->boxOf));
+                grow(box.min);
+                grow(box.max);
+            } else if (!boxed) {
+                grow(vec(node->typed.origin));
+            }
         } else if (ids != t.brushes.end()) {
             for (const auto& b : node->brushes)
                 if (ids->second.count(b->brush.id)) growBrush(b->brush);

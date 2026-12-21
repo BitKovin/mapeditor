@@ -912,7 +912,7 @@ EditResult applyDetailsEdit(const std::shared_ptr<const doc::DocumentVersion>& b
             return setKeyvalue(base, edit.entityId, edit.key, edit.color255 ? formatColor255(*c) : formatColor(*c));
         }
         case Kind::Origin: return setOrigin(base, edit.entityId, edit.axis, value.number);
-        case Kind::Angle: return setAngle(base, edit.entityId, edit.axis, value.number);
+        case Kind::Angle: return setAngle(base, edit.entityId, edit.axis, value.number, defs);
         case Kind::Scale: return setScale(base, edit.entityId, edit.axis, value.number);
         case Kind::Ref: return setRef(base, edit.entityId, edit.key, pathsOf(value));
         case Kind::ShareName: return shareTargetName(base, pathsOf(value));

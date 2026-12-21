@@ -76,7 +76,7 @@ bool MainWindow::startTransform(render::ViewportWindow* vp, tools::ModalKind kin
     if (kind != tools::ModalKind::Grab && kind != tools::ModalKind::Rotate && kind != tools::ModalKind::Scale) return false;
     const std::vector<doc::SelRef> sels = transformSelection();
     if (sels.empty()) return false;
-    const auto pivot = tools::gizmoPivot(*document_, sels);
+    const auto pivot = pivotOf(sels);
     if (!pivot) return false;
     const size_t index = panelIndexOf(vp);
     if (index >= panels_.size()) return false;
@@ -163,13 +163,12 @@ void MainWindow::updateTransform() {
     const tools::V3 pivot = asV3(t.pivot);
     tools::Affine map;
     bool flip = false;
-    double yawDeg = 0;
     std::shared_ptr<const doc::DocumentVersion> after;
     const std::optional<double> typed = tools::typedValue(t.typed);
     // the document version a point map gives: the selection's objects, or the picked vertices of the edited brush (with proportional editing when it is on)
     const core::texplan::InfoFn info = texEnv_ ? texEnv_->infoFn() : core::texplan::InfoFn{};
-    const auto moved = [&](const tools::Affine& m, bool flipIt, double yaw) -> std::shared_ptr<const doc::DocumentVersion> {
-        if (!t.mesh.active) return tools::transformSelections(t.base, t.selection, m, flipIt, yaw, uvLock_, entityDefinitions());
+    const auto moved = [&](const tools::Affine& m, bool flipIt) -> std::shared_ptr<const doc::DocumentVersion> {
+        if (!t.mesh.active) return tools::transformSelections(t.base, t.selection, m, flipIt, uvLock_, entityDefinitions());
         const tools::mesh::PointFn fn = [m](const core::Vec3& p, uint32_t) {
             const tools::V3 q = m({p.x, p.y, p.z});
             return core::Vec3{q[0], q[1], q[2]};
@@ -254,7 +253,6 @@ void MainWindow::updateTransform() {
                                                                 render::rotSnapRadians(settings));
                 t.value = angle;
                 map = tools::rotateAbout(pivot, asV3(axisVec), angle);
-                yawDeg = t.axis == 1 ? angle * 180.0 / kPi : 0;
                 break;
             }
             default: {
@@ -266,7 +264,7 @@ void MainWindow::updateTransform() {
                 break;
             }
         }
-        after = moved(map, flip, yawDeg);
+        after = moved(map, flip);
     } else if (t.kind == tools::ModalKind::Rotate) {
         const auto a = tools::ringAngle(ray, t.pivot, t.axis);
         if (!a) return;
@@ -275,8 +273,7 @@ void MainWindow::updateTransform() {
         if (snap > 0) delta = std::round(delta / snap) * snap;
         t.value = delta;
         map = tools::rotateAbout(pivot, asV3(tools::axisDir(t.axis)), delta);
-        yawDeg = t.axis == 1 ? delta * 180.0 / kPi : 0;
-        after = moved(map, false, yawDeg);
+        after = moved(map, false);
     } else if (t.kind == tools::ModalKind::Scale) {
         const auto d = tools::axisDistance(ray, t.pivot, t.axis);
         if (!d || std::fabs(t.startT) < 1e-6) return;
@@ -287,7 +284,7 @@ void MainWindow::updateTransform() {
         t.value = f;
         tools::V3 vec{1, 1, 1};
         vec[static_cast<size_t>(t.axis)] = f;
-        after = moved(tools::scaleAbout(pivot, vec), f < 0, 0);
+        after = moved(tools::scaleAbout(pivot, vec), f < 0);
     } else {
         const render::Vec3 delta = tools::dragDelta(ray, t.pivot, t.axis, t.startT, render::snapStep(settings));
         t.value = render::length(delta);
@@ -298,7 +295,7 @@ void MainWindow::updateTransform() {
             const core::Vec3 along{delta.x, delta.y, delta.z};
             after = meshAfter(t, [faces, along, info](const core::Brush& b, const tools::mesh::MeshSel&) { return tools::mesh::extrudeFaces(b, faces, 0, along, info); });
         } else {
-            after = moved(tools::translateBy(asV3(delta)), false, 0);
+            after = moved(tools::translateBy(asV3(delta)), false);
         }
     }
     if (!after) return;   // an invalid result (a brush that would not be valid): the last good version stays
@@ -453,7 +450,7 @@ MainWindow::GizmoTarget MainWindow::gizmoTarget(render::ViewportWindow* vp) {
         g.mode = render::GizmoMode::Move;   // with the origin selected it is always the move gizmo
         g.originEntity = originSel_;
     } else {
-        const auto pivot = tools::gizmoPivot(*document_, sels);
+        const auto pivot = pivotOf(sels);
         if (!pivot) return g;
         g.pivot = asVec(*pivot);
         g.mode = vp->rig().settings().gizmo;
@@ -469,15 +466,22 @@ tools::Axis MainWindow::gizmoAxisAt(render::ViewportWindow* vp, const GizmoTarge
     return g.mode == render::GizmoMode::Rotate ? tools::hitRing(ray, g.pivot, g.length, g.length * 0.06) : tools::hitAxis(ray, g.pivot, g.length * 1.15, g.length * 0.07);
 }
 
-// A click on the origin square of the one selected brush entity with a custom origin selects the origin: the usual move gizmo then moves it alone.
+// A click on the origin square of a selected brush entity with a custom origin selects that origin: the usual move gizmo then moves it alone.
 bool MainWindow::originHit(render::ViewportWindow* vp, QPointF p) {
     if (!document_ || !vp || !originSel_.empty()) return false;
-    const auto origin = originHandle();
-    if (!origin) return false;
     const render::ViewState view = vp->currentView();
-    const tools::Pixel s = screenOf(view, vp->size(), *origin);
-    if (std::hypot(s.x - p.x(), s.y - p.y()) > kOriginHitPx) return false;
-    originSel_ = transformSelection()[0].entityId;
+    std::string hit;
+    double best = kOriginHitPx;
+    for (const auto& [id, origin] : originHandles()) {
+        const tools::Pixel s = screenOf(view, vp->size(), origin);
+        const double d = std::hypot(s.x - p.x(), s.y - p.y());
+        if (d <= best) {
+            best = d;
+            hit = id;
+        }
+    }
+    if (hit.empty()) return false;
+    originSel_ = hit;
     gizmoHover_ = {panelIndexOf(vp), -1};
     refreshGizmos();
     statusBar()->showMessage(QStringLiteral("Origin selected: drag an arrow to move it (Esc or a click elsewhere to finish)"), 6000);
@@ -507,7 +511,14 @@ std::vector<render::LineVertex> MainWindow::gizmoLinesOnly(size_t index) {
     if (knife_) return knifeLines(index);      // so does the knife
     if (clip_) return clipperLines(index);     // and the clipper
     if (measure_) return measureLines(index);  // and the measuring
-    if (transform_ && transform_->source == TransformSession::Source::Modal) return {};   // the modal operators show no gizmo
+    if (transform_ && transform_->source == TransformSession::Source::Modal) {   // no gizmo; a turn or scale shows what it is about
+        const TransformSession& t = *transform_;
+        if (t.kind == tools::ModalKind::Grab || t.mesh.active || !vp) return {};
+        const render::CameraBasis b = vp->rig().active().basis();
+        const double d = vp->rig().active().distanceTo(t.pivot);
+        const double half = 6.0 * tools::metresPerPixelAt(d, vp->rig().active().fovY, std::max(1, vp->height()));
+        return tools::originHandleLines(t.pivot, b.right, b.up, half, true);
+    }
     if (transform_ && transform_->angle.active) return angleHandleLinesFor(index);   // the entity turns: the diamond follows the arrow
     if (transform_ && (transform_->face.active || transform_->resize.active)) return faceDragLines(index);   // a face drag / 2D resize shows its handles
     GizmoTarget g;
@@ -522,7 +533,7 @@ std::vector<render::LineVertex> MainWindow::gizmoLinesOnly(size_t index) {
         active = t.axis;
         if (g.mode == render::GizmoMode::Move) {
             // moving: the pivot is where the selection now is
-            std::optional<tools::V3> now = !t.originEntity.empty() || t.mesh.active ? std::optional<tools::V3>{} : tools::gizmoPivot(*document_, t.selection);
+            std::optional<tools::V3> now = !t.originEntity.empty() || t.mesh.active ? std::optional<tools::V3>{} : pivotOf(t.selection);
             if (t.mesh.active) {   // the picked vertices are where they are now
                 const auto target = meshTarget();
                 const tools::mesh::MeshSel sel = meshSelection();
@@ -543,11 +554,12 @@ std::vector<render::LineVertex> MainWindow::gizmoLinesOnly(size_t index) {
         }
     } else {
         std::vector<render::LineVertex> handle;
-        if (const auto origin = originHandle()) {   // the square of a brush entity with a custom origin
+        for (const auto& [id, origin] : originHandles()) {   // the square of every selected brush entity with a custom origin
             const render::CameraBasis b = vp->rig().active().basis();
-            const double d = vp->rig().active().distanceTo(*origin);
+            const double d = vp->rig().active().distanceTo(origin);
             const double half = 5.0 * tools::metresPerPixelAt(d, vp->rig().active().fovY, std::max(1, vp->height()));
-            handle = tools::originHandleLines(*origin, b.right, b.up, half, !originSel_.empty());
+            const std::vector<render::LineVertex> square = tools::originHandleLines(origin, b.right, b.up, half, originSel_ == id);
+            handle.insert(handle.end(), square.begin(), square.end());
         }
         const std::vector<render::LineVertex> extra = faceDragLines(index);   // the arrow of the selected face / the 2D resize handles
         handle.insert(handle.end(), extra.begin(), extra.end());
@@ -565,17 +577,73 @@ std::vector<render::LineVertex> MainWindow::gizmoLinesOnly(size_t index) {
     return tools::gizmoLines(g.pivot, g.length, g.mode, active);
 }
 
-// Where the origin square of the one selected brush entity with a custom origin is; none otherwise.
-std::optional<render::Vec3> MainWindow::originHandle() const {
-    if (!document_ || transform_ || tool_ != Tool::Select || box_) return std::nullopt;
-    const std::vector<doc::SelRef> sels = transformSelection();
-    if (sels.size() != 1 || !sels[0].instancePath.empty() || sels[0].entityId.empty()) return std::nullopt;
-    const int ei = document_->findEntity(sels[0].entityId);
-    if (ei < 0) return std::nullopt;
-    const core::Entity& e = document_->entities[static_cast<size_t>(ei)]->typed;
-    const auto& brushes = document_->entities[static_cast<size_t>(ei)]->brushes;
-    if (e.classname == "worldspawn" || brushes.empty() || !core::EntityClassRegistry::showsCustomOriginGizmo(e.classname)) return std::nullopt;
-    return render::Vec3{e.origin.x, e.origin.y, e.origin.z};
+// Where the origin squares are: one for every selected brush entity with a custom origin.
+std::vector<std::pair<std::string, render::Vec3>> MainWindow::originHandles() const {
+    std::vector<std::pair<std::string, render::Vec3>> out;
+    if (!document_ || transform_ || tool_ != Tool::Select || box_) return out;
+    for (const doc::SelRef& s : transformSelection()) {
+        if (!s.instancePath.empty() || s.entityId.empty()) continue;
+        const int ei = document_->findEntity(s.entityId);
+        if (ei < 0) continue;
+        const doc::EntityNode& node = *document_->entities[static_cast<size_t>(ei)];
+        const core::Entity& e = node.typed;
+        if (e.classname == "worldspawn" || node.brushes.empty() || !core::EntityClassRegistry::showsCustomOriginGizmo(e.classname)) continue;
+        if (std::none_of(out.begin(), out.end(), [&](const auto& o) { return o.first == s.entityId; })) out.emplace_back(s.entityId, render::Vec3{e.origin.x, e.origin.y, e.origin.z});
+    }
+    return out;
+}
+
+tools::PivotBounds MainWindow::pivotBounds() const {
+    tools::PivotBounds bounds;
+    bounds.boxOf = scene::classBoxes(entityDefinitions());
+    bounds.instance = [this](const std::string& id) -> std::optional<scene::Box> {
+        const auto snapshot = picker_ ? picker_->snapshot() : nullptr;
+        if (!snapshot || !snapshot->doc || !snapshot->prefabs) return std::nullopt;
+        core::Vec3 origin{0, 0, 0};
+        bool known = false;
+        for (const auto& inst : snapshot->doc->instances)
+            if (inst->typed.id == id) {
+                origin = inst->typed.origin;
+                known = true;
+            }
+        if (!known) return std::nullopt;
+        const scene::BoxOf boxOf = scene::classBoxes(entityDefinitions());
+        scene::Box box{{1e300, 1e300, 1e300}, {-1e300, -1e300, -1e300}};
+        bool any = false;
+        const auto grow = [&](double x, double y, double z) {
+            const scene::V3 p{x - origin.x, y - origin.y, z - origin.z};
+            for (size_t k = 0; k < 3; ++k) {
+                box.min[k] = std::min(box.min[k], p[k]);
+                box.max[k] = std::max(box.max[k], p[k]);
+            }
+            any = true;
+        };
+        for (const auto& expansion : snapshot->prefabs->instances) {
+            if (!expansion || expansion->instanceId != id || !expansion->entities) continue;
+            for (const core::ResolvedEntity& r : *expansion->entities) {
+                for (const core::Brush& b : r.entity.brushes) {
+                    core::Vec3 lo, hi;
+                    if (!b.bounds(lo, hi)) continue;
+                    grow(lo.x, lo.y, lo.z);
+                    grow(hi.x, hi.y, hi.z);
+                }
+                if (r.entity.brushes.empty()) {
+                    const scene::Box point = scene::boundsOfBox(scene::pointBox(r.entity, boxOf));
+                    grow(point.min[0], point.min[1], point.min[2]);
+                    grow(point.max[0], point.max[1], point.max[2]);
+                }
+            }
+        }
+        if (!any) return std::nullopt;
+        return box;
+    };
+    return bounds;
+}
+
+std::optional<tools::V3> MainWindow::pivotOf(const std::vector<doc::SelRef>& sels) const {
+    if (!document_) return std::nullopt;
+    const tools::PivotBounds bounds = pivotBounds();
+    return tools::gizmoPivot(*document_, sels, &bounds);
 }
 
 void MainWindow::refreshGizmo(size_t index) {

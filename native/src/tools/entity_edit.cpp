@@ -10,6 +10,7 @@
 #include "doc/edit.h"
 #include "tools/box_tool.h"
 #include "tools/properties.h"
+#include "tools/transform.h"
 
 namespace native::tools {
 
@@ -129,8 +130,34 @@ EditResult setOrigin(const BasePtr& base, const std::string& entityId, int axis,
     });
 }
 
-EditResult setAngle(const BasePtr& base, const std::string& entityId, int axis, double value) {
+EditResult setAngle(const BasePtr& base, const std::string& entityId, int axis, double value, const core::EntityDefinitions* defs) {
     if (!std::isfinite(value) || axis < 0 || axis > 2) return {};
+    const int index = base ? base->findEntity(entityId) : -1;
+    if (index >= 0) {
+        const doc::EntityNode& node = *base->entities[static_cast<size_t>(index)];
+        const core::Entity& e = node.typed;
+        if (!node.brushes.empty() && core::EntityClassRegistry::showsCustomOriginGizmo(e.classname)) {
+            if (axisOf(e.angles, axis) == value) return {};
+            core::Vec3 next = e.angles;
+            setAxis(next, axis, value);
+            const Mat3 from = scene::rotationFromAngles({e.angles.x, e.angles.y, e.angles.z});
+            const Mat3 to = scene::rotationFromAngles({next.x, next.y, next.z});
+            const Mat3 back{from[0], from[3], from[6], from[1], from[4], from[7], from[2], from[5], from[8]};
+            Affine turn;
+            turn.m = mul3(to, back);
+            const V3 o{e.origin.x, e.origin.y, e.origin.z};
+            const V3 moved = scene::apply3(turn.m, o);
+            turn.t = {o[0] - moved[0], o[1] - moved[1], o[2] - moved[2]};
+            const auto turned = transformSelections(base, {doc::SelRef::entity(entityId)}, turn, false, true, defs);
+            if (!turned) return {};
+            EditResult r = editEntity(turned, entityId, "Turn entity", [&](core::Entity& out) {
+                out.angles = next;   // the numbers as typed, not another spelling of the same turn
+                return true;
+            });
+            r.label = "Turn entity";
+            return r;
+        }
+    }
     return editEntity(base, entityId, "Set angles", [&](core::Entity& e) {
         if (axisOf(e.angles, axis) == value) return false;
         setAxis(e.angles, axis, value);

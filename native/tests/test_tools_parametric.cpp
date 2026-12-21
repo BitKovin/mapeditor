@@ -219,7 +219,7 @@ TEST_CASE("parametric: a size of zero is refused and the old shape stays") {
 
 TEST_CASE("parametric: rotating the whole shape keeps it parametric; the box turns with it and regenerating gives the rotated geometry back") {
     const Version d = drawn(ShapeId::Arch);
-    const Version moved = tools::transformSelections(d, allParts(d), tools::rotateAbout({1, 0, 1}, {0, 1, 0}, 0.7), false, 40, true);
+    const Version moved = tools::transformSelections(d, allParts(d), tools::rotateAbout({1, 0, 1}, {0, 1, 0}, 0.7), false, true);
     REQUIRE(moved);
     const Version r = keep(d, moved);
     for (const auto& b : brushes(r)) {
@@ -283,10 +283,10 @@ TEST_CASE("parametric: moving one part on its own turns the shape into brushes; 
     ShapeParams p;
     p.steps = 3;
     const Version d = drawn(ShapeId::Stairs, p);
-    const Version one = tools::transformSelections(d, {doc::SelRef::brush("w", brushes(d)[1]->brush.id)}, tools::translateBy({1, 0, 0}), false, 0, true);
+    const Version one = tools::transformSelections(d, {doc::SelRef::brush("w", brushes(d)[1]->brush.id)}, tools::translateBy({1, 0, 0}), false, true);
     REQUIRE(one);
     for (const auto& b : brushes(keep(d, one))) CHECK_FALSE(hasShape(*b));
-    const Version all = tools::transformSelections(d, allParts(d), tools::translateBy({1, 0, 0}), false, 0, true);
+    const Version all = tools::transformSelections(d, allParts(d), tools::translateBy({1, 0, 0}), false, true);
     REQUIRE(all);
     for (const auto& b : brushes(keep(d, all))) {
         const auto s = pm::shapeOf(*b);
@@ -435,11 +435,11 @@ TEST_CASE("parametric history: every commit keeps the records honest; a part edi
     doc::History h(d);
     h.setReconciler([](const Version& prev, const Version& next) { return pm::reconcileShapes(prev, next, [] { return std::string("s_new"); }); });
     // moving every part keeps the shape
-    const Version all = tools::transformSelections(d, allParts(d), tools::translateBy({1, 0, 0}), false, 0, true);
+    const Version all = tools::transformSelections(d, allParts(d), tools::translateBy({1, 0, 0}), false, true);
     REQUIRE(h.commit({"Move", d, all}));
     for (const auto& b : brushes(h.current())) CHECK(pm::shapeOf(*b));
     // moving one alone does not
-    const Version one = tools::transformSelections(h.current(), {doc::SelRef::brush("w", brushes(h.current())[0]->brush.id)}, tools::translateBy({0, 0, 2}), false, 0, true);
+    const Version one = tools::transformSelections(h.current(), {doc::SelRef::brush("w", brushes(h.current())[0]->brush.id)}, tools::translateBy({0, 0, 2}), false, true);
     const Version before = h.current();
     REQUIRE(h.commit({"Move part", before, one}));
     for (const auto& b : brushes(h.current())) CHECK_FALSE(hasShape(*b));

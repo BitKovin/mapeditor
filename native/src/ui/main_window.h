@@ -49,6 +49,7 @@
 #include "tools/gizmo.h"
 #include "tools/modal.h"
 #include "tools/prefs.h"
+#include "tools/transform.h"
 #include "tools/texturing/face_edit.h"
 #include "tools/texturing/ftt.h"
 #include "tools/texturing/tileset_edit.h"
@@ -853,6 +854,7 @@ public:
     // The context of the mode that owns the keys now: "modal:transform" while a transform runs, else "tool:box" / "tool:select". Its bindings are the status bar hints.
     std::string modeContext() const;
     std::string hintText() const;
+    std::optional<tools::V3> pivotOf(const std::vector<doc::SelRef>& sels) const;   // what a turn or scale of these is about
     // The step of the permanent tool line (DX.2): what the next click does, from the tool state; the status bar shows it with the keys of the step's context.
     tools::ToolStep toolStep() const;
     tools::ToolLineInfo toolLineInfo() const;
@@ -963,7 +965,8 @@ private:
     GizmoTarget gizmoTarget(render::ViewportWindow* vp);
     tools::Axis gizmoAxisAt(render::ViewportWindow* vp, const GizmoTarget& g, QPointF p);
     bool originHit(render::ViewportWindow* vp, QPointF p);
-    std::optional<render::Vec3> originHandle() const;
+    std::vector<std::pair<std::string, render::Vec3>> originHandles() const;   // the selected brush entities with an origin of their own
+    tools::PivotBounds pivotBounds() const;                                    // the boxes of point entities and prefab instances (BR.8)
     void updateFaceDrag(TransformSession& t);     // main_window_facedrag.cpp
     void updateResize(TransformSession& t);
     std::vector<render::LineVertex> faceDragLines(size_t panelIndex) const;

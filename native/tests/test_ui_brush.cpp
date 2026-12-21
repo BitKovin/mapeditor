@@ -339,7 +339,7 @@ TEST_CASE("2D resize on the document: the dragged side moves, the opposite side 
     // the Front view: screen right = +X, up = +Y; the right-hand handle (h = 1, v = 0) dragged 2 m
     const tools::ScreenAxis right{0, 1}, up{1, 1};
     const tools::Affine map = tools::resizeMap(lo, hi, right, up, 1, 0, 2.0, 0.0, 0.25);
-    const auto after = tools::transformSelections(f.window.document(), {SelRef::brush("w", "room")}, map, false, 0, true);
+    const auto after = tools::transformSelections(f.window.document(), {SelRef::brush("w", "room")}, map, false, true);
     REQUIRE(after);
     const core::Brush* room = nullptr;
     for (const auto& n : after->entities[0]->brushes)
@@ -352,7 +352,7 @@ TEST_CASE("2D resize on the document: the dragged side moves, the opposite side 
     CHECK_FALSE(room->checkConvexSolid());
     // the left-hand handle dragged right shrinks it from the left
     const tools::Affine left = tools::resizeMap(lo, hi, right, up, -1, 0, 3.0, 0.0, 0.25);
-    const auto shrunk = tools::transformSelections(f.window.document(), {SelRef::brush("w", "room")}, left, false, 0, true);
+    const auto shrunk = tools::transformSelections(f.window.document(), {SelRef::brush("w", "room")}, left, false, true);
     REQUIRE(shrunk);
     for (const auto& n : shrunk->entities[0]->brushes)
         if (n->brush.id == "room") {
@@ -437,6 +437,17 @@ TEST_CASE("alt face: with brushes selected only their faces can be picked, hidde
     REQUIRE((t && t->face));
     CHECK(t->face->brushId == "out");
     CHECK(t->face->dir.x == doctest::Approx(-1));
+}
+
+TEST_CASE("pivots: with several objects selected the tool line says what they turn about (BR.8)") {
+    Fixture f;
+    f.window.selection().select(SelRef::brush("w", "in1"));
+    CHECK(f.window.hintText().find("pivot: middle of the selection") == std::string::npos);
+    f.window.selection().toggle(*f.window.document(), SelRef::brush("w", "out"));
+    CHECK(f.window.hintText().find("pivot: middle of the selection") != std::string::npos);
+    const auto pivot = f.window.pivotOf(f.window.selection().items());
+    REQUIRE(pivot);
+    CHECK((*pivot)[0] == doctest::Approx(11));   // 1 .. 21
 }
 
 TEST_CASE("cursor: the state hook behind the viewport cursor follows the tool") {

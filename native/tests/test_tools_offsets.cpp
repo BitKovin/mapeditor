@@ -157,7 +157,7 @@ TEST_CASE("offsets: transformSelections maps the offset keys with the definition
     const Affine rot = rotateAbout(pivot, {0, 1, 0}, kPi / 2);
     const std::vector<Sel> sels = {Sel::entity("door"), Sel::entity("door2")};
 
-    const auto withDefs = transformSelections(d, sels, rot, false, 90, true, &doorDefs());
+    const auto withDefs = transformSelections(d, sels, rot, false, true, &doorDefs());
     REQUIRE(withDefs != d);
     const core::Entity& m1 = entityOf(withDefs, "door");
     const core::Entity& m2 = entityOf(withDefs, "door2");
@@ -172,7 +172,7 @@ TEST_CASE("offsets: transformSelections maps the offset keys with the definition
     CHECK(m2.keyvalues.at("rotationOffset") == "90 0 0");
 
     // without the definitions both keys are left as they are
-    const auto withoutDefs = transformSelections(d, sels, rot, false, 90, true);
+    const auto withoutDefs = transformSelections(d, sels, rot, false, true);
     REQUIRE(withoutDefs != d);
     CHECK(entityOf(withoutDefs, "door").keyvalues.at("targetLocation") == "0 2 0");
     CHECK(entityOf(withoutDefs, "door").keyvalues.at("rotationOffset") == "0 90 0");
@@ -180,7 +180,7 @@ TEST_CASE("offsets: transformSelections maps the offset keys with the definition
     CHECK(entityOf(withoutDefs, "door2").keyvalues.at("rotationOffset") == "0 0 90");
 
     // a translation leaves both unchanged (the offsets are in world axes, the move carries the object)
-    const auto moved = transformSelections(d, sels, translateBy({5, 0, 0}), false, 0, true, &doorDefs());
+    const auto moved = transformSelections(d, sels, translateBy({5, 0, 0}), false, true, &doorDefs());
     REQUIRE(moved != d);
     CHECK(entityOf(moved, "door").keyvalues.at("targetLocation") == "0 2 0");
     CHECK(entityOf(moved, "door").keyvalues.at("rotationOffset") == "0 90 0");

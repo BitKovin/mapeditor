@@ -115,7 +115,7 @@ bool MainWindow::moveSelectionToCamera() {
     const double step = render::snapStep(vp ? vp->rig().settings() : render::ViewportSettings{});
     const auto off = offsetTo(*document_, sels, placementPoint(""), step);
     if (!off) return false;
-    const auto after = tools::transformSelections(document_, sels, tools::translateBy(*off), false, 0, uvLock_, entityDefinitions());
+    const auto after = tools::transformSelections(document_, sels, tools::translateBy(*off), false, uvLock_, entityDefinitions());
     if (!after || after == document_ || !commitEdit("Move to camera", after)) return false;
     statusBar()->showMessage(QStringLiteral("Moved to the camera"), 3000);
     return true;
@@ -134,7 +134,7 @@ bool MainWindow::pasteAtCamera() {
         render::ViewportWindow* vp = activeViewport();
         const double step = render::snapStep(vp ? vp->rig().settings() : render::ViewportSettings{});
         if (const auto off = offsetTo(*r.version, r.select, placementPoint(""), step)) {
-            const auto moved = tools::transformSelections(r.version, r.select, tools::translateBy(*off), false, 0, uvLock_, entityDefinitions());
+            const auto moved = tools::transformSelections(r.version, r.select, tools::translateBy(*off), false, uvLock_, entityDefinitions());
             if (moved) r.version = moved;
         }
         r.label = "Paste at camera";

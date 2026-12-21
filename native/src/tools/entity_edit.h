@@ -11,6 +11,8 @@
 #include <string>
 #include <vector>
 
+#include <core/entdef.h>
+
 #include "tools/edit_ops.h"
 
 namespace native::tools {
@@ -21,7 +23,9 @@ using BasePtr = std::shared_ptr<const doc::DocumentVersion>;
 EditResult setKeyvalue(const BasePtr& base, const std::string& entityId, const std::string& key, const std::optional<std::string>& value);   // nullopt removes the key
 EditResult setClassname(const BasePtr& base, const std::string& entityId, const std::string& classname);   // refused for convex-only classes with a concave brush
 EditResult setOrigin(const BasePtr& base, const std::string& entityId, int axis, double value);
-EditResult setAngle(const BasePtr& base, const std::string& entityId, int axis, double value);
+// One angle of an entity. A brush entity with an origin of its own turns its brushes about that origin by the same turn (BR.8); `defs` lets its
+// positionOffset / rotationOffset keys follow.
+EditResult setAngle(const BasePtr& base, const std::string& entityId, int axis, double value, const core::EntityDefinitions* defs = nullptr);
 // Turns the entity to `angles` in one edit (the angle handle's drag); nothing changes when they already are.
 EditResult setAngles(const BasePtr& base, const std::string& entityId, const core::Vec3& angles);
 // The angles (degrees) that make an entity look along `dir` (forward = R(angles) * (0, 0, 1) = (sin yaw cos pitch, -sin pitch, cos yaw cos pitch)); the roll of `current` is kept.

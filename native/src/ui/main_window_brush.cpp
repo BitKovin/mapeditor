@@ -74,14 +74,14 @@ bool MainWindow::snapSelected() {
 bool MainWindow::flipSelected(int axis) {
     if (!document_ || axis < 0 || axis > 2) return false;
     const std::vector<doc::SelRef> sels = transformSelection();
-    const auto pivot = tools::gizmoPivot(*document_, sels);
+    const auto pivot = pivotOf(sels);
     if (!pivot || tools::selectedBrushes(*document_, sels).empty()) {
         statusBar()->showMessage(QStringLiteral("Flip: select a brush first"), 5000);
         return false;
     }
     tools::V3 factors{1, 1, 1};
     factors[static_cast<size_t>(axis)] = -1;
-    const auto after = tools::transformSelections(document_, sels, tools::scaleAbout(*pivot, factors), true, 0, uvLock_, entityDefinitions());
+    const auto after = tools::transformSelections(document_, sels, tools::scaleAbout(*pivot, factors), true, uvLock_, entityDefinitions());
     if (!after || after == document_) {
         statusBar()->showMessage(QStringLiteral("Flip: the result would not be a valid brush"), 5000);
         return false;
@@ -92,7 +92,7 @@ bool MainWindow::flipSelected(int axis) {
 bool MainWindow::rotateSelected90(int axis, int dir) {
     if (!document_ || axis < 0 || axis > 2) return false;
     const std::vector<doc::SelRef> sels = transformSelection();
-    const auto pivot = tools::gizmoPivot(*document_, sels);
+    const auto pivot = pivotOf(sels);
     if (!pivot) {
         statusBar()->showMessage(QStringLiteral("Rotate: select something first"), 5000);
         return false;
@@ -100,7 +100,7 @@ bool MainWindow::rotateSelected90(int axis, int dir) {
     tools::V3 a{0, 0, 0};
     a[static_cast<size_t>(axis)] = 1;
     const int sign = dir < 0 ? -1 : 1;
-    const auto after = tools::transformSelections(document_, sels, tools::rotateAbout(*pivot, a, sign * 1.5707963267948966), false, axis == 1 ? sign * 90.0 : 0.0, uvLock_, entityDefinitions());
+    const auto after = tools::transformSelections(document_, sels, tools::rotateAbout(*pivot, a, sign * 1.5707963267948966), false, uvLock_, entityDefinitions());
     if (!after || after == document_) {
         statusBar()->showMessage(QStringLiteral("Rotate: the result would not be a valid brush"), 5000);
         return false;

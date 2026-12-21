@@ -8,6 +8,7 @@
 // Spec: 08_MILESTONES.md T4.1, DESIGN sections 8 and 17.
 #pragma once
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -48,8 +49,9 @@ core::Brush mapBrushPoints(const core::Brush& b, const Affine& map, bool flip = 
 // What a rotate / scale does to a POINT entity besides moving it, read off the linear part of the map (angles; light radius / source_size / width / height;
 // decal width / height / depth along its own axes; model scale). The origin is not touched.
 core::Entity mapEntityProps(const core::Entity& e, const Affine& map);
-// The entity moved by the map: its origin, and for a point entity its props; a brush entity (`hasBrushes`) only turns its yaw by `yawDeg` when asked to.
-core::Entity mapEntityPoints(const core::Entity& e, bool hasBrushes, const Affine& map, double yawDeg = 0);
+// The entity moved by the map: its origin, and for a point entity its props. A brush entity with an origin of its own (a door, a lift; not func_detail / func_group)
+// also gets the turn of a rotation written into its `angles` (BR.8); a scale or a mirror leaves them.
+core::Entity mapEntityPoints(const core::Entity& e, bool hasBrushes, const Affine& map);
 // Moves a prefab instance by an affine map: the origin always, a rotation composes into `angles`, a pure scale multiplies `scale` when expressible.
 core::PrefabInstance mapInstancePoints(const core::PrefabInstance& p, const Affine& map);
 
@@ -63,18 +65,25 @@ struct Targets {
 };
 Targets selectionTargets(const std::vector<doc::SelRef>& sels);
 
-// Applies the map to everything the selections cover. Returns `base` itself when nothing is covered, null when an edit was refused (invalid brush). `yawDeg` also
-// turns the angles of brush entities. With `defs` (the game's entity definitions) the positionOffset / rotationOffset keys of the entities follow the map (tools/offsets).
+// Applies the map to everything the selections cover. Returns `base` itself when nothing is covered, null when an edit was refused (invalid brush). With `defs` (the game's entity definitions) the positionOffset / rotationOffset keys of the entities follow the map (tools/offsets).
 std::shared_ptr<const doc::DocumentVersion> transformSelections(const std::shared_ptr<const doc::DocumentVersion>& base, const std::vector<doc::SelRef>& sels,
-                                                                const Affine& map, bool flip = false, double yawDeg = 0, bool lockUv = true,
+                                                                const Affine& map, bool flip = false, bool lockUv = true,
                                                                 const core::EntityDefinitions* defs = nullptr);
 // The same, moving only the origin of one entity (the origin handle of a brush entity): its brushes stay.
 std::shared_ptr<const doc::DocumentVersion> moveEntityOrigin(const std::shared_ptr<const doc::DocumentVersion>& base, const std::string& entityId, const V3& delta);
 
-// Where the gizmo sits: for one selection the entity origin of a point / custom-origin entity or the bounds centre of a brush / entity, an instance's origin;
-// for several the centre of their bounds. Nullopt when nothing is covered.
-std::optional<V3> gizmoPivot(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>& sels);
-// Centre of the selections' bounds; an entity without brushes contributes its origin. Nullopt when nothing is covered.
-std::optional<V3> selectionPivot(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>& sels);
+// What the pivot of several objects needs beyond the document: the boxes of point entities and the extent of prefab instances. With a member missing the
+// object counts as its origin.
+struct PivotBounds {
+    scene::BoxOf boxOf;
+    // an instance's box relative to its origin, in world axes
+    std::function<std::optional<scene::Box>(const std::string& instanceId)> instance;
+};
+
+// Where the gizmo sits and what a turn or scale is about: for one selection the entity origin of a point / custom-origin entity or the bounds centre of a
+// brush / entity, an instance's origin; for several the middle of the one box around all of them (BR.8). Nullopt when nothing is covered.
+std::optional<V3> gizmoPivot(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>& sels, const PivotBounds* bounds = nullptr);
+// The middle of the box around the selections. Nullopt when nothing is covered.
+std::optional<V3> selectionPivot(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>& sels, const PivotBounds* bounds = nullptr);
 
 } // namespace native::tools

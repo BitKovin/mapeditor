@@ -138,7 +138,7 @@ bool MainWindow::nudgeSelected(const std::string& key, bool fine) {
     if (step <= 0) step = 0.25;
     if (fine) step /= 8;
     for (double& c : dir) c *= step;
-    const auto after = tools::transformSelections(document_, sels, tools::translateBy(dir), false, 0, uvLock_, entityDefinitions());
+    const auto after = tools::transformSelections(document_, sels, tools::translateBy(dir), false, uvLock_, entityDefinitions());
     if (!after || after == document_) return false;
     if (!commitEdit("Nudge", after)) return false;
     statusBar()->showMessage(QString("Nudged %1 m").arg(step), 2000);

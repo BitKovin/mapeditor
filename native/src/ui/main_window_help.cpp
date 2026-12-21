@@ -86,6 +86,7 @@ tools::ToolLineInfo MainWindow::toolLineInfo() const {
         info.decalW = decalParams_.width;
         info.decalH = decalParams_.height;
     }
+    info.sharedPivot = !meshMode() && selection_ && transformSelection().size() > 1;
     return info;
 }
 
