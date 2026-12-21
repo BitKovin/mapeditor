@@ -35,4 +35,8 @@ struct Ghost {
 // posePoint(origin) (the move) when T is not zero. Empty when the class has neither key or both values are zero / unset.
 Ghost offsetGhost(const core::Entity& e, const core::EntClass* cls, const scene::BoxOf& boxOf, double t);
 
+// PG.12: what is being dragged in from Place, at `at` (added to every entity's own position and brushes): the brushes' edges and faces, or the
+// class box of a point entity, in a half-transparent colour.
+Ghost placementGhost(const std::vector<core::Entity>& entities, const scene::V3& at, const scene::BoxOf& boxOf);
+
 } // namespace native::ui

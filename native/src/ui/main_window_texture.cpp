@@ -10,6 +10,7 @@
 #include "render/viewport_window.h"
 #include "tools/texturing/face_edit.h"
 #include "ui/main_window.h"
+#include "ui/view_helpers.h"
 
 namespace native::ui {
 
@@ -93,6 +94,36 @@ std::optional<tex::FaceRef> MainWindow::selectedFaceRef() const {
 
 bool MainWindow::textureTargetsExist() const {
     return document_ && !selection_->empty() && !tex::faceTargets(*document_, selection_->items()).empty();
+}
+
+// ---- a texture dropped from the browser (PG.11) --------------------------------------------------------------------------------
+
+bool MainWindow::applyDroppedTexture(const render::PickHit& hit, const std::string& texture, bool wholeBrush) {
+    if (!document_ || texture.empty()) return false;
+    if (!hit.instance.empty() || hit.pointEntity || hit.brushId.empty()) {
+        toast(QStringLiteral("Drop a texture on a brush of the map (prefab parts are changed in the prefab)"), true);
+        return false;
+    }
+    const std::vector<doc::SelRef>& items = selection_->items();
+    const bool selected = std::any_of(items.begin(), items.end(), [&](const doc::SelRef& s) {
+        return s.instancePath.empty() && s.entityId == hit.entityId && (s.brushId.empty() || s.brushId == hit.brushId) && (!s.faceId || s.faceId == hit.faceId);
+    });
+    std::vector<doc::SelRef> targets = items;
+    if (!selected) targets = {!wholeBrush && hit.faceId ? doc::SelRef::face(hit.entityId, hit.brushId, *hit.faceId) : doc::SelRef::brush(hit.entityId, hit.brushId)};
+    activeTexture_ = texture;
+    return applyBrushEdit(tex::applyTexture(document_, targets, texture, textureInfo()));
+}
+
+bool MainWindow::dropTexture(QPoint global, const std::string& texture, bool wholeBrush) {
+    QPointF p;
+    render::ViewportWindow* vp = viewportAtGlobal(global, &p);
+    if (!vp || !picker_ || !document_) return false;
+    const std::optional<render::PickHit> hit = picker_->pick(rayAt(vp->currentView(), vp->size(), p), pickOptions());
+    if (!hit) {
+        toast(QStringLiteral("Drop a texture on a brush face"), true);
+        return false;
+    }
+    return applyDroppedTexture(*hit, texture, wholeBrush);
 }
 
 bool MainWindow::textureCommand(const std::string& op, const json& params) {

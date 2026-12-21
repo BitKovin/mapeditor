@@ -9,6 +9,8 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <utility>
+#include <QMouseEvent>
 #include <QMenu>
 #include <QMetaObject>
 #include <QPixmap>
@@ -132,6 +134,7 @@ TextureBrowserPanel::TextureBrowserPanel(MainWindow& window, QWidget* parent) : 
     QObject::connect(folders_, &QListWidget::currentItemChanged, this, [this](QListWidgetItem* item, QListWidgetItem*) {
         if (item) setFolder(item->data(kPath).toString().toStdString());
     });
+    grid_->viewport()->installEventFilter(this);   // PG.11: drag a tile onto a viewport
     QObject::connect(grid_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) { choose(item->data(kPath).toString().toStdString(), true); });
     QObject::connect(grid_, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) { win_.openTextureProperties(item->data(kPath).toString().toStdString()); });
     QObject::connect(grid_, &QListWidget::customContextMenuRequested, this, [this](const QPoint& p) {
@@ -297,6 +300,37 @@ QImage decodeThumbnail(const std::filesystem::path& root, const core::GameProfil
     if (height) *height = img->height;
     const QImage full(img->rgba.data(), img->width, img->height, img->width * 4, QImage::Format_RGBA8888);
     return full.scaled(size, size, Qt::KeepAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+}
+
+bool TextureBrowserPanel::eventFilter(QObject* watched, QEvent* event) {
+    if (!grid_ || watched != grid_->viewport()) return QWidget::eventFilter(watched, event);
+    const auto type = event->type();
+    if (type != QEvent::MouseButtonPress && type != QEvent::MouseMove && type != QEvent::MouseButtonRelease) return false;
+    auto* me = static_cast<QMouseEvent*>(event);
+    if (type == QEvent::MouseButtonPress) {
+        dragPath_.clear();
+        dragging_ = false;
+        if (me->button() == Qt::LeftButton)
+            if (const QListWidgetItem* item = grid_->itemAt(me->position().toPoint())) {
+                dragPath_ = item->data(kPath).toString().toStdString();
+                dragFrom_ = me->position().toPoint();
+            }
+        return false;
+    }
+    if (dragPath_.empty()) return false;
+    if (type == QEvent::MouseMove) {
+        if (!dragging_ && (me->buttons() & Qt::LeftButton) && (me->position().toPoint() - dragFrom_).manhattanLength() >= QApplication::startDragDistance()) {
+            dragging_ = true;
+            QGuiApplication::setOverrideCursor(Qt::DragCopyCursor);
+        }
+        return dragging_;
+    }
+    const std::string path = std::exchange(dragPath_, {});
+    if (!std::exchange(dragging_, false)) return false;   // a click: itemClicked applies it
+    QGuiApplication::restoreOverrideCursor();
+    if (!win_.dropTexture(me->globalPosition().toPoint(), path, me->modifiers().testFlag(Qt::ShiftModifier)))
+        win_.statusBar()->showMessage(QStringLiteral("Drop a texture on a brush face in a viewport"), 4000);
+    return true;
 }
 
 } // namespace native::ui

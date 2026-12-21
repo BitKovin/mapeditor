@@ -395,3 +395,41 @@ TEST_CASE("actions: no label, menu path or description has a broken UTF-8 charac
         for (const actions::MenuVariant& v : d.variants) CHECK_MESSAGE(!broken(v.label), d.id);
     }
 }
+
+TEST_CASE("drop a texture: a face takes it, Shift the whole brush, a drop on the selection covers all of it (PG.11)") {
+    Fixture f;
+    render::PickHit hit;
+    hit.entityId = "w";
+    hit.brushId = "a";
+    hit.faceId = f.brush("a")->faces[0].id;
+    const auto textured = [&](const char* brush, const std::string& t) {
+        int n = 0;
+        for (const core::BrushFace& face : f.brush(brush)->faces) n += face.texture == t ? 1 : 0;
+        return n;
+    };
+    CHECK(f.window.applyDroppedTexture(hit, "wall/brick", false));
+    CHECK(textured("a", "wall/brick") == 1);
+    CHECK(f.window.activeTexture() == "wall/brick");
+    CHECK(f.window.applyDroppedTexture(hit, "wall/stone", true));
+    CHECK(textured("a", "wall/stone") == 6);
+    CHECK(textured("b", "wall/stone") == 0);
+
+    f.window.selection().selectMany(*f.window.document(), {SelRef::brush("w", "a"), SelRef::brush("w", "b")});
+    CHECK(f.window.applyDroppedTexture(hit, "wall/tile", false));
+    CHECK(textured("a", "wall/tile") == 6);
+    CHECK(textured("b", "wall/tile") == 6);
+
+    hit.instance = "i";   // a prefab's part is not changed from here
+    CHECK_FALSE(f.window.applyDroppedTexture(hit, "wall/brick", false));
+}
+
+TEST_CASE("drag from Place: the ghost shows what would land and goes away (PG.12)") {
+    Fixture f;
+    ui::MainWindow::PlaceDrop drop;
+    drop.id = "info_player_start";
+    CHECK(f.window.placeGhostLines() == 0);
+    CHECK(f.window.showPlaceGhost(drop, {1, 2, 3}));
+    CHECK(f.window.placeGhostLines() == 24);   // the twelve edges of the class box
+    f.window.endDragPlaceable();
+    CHECK(f.window.placeGhostLines() == 0);
+}

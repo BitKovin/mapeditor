@@ -104,4 +104,30 @@ Ghost offsetGhost(const core::Entity& e, const core::EntClass* cls, const scene:
     return ghost;
 }
 
+Ghost placementGhost(const std::vector<core::Entity>& entities, const scene::V3& at, const scene::BoxOf& boxOf) {
+    Ghost ghost;
+    const uint32_t kEdge = render::packColor(0.45f, 0.85f, 1.0f, 0.8f);
+    const uint32_t kFill = render::packColor(0.45f, 0.85f, 1.0f, 0.22f);
+    const auto moved = [&](const scene::V3& v) { return scene::V3{v[0] + at[0], v[1] + at[1], v[2] + at[2]}; };
+    for (const core::Entity& e : entities) {
+        if (!e.brushes.empty()) {
+            for (const core::Brush& brush : e.brushes)
+                for (const core::BrushFace& face : brush.faces) {
+                    const std::vector<uint32_t>& loop = face.loop;
+                    for (size_t i = 0; i < loop.size(); ++i) {
+                        ghost.lines.push_back(vertex(moved(toV3(brush.vertices[loop[i]])), kEdge));
+                        ghost.lines.push_back(vertex(moved(toV3(brush.vertices[loop[(i + 1) % loop.size()]])), kEdge));
+                    }
+                    for (size_t i = 1; i + 1 < loop.size(); ++i)
+                        for (uint32_t index : {loop[0], loop[i], loop[i + 1]}) ghost.fills.push_back(vertex(moved(toV3(brush.vertices[index])), kFill));
+                }
+            continue;
+        }
+        const std::array<scene::V3, 8> corners = scene::worldCorners(scene::pointBox(e, boxOf));
+        for (size_t i = 0; i < scene::kBoxEdges.size(); ++i) ghost.lines.push_back(vertex(moved(corners[static_cast<size_t>(scene::kBoxEdges[i])]), kEdge));
+        for (int i = 0; i < 36; ++i) ghost.fills.push_back(vertex(moved(corners[static_cast<size_t>(kBoxTris[i])]), kFill));
+    }
+    return ghost;
+}
+
 } // namespace native::ui

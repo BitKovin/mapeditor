@@ -401,11 +401,20 @@ bool PlacePanel::eventFilter(QObject* watched, QEvent* event) {
         return false;
     }
     if (list != pressList_) return false;
+    const auto dropOf = [this](const QListWidget* from) {   // what a drag from that list carries
+        MainWindow::PlaceDrop drop;
+        drop.id = pressId_.toStdString();
+        drop.prefab = from == prefabs_;
+        if (from == entities_)
+            if (const auto kv = keyvalues_.find(drop.id); kv != keyvalues_.end()) drop.keyvalues = kv->second;
+        return drop;
+    };
     if (type == QEvent::MouseMove) {
         if (!spawning_ && (me->buttons() & Qt::LeftButton) && (me->position().toPoint() - pressPos_).manhattanLength() >= QApplication::startDragDistance()) {
             spawning_ = true;
             QGuiApplication::setOverrideCursor(Qt::DragCopyCursor);
         }
+        if (spawning_) win_.dragPlaceable(me->globalPosition().toPoint(), dropOf(list));   // PG.12: the ghost follows
         return spawning_;
     }
     // the release
@@ -416,13 +425,8 @@ bool PlacePanel::eventFilter(QObject* watched, QEvent* event) {
     spawning_ = false;
     pressList_ = nullptr;
     QGuiApplication::restoreOverrideCursor();
-    MainWindow::PlaceDrop drop;
-    drop.id = pressId_.toStdString();
-    drop.prefab = list == prefabs_;
-    if (list == entities_) {
-        const auto kv = keyvalues_.find(drop.id);
-        if (kv != keyvalues_.end()) drop.keyvalues = kv->second;
-    }
+    win_.endDragPlaceable();
+    const MainWindow::PlaceDrop drop = dropOf(list);
     if (!drop.id.empty() && !win_.dropPlaceable(me->globalPosition().toPoint(), drop)) win_.statusBar()->showMessage(QStringLiteral("Drop it on a viewport to place it"), 4000);
     return true;   // no click after a drag
 }

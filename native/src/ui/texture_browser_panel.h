@@ -7,6 +7,7 @@
 #pragma once
 
 #include <QImage>
+#include <QPoint>
 #include <QWidget>
 
 #include <atomic>
@@ -64,7 +65,14 @@ public:
     // The result of a decoding job (an empty image = not an image); called by the worker's job on the UI thread.
     void thumbnailReady(const QString& path, const QImage& image, int width, int height);
 
+protected:
+    // PG.11: a tile dragged out of the grid and dropped on a viewport puts the texture there.
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
+    std::string dragPath_;      // the tile under the press
+    QPoint dragFrom_;
+    bool dragging_ = false;
     void rebuildFolders();
     void rebuildGrid();
 

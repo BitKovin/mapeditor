@@ -850,6 +850,15 @@ public:
         std::vector<std::pair<std::string, std::string>> keyvalues;
     };
     bool dropPlaceable(QPoint global, const PlaceDrop& what);
+    // PG.12: while the drag is over a viewport, the ghost of what would land there; endDragPlaceable takes it away.
+    void dragPlaceable(QPoint global, const PlaceDrop& what);
+    void endDragPlaceable();
+    bool showPlaceGhost(const PlaceDrop& what, const render::Vec3& at);   // (tests; dragPlaceable calls it)
+    size_t placeGhostLines() const;
+    // PG.11: a texture dragged from the browser and dropped. On a face of the selection it goes to the whole selection, on another face to that
+    // face, with `wholeBrush` (Shift) to every face of the brush.
+    bool dropTexture(QPoint global, const std::string& texture, bool wholeBrush);
+    bool applyDroppedTexture(const render::PickHit& hit, const std::string& texture, bool wholeBrush);
     render::ViewportWindow* viewportAtGlobal(QPoint global, QPointF* local = nullptr) const;   // the viewport under a screen position
 
     // ---- status bar and settings (T4.5) ----
@@ -1124,6 +1133,7 @@ private:
     std::map<std::string, std::vector<std::string>> textureLists_;   // used when there are no settings (tests)
     bool uvLock_ = true;   // textures stay on the faces when brushes are moved, rotated, scaled or their vertices are dragged
     bool offsetPreview_ = true;    // DX.16b: show the ghost preview of the open pose ("view/offsetPreview")
+    Ghost placeGhost_;                // PG.12: the preview of a drag from Place (empty = none)
     double offsetProgress_ = 1.0;  // DX.16b: progress of the ghost preview's move (0 = closed, 1 = open)
     std::map<std::string, std::string> selectionSets_;   // used when there are no settings (tests): key -> JSON
     std::map<std::string, std::string> bookmarks_;   // used when there are no settings (tests): key -> JSON

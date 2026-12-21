@@ -351,6 +351,44 @@ bool MainWindow::dropPlaceable(QPoint global, const PlaceDrop& what) {
     return applyEdit(tools::addPointEntity(document_, what.id, {o.x, o.y, o.z}, what.keyvalues));
 }
 
+// ---- the ghost of a drag from Place (PG.12) -----------------------------------------------------------------------------------
+
+size_t MainWindow::placeGhostLines() const { return placeGhost_.lines.size(); }
+
+bool MainWindow::showPlaceGhost(const PlaceDrop& what, const render::Vec3& at) {
+    std::vector<core::Entity> entities;
+    if (what.prefab) {
+        if (prefabLib_)
+            if (const auto file = prefabLib_->get(what.id); file->doc) entities = file->doc->entities;
+    } else {
+        core::Entity e;
+        e.id = "ghost";
+        e.classname = what.id;
+        for (const auto& [k, v] : what.keyvalues) e.keyvalues[k] = v;
+        entities.push_back(std::move(e));
+    }
+    placeGhost_ = placementGhost(entities, {at.x, at.y, at.z}, scene::classBoxes(entityDefinitions()));
+    refreshOverlays();
+    return !placeGhost_.lines.empty();
+}
+
+void MainWindow::dragPlaceable(QPoint global, const PlaceDrop& what) {
+    QPointF p;
+    render::ViewportWindow* vp = viewportAtGlobal(global, &p);
+    if (!vp || !document_) {
+        endDragPlaceable();
+        return;
+    }
+    const render::Ray ray = rayAt(vp->currentView(), vp->size(), p);
+    showPlaceGhost(what, placementPoint(what.prefab ? std::string() : what.id, &ray, nullptr, placementStep(vp)));
+}
+
+void MainWindow::endDragPlaceable() {
+    if (placeGhost_.lines.empty() && placeGhost_.fills.empty()) return;
+    placeGhost_ = {};
+    refreshOverlays();
+}
+
 bool MainWindow::placePrefab(const std::string& file) {
     if (!document_ || file.empty()) return false;
     const render::Vec3 o = placementPoint("", nullptr, nullptr, placementStep(activeViewport()));

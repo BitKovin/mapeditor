@@ -835,6 +835,8 @@ void MainWindow::refreshOverlays() {
     const Ghost ghost = offsetGhostNow();   // DX.16b: the open-pose ghost of the selected moving entity rides the overlay too
     overlay.lines.insert(overlay.lines.end(), ghost.lines.begin(), ghost.lines.end());
     overlay.fills.insert(overlay.fills.end(), ghost.fills.begin(), ghost.fills.end());
+    overlay.lines.insert(overlay.lines.end(), placeGhost_.lines.begin(), placeGhost_.lines.end());   // PG.12
+    overlay.fills.insert(overlay.fills.end(), placeGhost_.fills.begin(), placeGhost_.fills.end());
     services_.renderThread->setEntityOverlay(std::make_shared<const render::EntityOverlay>(std::move(overlay)));
     for (size_t i = 0; i < panels_.size(); ++i) refreshSizeLabels(i);
     refreshGizmos();
