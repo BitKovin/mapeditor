@@ -30,6 +30,13 @@ DrawPlane planeThrough(const Vec3& point, const Vec3& normal) {
     return {point, n, u, render::cross(n, u)};
 }
 
+DrawPlane uprightPlane(const Vec3& point, const Vec3& forward) {
+    const double ax = std::fabs(forward.x), az = std::fabs(forward.z);
+    if (ax < 0.05 && az < 0.05) return planeThrough(point, {0, 1, 0});
+    if (ax > az) return planeThrough(point, {forward.x > 0 ? -1.0 : 1.0, 0, 0});
+    return planeThrough(point, {0, 0, forward.z > 0 ? -1.0 : 1.0});
+}
+
 DrawPlane fallbackPlane(const Ray& r, double distance, double maxDistance) {
     if (r.dir.y < -1e-6) {
         const double t = -r.origin.y / r.dir.y;

@@ -376,7 +376,7 @@ void boxActions(actions::Registry& r) {
         d.hint = "draw";
         d.label = "Draw box";
         d.category = "Tools";
-        d.description = "Drag a rectangle on the surface under the pointer, move the pointer for the height and click to finish.";
+        d.description = "Drag a rectangle on the surface under the pointer (Ctrl: on an upright plane facing the camera), move the pointer for the height and click to finish.";
         d.kind = ActionKind::Hold;
         d.contexts = {"tool:box"};
         d.enabled = haveViewport;

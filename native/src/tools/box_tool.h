@@ -26,6 +26,9 @@ struct DrawPlane {
 DrawPlane planeThrough(const Vec3& point, const Vec3& normal);
 // The plane to draw on when the ray hits no geometry: the ground (y = 0) if the ray reaches it within `maxDistance`, else a horizontal plane `distance` out.
 DrawPlane fallbackPlane(const Ray& ray, double distance = 10, double maxDistance = 200);
+// Ctrl while drawing: an upright plane through `point` facing the viewer, square to the nearest world axis (x or z) of the view direction. Looking straight
+// down there is no upright side to prefer: the ground plane.
+DrawPlane uprightPlane(const Vec3& point, const Vec3& viewForward);
 // Where the ray meets the plane in front of it.
 std::optional<Vec3> rayPlane(const Ray& ray, const DrawPlane& plane);
 // Snaps a point on `plane` to the world grid measured along the plane's own axes from the world origin; the offset along the normal is left alone.

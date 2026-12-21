@@ -133,7 +133,9 @@ void MainWindow::boxInput(render::ViewportWindow* vp, const actions::InputEvent&
                 if (const auto first = drawPointAt(vp, p)) addDrawPoint(*first);
             return;
         }
-        const tools::DrawPlane plane = hit ? tools::planeThrough(hit->point, hit->normal) : tools::fallbackPlane(ray);
+        tools::DrawPlane plane = hit ? tools::planeThrough(hit->point, hit->normal) : tools::fallbackPlane(ray);
+        if ((e.mods & actions::kCtrl) != 0)   // Ctrl: stand the drawing plane up, facing the camera
+            plane = tools::uprightPlane(hit ? hit->point : plane.origin, vp->rig().active().basis().forward);
         // the start point lies on the world grid (measured along the surface), never where the click landed
         const render::Vec3 p0 = tools::snapToPlane(hit ? hit->point : tools::rayPlane(ray, plane).value_or(plane.origin), plane, render::snapStep(vp->rig().settings()));
         box_ = std::make_unique<BoxDrawing>();

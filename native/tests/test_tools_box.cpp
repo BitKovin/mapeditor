@@ -255,3 +255,13 @@ TEST_CASE("box: the snap marker is a cross at the point, with the grid cell arou
         CHECK(std::abs(celled[i + 2] - 3.0f) == doctest::Approx(1.0f));
     }
 }
+
+TEST_CASE("box: Ctrl stands the drawing plane up, facing the viewer along the nearest axis") {
+    const tools::DrawPlane x = tools::uprightPlane({1, 2, 3}, {0.9, -0.3, 0.2});
+    CHECK(x.normal.x == doctest::Approx(-1));
+    CHECK(x.origin.y == doctest::Approx(2));
+    CHECK(std::fabs(x.u.x) < 1e-9);
+    CHECK(std::fabs(x.v.x) < 1e-9);
+    CHECK(tools::uprightPlane({0, 0, 0}, {0.1, -0.5, -0.8}).normal.z == doctest::Approx(1));
+    CHECK(tools::uprightPlane({0, 0, 0}, {0, -1, 0}).normal.y == doctest::Approx(1));
+}
