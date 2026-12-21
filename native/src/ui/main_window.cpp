@@ -200,6 +200,7 @@ MainWindow::MainWindow(const Services& services, QWidget* parent) : QMainWindow(
     QObject::connect(this, &MainWindow::selectionChanged, this, [this] {
         if (!transform_ && !originSel_.empty()) originSel_.clear();   // the origin editing ends with any selection change
         cancelPipette();                                              // it was asked for by the old selection's Details
+        if (!steppingSelection_) selectionHistory_.record(selection_->items());
         refreshOutline();
     });
     history_ = std::make_unique<doc::History>();

@@ -3,6 +3,7 @@
 // Thread: any (pure). Spec: 08_MILESTONES.md M11 item 10 (remaining key bindings).
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -52,5 +53,20 @@ bool itemBounds(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>&
 // dominant on the ground (+-X or +-Z; Y is up) is taken. key: left, right, up (forward), down (back), pageup (world up), pagedown (world down).
 // Empty (zero) for an unknown key.
 V3 nudgeDirection(const std::string& key, const V3& right, const V3& forward);
+
+// Undo / redo of the selection alone (the document's own undo is untouched): the selections in the order they were made. Recording the one that is current
+// again does nothing; recording a new one after stepping back drops the steps ahead.
+class SelectionHistory {
+public:
+    static constexpr size_t kLimit = 100;
+    void record(const std::vector<doc::SelRef>& selection);
+    std::optional<std::vector<doc::SelRef>> back();
+    std::optional<std::vector<doc::SelRef>> forward();
+    void clear();   // another document: nothing is selected
+
+private:
+    std::vector<std::vector<doc::SelRef>> states_{1};
+    size_t at_ = 0;
+};
 
 } // namespace native::tools

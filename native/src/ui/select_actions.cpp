@@ -49,6 +49,10 @@ void registerSelectActions(actions::Registry& r) {
         [](MainWindow& w) { return w.canSelectItems(); }, [](MainWindow& w, const json&) { w.invertSelectionItems(); });
     add(r, "edit.select_none", "Select none", "Clears the selection (Esc first leaves the origin of an entity when that is being edited).", false,
         [](MainWindow& w) { return w.canSelectItems() && !w.selection().empty() && w.originSelected().empty(); }, [](MainWindow& w, const json&) { w.deselectAll(); });
+    add(r, "edit.selection_undo", "Undo selection", "Goes back to what was selected before; the map is not changed.", true,
+        [](MainWindow& w) { return w.canSelectItems(); }, [](MainWindow& w, const json&) { w.selectionBack(); });
+    add(r, "edit.selection_redo", "Redo selection", "Goes forward again after Undo selection.", false,
+        [](MainWindow& w) { return w.canSelectItems(); }, [](MainWindow& w, const json&) { w.selectionForward(); });
 
     {
         ActionDef d;

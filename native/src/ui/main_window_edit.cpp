@@ -597,6 +597,27 @@ bool MainWindow::hideSelected() {
     return true;
 }
 
+bool MainWindow::selectionBack() { return stepSelection(false); }
+bool MainWindow::selectionForward() { return stepSelection(true); }
+
+bool MainWindow::stepSelection(bool forward) {
+    if (!document_) return false;
+    // a step whose things are gone (or hidden) may resolve to what is selected already: go on to the next
+    while (const auto state = forward ? selectionHistory_.forward() : selectionHistory_.back()) {
+        std::vector<doc::SelRef> refs;
+        for (const doc::SelRef& r : *state)
+            if (const auto now = doc::followInto(*document_, r)) refs.push_back(*now);
+        refs = tools::pruneHidden(*document_, refs, hide_);
+        if (refs == selection_->items() || (refs.empty() && !state->empty())) continue;
+        steppingSelection_ = true;
+        selection_->selectMany(*document_, refs);
+        steppingSelection_ = false;
+        return true;
+    }
+    statusBar()->showMessage(forward ? QStringLiteral("No later selection") : QStringLiteral("No earlier selection"), 3000);
+    return false;
+}
+
 bool MainWindow::hideUnselected() {
     if (!document_) return false;
     const std::vector<std::string> keys = tools::unselectedKeys(*document_, selection_->items());

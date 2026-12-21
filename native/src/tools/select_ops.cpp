@@ -252,4 +252,27 @@ std::vector<SelRef> coplanarFaces(const doc::DocumentVersion& d, const std::vect
     return out;
 }
 
+void SelectionHistory::record(const std::vector<doc::SelRef>& selection) {
+    if (states_[at_] == selection) return;
+    states_.resize(at_ + 1);
+    states_.push_back(selection);
+    if (states_.size() > kLimit) states_.erase(states_.begin());
+    at_ = states_.size() - 1;
+}
+
+std::optional<std::vector<doc::SelRef>> SelectionHistory::back() {
+    if (at_ == 0) return std::nullopt;
+    return states_[--at_];
+}
+
+std::optional<std::vector<doc::SelRef>> SelectionHistory::forward() {
+    if (at_ + 1 >= states_.size()) return std::nullopt;
+    return states_[++at_];
+}
+
+void SelectionHistory::clear() {
+    states_.assign(1, {});
+    at_ = 0;
+}
+
 } // namespace native::tools

@@ -63,6 +63,7 @@
 #include "tools/mesh/cut.h"
 #include "tools/mesh/session.h"
 #include "tools/mesh/select.h"
+#include "tools/select_ops.h"
 #include "tools/visibility.h"
 #include "ui/app_actions.h"
 #include "ui/input_probe.h"
@@ -734,6 +735,9 @@ public:
     // What clicks, box selections and Select all may pick (a view setting of this run).
     tools::SelectFilter selectFilter() const { return selectFilter_; }
     void setSelectFilter(tools::SelectFilter filter);
+    // Undo / redo of the selection alone; false when there is no other selection to go to.
+    bool selectionBack();
+    bool selectionForward();
     bool hideUnselected();   // hides everything that is not selected (a view setting, like Hide)
     void unhideAll();
     void setHideRules(const std::vector<tools::HideRule>& rules);
@@ -1241,6 +1245,9 @@ private:
         std::vector<float> lines;
     };
     std::optional<SnapMarker> snapMarker_;
+    tools::SelectionHistory selectionHistory_;
+    bool steppingSelection_ = false;
+    bool stepSelection(bool forward);
     tools::SelectFilter selectFilter_ = tools::SelectFilter::All;
     mutable std::unordered_set<scene::ObjectKey, scene::ObjectKey::Hash> filterSet_;   // hidden plus filtered out, for the current pick
     render::PickOptions selectOptions() const;

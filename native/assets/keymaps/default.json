@@ -77,6 +77,8 @@
     { "action": "view.measure", "context": "tool:measure", "input": "Escape" },
     { "action": "edit.select_all", "context": "area:viewport", "input": "Ctrl+A" },
     { "action": "edit.select_invert", "context": "area:viewport", "input": "I" },
+    { "action": "edit.selection_undo", "context": "area:viewport", "input": "Alt+Z" },
+    { "action": "edit.selection_redo", "context": "area:viewport", "input": "Alt+Shift+Z" },
     { "action": "edit.select_none", "context": "area:viewport", "input": "Alt+A" },
     { "action": "edit.select_none", "context": "tool:select", "input": "Escape" },
     { "action": "edit.select_none", "context": "tool:select", "input": "C" },

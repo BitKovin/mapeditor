@@ -167,3 +167,26 @@ TEST_CASE("hide groups are the game's: read from game_profile.json, written when
     CHECK(read() == "{ broken");   // never overwrite a file that does not load
     CHECK(errors.size() == 1);
 }
+
+TEST_CASE("small: undo selection brings the earlier selection back without touching the map") {
+    ui::Services sv;
+    sv.keymapPresetPath = std::string(NATIVE_ASSETS_DIR) + "/keymaps/default.json";
+    ui::MainWindow window(sv);
+    tools::EditResult one = tools::addPointEntity(emptyDoc(), "light_point", {0, 0, 0}, {}, std::nullopt);
+    REQUIRE(one.version);
+    tools::EditResult two = tools::addPointEntity(one.version, "light_point", {2, 0, 0}, {}, std::nullopt);
+    REQUIRE(two.version);
+    window.setDocument(two.version, true);
+    const std::string a = one.version->entities.back()->typed.id, b = two.version->entities.back()->typed.id;
+    window.selection().select(doc::SelRef::entity(a));
+    window.selection().select(doc::SelRef::entity(b));
+    CHECK(window.selectionBack());
+    CHECK(window.selection().items() == std::vector<doc::SelRef>{doc::SelRef::entity(a)});
+    CHECK(window.selectionBack());
+    CHECK(window.selection().empty());
+    CHECK_FALSE(window.selectionBack());
+    CHECK(window.selectionForward());
+    CHECK(window.selectionForward());
+    CHECK(window.selection().items() == std::vector<doc::SelRef>{doc::SelRef::entity(b)});
+    CHECK(window.document() == two.version);
+}

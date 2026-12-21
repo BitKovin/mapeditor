@@ -5,6 +5,7 @@
 
 #include "doc/edit.h"
 #include "doc/io.h"
+#include "tools/select_ops.h"
 #include "tools/visibility.h"
 
 using namespace native;
@@ -162,4 +163,28 @@ TEST_CASE("selection filter: brushes, entities, faces") {
     CHECK(tools::filterRefs(*doc, all, tools::SelectFilter::Brushes) == std::vector<SelRef>{SelRef::brush("w", "wb"), SelRef::entity("door")});
     CHECK(tools::filterRefs(*doc, all, tools::SelectFilter::Entities) == std::vector<SelRef>{SelRef::entity("door"), SelRef::entity("lamp")});
     CHECK(tools::filterRefs(*doc, all, tools::SelectFilter::Faces) == tools::filterRefs(*doc, all, tools::SelectFilter::Brushes));
+}
+
+TEST_CASE("selection history: back, forward, and a new selection drops what was ahead") {
+    tools::SelectionHistory h;
+    const std::vector<SelRef> a{SelRef::entity("a")}, b{SelRef::entity("b")}, c{SelRef::entity("c")};
+    CHECK_FALSE(h.back());
+    h.record(a);
+    h.record(a);   // the same again is one step
+    h.record(b);
+    CHECK(h.back() == a);
+    CHECK(h.forward() == b);
+    CHECK_FALSE(h.forward());
+    CHECK(h.back() == a);
+    h.record(c);
+    CHECK_FALSE(h.forward());
+    CHECK(h.back() == a);
+    CHECK(h.back() == std::vector<SelRef>{});
+    CHECK_FALSE(h.back());
+    h.clear();
+    CHECK_FALSE(h.back());
+    for (int i = 0; i < 300; ++i) h.record({SelRef::entity(std::to_string(i))});
+    size_t steps = 0;
+    while (h.back()) ++steps;
+    CHECK(steps == tools::SelectionHistory::kLimit - 1);
 }

@@ -212,6 +212,8 @@ void MainWindow::setDocument(std::shared_ptr<const doc::DocumentVersion> version
     uvEndDrag(false);
     if (uv_) uv_ = UvState{};   // the faces belonged to the old document
     history_->reset(std::move(version));   // the listener makes it current, updates the title and menus and tells the panels
+    selectionHistory_.clear();
+    selectionHistory_.record(selection_->items());
 }
 
 bool MainWindow::commitEdit(const std::string& label, std::shared_ptr<const doc::DocumentVersion> after) {
