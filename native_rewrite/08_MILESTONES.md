@@ -610,3 +610,12 @@ ative` alone with `--assets coressets --map demo.map.json --screenshot`, exits 
 | M11 (T11.1–T11.11) | | |
 | M12 | | |
 | M13 | | |
+
+### M16 — Developer experience and hand-over list (15_DEVELOPER_EXPERIENCE.md, 18_HANDOVER_TODO.md)
+
+| Task | Done | Commit |
+|---|---|---|
+| GB.1 | yes: the graph window drops its `*` after save, open, new and autosave; an unchanged graph file is not rewritten | `native: GB.1 ...` |
+| GB.2 | yes: run faults and missing-entity messages of the graph open before are dropped, fault files older than the script are ignored, a game without a loaded API gives one warning instead of errors; not checked against an error the owner saw (none was given) | with GB.1 |
+| GB.3 | partly: the floating graph window is changed in place (no Qt window-flag change, which recreated it), a destroyed viewport window is logged; not reproduced, needs a check in a visible window | `native: GB.3 ...` |
+| PG.1 | yes, headless: a build of a few changed brushes is no longer cancelled by the next drag step, and once it runs longer than 24 ms the changed brushes are published at once as authored (`ObjectProducts::preview`) until their carved and relief geometry exists (`test_scene_builder`); the feel of the drag needs the owner's check in the editor | `native: PG.1 ...` |

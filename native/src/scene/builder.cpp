@@ -34,6 +34,7 @@ struct SceneBuilder::Build {
 
     // phase 2 (T3.3): relief, after every surface of the build is known
     int phase = 1;
+    bool full = false;          // everything is rebuilt (a load): newer changes cancel it
     bool reliefAll = false;
     ReliefEnv env;
     std::shared_ptr<const SceneSnapshot> baseAtStart;       // the complete snapshot the unaffected objects come from
@@ -112,6 +113,23 @@ const std::shared_ptr<const std::vector<core::LightSurface>>& noSurfaces() {
     return empty;
 }
 
+// The authored form of a brush of the version, as it is drawn until its products exist; nullopt = no such brush.
+std::optional<ObjectProducts> authoredProducts(const doc::DocumentVersion& v, const ObjectKey& key) {
+    const int e = v.findEntity(key.entityId);
+    const int b = e < 0 ? -1 : v.findBrush(key.entityId, key.brushId);
+    if (b < 0) return std::nullopt;
+    const doc::EntityNode& en = *v.entities[static_cast<size_t>(e)];
+    const core::Brush& brush = en.brushes[static_cast<size_t>(b)]->brush;
+    ObjectProducts p;
+    p.surfaces = noSurfaces();
+    p.bounds = doc::brushBox(brush);
+    p.preview = true;
+    p.additive = brush.op == core::BrushOp::Add && !core::EntityClassRegistry::isEditorOnly(en.typed.classname);
+    if (p.additive) p.raw = buildRawMesh(brush, false);
+    else p.render = buildRawMesh(brush, true);
+    return p;
+}
+
 } // namespace
 
 SceneBuilder::SceneBuilder(base::JobPool& pool, size_t cacheBudgetBytes) : pool_(pool), cache_(cacheBudgetBytes / 4 * 3), reliefCache_(cacheBudgetBytes / 4) {}
@@ -122,6 +140,11 @@ SceneBuilder::~SceneBuilder() {
     ++generation_;   // running jobs stop at their next step
     pending_.reset();
     idleCv_.wait(lock, [&] { return outstanding_ == 0; });
+}
+
+void SceneBuilder::setPreviewAfterMs(int ms) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    previewAfterMs_ = ms;
 }
 
 void SceneBuilder::setListener(Listener l) {
@@ -172,18 +195,20 @@ void SceneBuilder::submit(std::shared_ptr<const doc::DocumentVersion> version, c
         ++stats_.submits;
         if (shuttingDown_ || !version) return;
         mergeInto(sincePublish_, changes);
+        if (changes.all) preview_.clear();   // another document: nothing shown of the old one carries over
         if (outstanding_ > 0) {
-            // Jobs of the running build read the core::Document: they are cancelled, and the next build starts when the last one is out.
+            // Jobs of the running build read the core::Document: the next build starts when the last one is out.
             if (!pending_) pending_ = Pending{std::move(version), std::move(prefabs), changes, false};
             else {
                 pending_->version = std::move(version);
                 pending_->prefabs = std::move(prefabs);
                 mergeInto(pending_->changes, changes);
             }
-            ++generation_;
-            return;
+            if (changes.all || (current_ && current_->full)) ++generation_;   // cancelled; a small build finishes and is shown
+            previewLocked(changes, after);
+        } else {
+            startBuildLocked(Pending{std::move(version), std::move(prefabs), changes}, after);
         }
-        startBuildLocked(Pending{std::move(version), std::move(prefabs), changes}, after);
     }
     for (auto& f : after) f();
 }
@@ -267,6 +292,9 @@ void SceneBuilder::startBuildLocked(Pending p, std::vector<std::function<void()>
     doc::ChangeSet since = sinceBase_;
     mergeInto(since, p.changes);
     sinceBase_ = since;
+
+    build->full = since.all || !base_;
+    buildStart_ = Clock::now();
 
     // the affected set
     std::unordered_set<ObjectKey, ObjectKey::Hash> affected;
@@ -617,12 +645,7 @@ void SceneBuilder::publishLocked(const std::shared_ptr<Build>& build, bool compl
             }
         }
     }
-    snap->sincePrevious = std::move(sincePublish_);
-    sincePublish_ = doc::ChangeSet();
-    ++stats_.publishes;
-    if (!complete) ++stats_.partialPublishes;
     lastPublish_ = Clock::now();
-    published_ = snap;
     if (complete) {
         base_ = snap;
         baseIndex_ = build->index;
@@ -632,9 +655,74 @@ void SceneBuilder::publishLocked(const std::shared_ptr<Build>& build, bool compl
         for (const auto& [key, info] : *build->index) keys.insert(key);
         cache_.retain(keys);
     }
+    if (complete && !pending_) preview_.clear();   // everything shown is the newest version's
+    if (preview_.empty()) {
+        announceLocked(std::move(snap), afterUnlock);
+        return;
+    }
+    // some brushes have changed since what was just built: they stay as authored, so nothing dragged jumps back
+    std::unordered_set<ObjectKey, ObjectKey::Hash> newer;
+    if (pending_)
+        for (const auto& cb : pending_->changes.brushes)
+            if (cb.instance.empty()) newer.insert({"", cb.entityId, cb.brushId});
+    auto shown = std::make_shared<SceneSnapshot>(*snap);
+    for (const auto& [key, authored] : preview_) {
+        if (!authored) {
+            shown->objects.erase(key);
+            shown->complete = false;
+            continue;
+        }
+        const bool built = !newer.count(key) && (authored->additive ? build->reliefDone.count(key) : build->done.count(key)) != 0;
+        if (built) continue;
+        shown->objects[key] = *authored;
+        shown->complete = false;
+    }
+    announceLocked(std::move(shown), afterUnlock);
+}
+
+void SceneBuilder::previewLocked(const doc::ChangeSet& changes, std::vector<std::function<void()>>& afterUnlock) {
+    if (!published_ || !pending_ || changes.all || pending_->changes.all || sinceBase_.all) return;
+    const bool entering = preview_.empty();
+    if (entering && Clock::now() - buildStart_ < std::chrono::milliseconds(previewAfterMs_)) return;
+    bool any = false;
+    const auto add = [&](const std::vector<doc::ChangedBrush>& brushes) {
+        for (const auto& cb : brushes) {
+            if (!cb.instance.empty()) continue;   // prefab content follows with its expansion
+            const ObjectKey key{"", cb.entityId, cb.brushId};
+            preview_[key] = authoredProducts(*pending_->version, key);
+            any = true;
+        }
+    };
+    if (entering) {
+        add(sinceBase_.brushes);   // what the running build is still making
+        add(pending_->changes.brushes);
+    } else {
+        add(changes.brushes);
+    }
+    if (!any) return;
+    auto snap = std::make_shared<SceneSnapshot>(*published_);
+    snap->version = pending_->version->version;
+    snap->doc = pending_->version;
+    snap->complete = false;
+    for (const auto& [key, authored] : preview_) {
+        if (authored) snap->objects[key] = *authored;
+        else snap->objects.erase(key);
+    }
+    ++stats_.previews;
+    announceLocked(std::move(snap), afterUnlock);
+}
+
+// `snap` is not seen by any reader yet.
+void SceneBuilder::announceLocked(std::shared_ptr<SceneSnapshot> snap, std::vector<std::function<void()>>& afterUnlock) {
+    snap->sincePrevious = std::move(sincePublish_);
+    sincePublish_ = doc::ChangeSet();
+    ++stats_.publishes;
+    if (!snap->complete) ++stats_.partialPublishes;
+    published_ = snap;
     if (listener_) {
         Listener l = listener_;
-        afterUnlock.push_back([l, snap] { l(snap); });
+        std::shared_ptr<const SceneSnapshot> ready = std::move(snap);
+        afterUnlock.push_back([l, ready] { l(ready); });
     }
 }
 

@@ -224,7 +224,7 @@ void Picker::hitItem(const Item& item, const Ray& ray, const PickOptions& opts, 
         }
         return;
     }
-    if (p.additive && p.surfaces) return;   // fully carved away: nothing to click
+    if (p.additive && p.surfaces && !p.preview) return;   // fully carved away: nothing to click
 
     // a subtractive brush, or a brush whose pieces failed: the authored brush from the document
     const core::Brush* brush = nullptr;

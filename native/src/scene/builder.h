@@ -8,7 +8,12 @@
 // by an inputs hash in a DerivedCache, so undo / redo and moving a brush back hit the cache.
 // Which core::Document: the builder owns ONE core::Document and patches the changed entities into it from the change set (a structural change
 // -- an entity added or removed -- rebuilds it from the version); it is read only by the jobs, and only patched while none runs. A submit
-// while jobs run cancels them (they stop at their next step), waits for the last one and then starts the next build from the merged changes.
+// while jobs run is merged into the next build, which starts when the last job is out. A running build of a few changed brushes is left to
+// finish and publish (a drag submits every frame: cancelling each time would show nothing until the mouse rests); a build of everything is
+// cancelled (its jobs stop at their next step, the cache keeps what they made).
+// Preview: once a build has been running for setPreviewAfterMs() and newer changes arrive, a snapshot is published at once with the changed
+// brushes drawn as authored (ObjectProducts::preview), so what is dragged stays under the pointer however long the carving takes. They stay
+// authored until a build of the newest version has their products.
 // Thread: submit / snapshot / stats from any thread (the UI thread submits); jobs run on the pool; the publish listener is called on the
 // thread that finished the last job (post to the UI thread there).
 // Spec: 04_SCENE_AND_DERIVED.md §2 - §6, 08_MILESTONES.md T3.2, T3.3.
@@ -42,6 +47,7 @@ struct BuilderStats {
     uint64_t reliefHits = 0;      // relief served from the cache
     uint64_t publishes = 0;
     uint64_t partialPublishes = 0;
+    uint64_t previews = 0;        // snapshots published at submit time with the changed brushes as authored
 };
 
 class SceneBuilder {
@@ -70,6 +76,8 @@ public:
     std::vector<ObjectKey> lastAffected() const;
     // Called after every publish, on a worker thread.
     void setListener(Listener l);
+    // How long a build runs before newer changes are shown as authored brushes (default 24 ms; tests use 0).
+    void setPreviewAfterMs(int ms);
 
     // The textures' environment for relief (T3.3). Without one no relief is built. Setting an environment (or one with another revision) rebuilds the
     // relief of every object of the current version.
@@ -103,6 +111,8 @@ private:
     void jobFinished(const std::shared_ptr<Build>& build, size_t index, ObjectProducts products, bool abandoned);
     void reliefJobFinished(const std::shared_ptr<Build>& build, size_t index, std::shared_ptr<const ObjectGeometry> geometry, uint64_t hash, bool abandoned);
     void publishLocked(const std::shared_ptr<Build>& build, bool complete, std::vector<std::function<void()>>& afterUnlock);
+    void previewLocked(const doc::ChangeSet& changes, std::vector<std::function<void()>>& afterUnlock);
+    void announceLocked(std::shared_ptr<SceneSnapshot> snap, std::vector<std::function<void()>>& afterUnlock);
 
     base::JobPool& pool_;
     DerivedCache<ObjectKey, std::vector<core::LightSurface>, ObjectKey::Hash> cache_;
@@ -121,6 +131,10 @@ private:
     std::shared_ptr<Index> baseIndex_;             // index of base_
     doc::ChangeSet sinceBase_;                     // changes accumulated since base_ (the builds that were superseded included)
     doc::ChangeSet sincePublish_;                  // changes since the last publish of any kind (becomes snapshot.sincePrevious)
+    // The newest authored form of every brush changed while a slow build ran; nullopt = the brush is gone. Empty when not previewing.
+    std::unordered_map<ObjectKey, std::optional<ObjectProducts>, ObjectKey::Hash> preview_;
+    std::chrono::steady_clock::time_point buildStart_;
+    int previewAfterMs_ = 24;
     std::vector<ObjectKey> lastAffected_;
     Listener listener_;
     BuilderStats stats_;

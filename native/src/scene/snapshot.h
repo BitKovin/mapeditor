@@ -68,6 +68,7 @@ struct ObjectProducts {
     doc::Box bounds;                            // the brush's vertices (world space)
     uint64_t inputsHash = 0;                    // what the surfaces were made from (cache key)
     bool additive = false;                      // a solid brush (has surfaces); false for subtractive / editor-only
+    bool preview = false;                       // the authored brush standing in for products still being built: `surfaces` is empty
 };
 
 struct SceneSnapshot {

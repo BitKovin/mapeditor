@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <future>
+#include <mutex>
 
 #include "base/jobs.h"
 #include "base/log.h"
@@ -255,6 +257,87 @@ TEST_CASE("scene builder: rapid submits end on the last version") {
     CHECK(publishes.load() >= 1);
     CHECK(pieceCount(*snap) == core::collectSurfaces(doc::toCoreDocument(*v), {}).size());
     MESSAGE("builds " << b.stats().builds << " of " << b.stats().submits << " submits, abandoned jobs " << b.stats().abandoned);
+}
+
+TEST_CASE("scene builder: a drag under a slow build shows the authored brush at once and never jumps back (PG.1)") {
+    base::JobPool pool(1);
+    scene::SceneBuilder b(pool);
+    b.setPreviewAfterMs(0);
+    std::mutex m;
+    std::vector<std::shared_ptr<const scene::SceneSnapshot>> seen;
+    b.setListener([&](const std::shared_ptr<const scene::SceneSnapshot>& s) {
+        std::lock_guard<std::mutex> lock(m);
+        seen.push_back(s);
+    });
+    const auto v0 = fixture();
+    b.submit(v0, doc::allChanged(0, v0->version));
+    REQUIRE(b.waitIdle());
+    pool.waitIdle();
+
+    // the only worker is held: the build of the first move stays running while the drag goes on
+    std::promise<void> release;
+    std::shared_future<void> gate = release.get_future().share();
+    pool.submit([gate] { gate.wait(); }, 10);
+
+    const ObjectKey wall = key("e_world", "wall");
+    auto v = v0;
+    for (int i = 1; i <= 3; ++i) {
+        const auto next = moveBrush(v, "e_world", "wall", {10, 0, 0});
+        b.submit(next, doc::diff(*v, *next));
+        v = next;
+        if (i == 1) continue;   // the first move is what the held build makes
+        const auto s = b.snapshot();
+        CHECK(s->version == v->version);
+        CHECK_FALSE(s->complete);
+        CHECK(s->objects.at(wall).preview);
+        CHECK(s->objects.at(wall).bounds.mn.x == 10.0 * i);
+        CHECK(s->objects.at(wall).raw);
+    }
+    CHECK(b.stats().previews == 2);
+
+    size_t during = 0;
+    {
+        std::lock_guard<std::mutex> lock(m);
+        during = seen.size();
+    }
+    release.set_value();
+    REQUIRE(b.waitIdle());
+    const auto last = b.snapshot();
+    CHECK(last->complete);
+    CHECK(last->version == v->version);
+    CHECK_FALSE(last->objects.at(wall).preview);
+    CHECK(last->objects.at(wall).bounds.mn.x == 30);
+    CHECK(pieceCount(*last) == core::collectSurfaces(doc::toCoreDocument(*v), {}).size());
+    CHECK(b.stats().abandoned == 0);   // the build under way was finished, not thrown away
+    std::lock_guard<std::mutex> lock(m);
+    for (size_t i = during; i < seen.size(); ++i) CHECK(seen[i]->objects.at(wall).bounds.mn.x == 30);
+}
+
+TEST_CASE("scene builder: a brush removed while a slow build runs leaves the picture at once") {
+    base::JobPool pool(1);
+    scene::SceneBuilder b(pool);
+    b.setPreviewAfterMs(0);
+    const auto v0 = fixture();
+    b.submit(v0, doc::allChanged(0, v0->version));
+    REQUIRE(b.waitIdle());
+    pool.waitIdle();
+
+    std::promise<void> release;
+    std::shared_future<void> gate = release.get_future().share();
+    pool.submit([gate] { gate.wait(); }, 10);
+    const auto v1 = moveBrush(v0, "e_world", "far", {1, 0, 0});
+    b.submit(v1, doc::diff(*v0, *v1));
+    doc::VersionEditor ed(v1);
+    REQUIRE(ed.removeBrush("e_world", "far"));
+    const auto v2 = ed.finish();
+    REQUIRE(v2);
+    b.submit(v2, doc::diff(*v1, *v2));
+    CHECK(b.snapshot()->objects.count(key("e_world", "far")) == 0);
+    release.set_value();
+    REQUIRE(b.waitIdle());
+    CHECK(b.snapshot()->complete);
+    CHECK(b.snapshot()->objects.count(key("e_world", "far")) == 0);
+    CHECK(b.snapshot()->objects.size() == 3);
 }
 
 TEST_CASE("scene builder: destroying it while jobs run is clean") {
