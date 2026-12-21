@@ -42,6 +42,9 @@ double heightFor(double raw, const Rect& rect, bool cube, double step);
 
 constexpr double kMinSize = 1e-4;
 
+// DX.3: where a click would land: a small 3D cross at `at`, and with `cell` > 0 the grid cell (side `cell`) around it in the plane. Line pairs, x y z.
+std::vector<float> snapMarkerLines(const Vec3& at, const DrawPlane& plane, double size, double cell);
+
 // An oriented box brush: the rectangle extruded `height` along the plane normal. nullopt when degenerate.
 std::optional<core::Brush> buildBrush(const std::string& id, const DrawPlane& plane, const Rect& rect, double height, const std::string& texture = "dev/grey");
 // Line endpoints (x y z, two points a line) previewing the rectangle, or the whole box once `height` is set.

@@ -240,3 +240,18 @@ TEST_CASE("shapes: too thin or an impossible arch is refused with a reason") {
     CHECK_FALSE(arch.ok());
     CHECK(arch.brushes.empty());
 }
+
+TEST_CASE("box: the snap marker is a cross at the point, with the grid cell around it when asked (DX.3)") {
+    const tools::DrawPlane plane = tools::planeThrough({0, 0, 0}, {0, 1, 0});
+    const std::vector<float> cross = tools::snapMarkerLines({1, 2, 3}, plane, 0.5, 0);
+    REQUIRE(cross.size() == 3 * 2 * 3);
+    CHECK(cross[0] == doctest::Approx(0.5f));
+    CHECK(cross[3] == doctest::Approx(1.5f));
+    const std::vector<float> celled = tools::snapMarkerLines({1, 2, 3}, plane, 0.5, 2);
+    REQUIRE(celled.size() == 7 * 2 * 3);
+    for (size_t i = cross.size(); i < celled.size(); i += 3) {   // the square lies in the plane, its corners one half cell from the point
+        CHECK(celled[i + 1] == doctest::Approx(2.0f));
+        CHECK(std::abs(celled[i] - 1.0f) == doctest::Approx(1.0f));
+        CHECK(std::abs(celled[i + 2] - 3.0f) == doctest::Approx(1.0f));
+    }
+}

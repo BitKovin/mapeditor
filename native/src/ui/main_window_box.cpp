@@ -43,6 +43,7 @@ void MainWindow::setTool(Tool tool) {
     if (tool != Tool::Box) cancelBox();
     if ((tool == Tool::Box || tool == Tool::Decal) && meshMode()) leaveMeshMode();   // drawing a new solid ends the mesh editing of the brush
     tool_ = tool;
+    snapMarker_.reset();
     updateAltHover(nullptr, std::nullopt, false);   // the preview belongs to the select tool
     refreshGizmos();
     emit toolChanged();
@@ -490,7 +491,43 @@ bool MainWindow::commitExtrude(const BoxDrawing& d) {
 }
 
 void MainWindow::updateBoxPreview() {
-    for (size_t i = 0; i < panels_.size(); ++i) refreshGizmo(i);
+    for (size_t i = 0; i < panels_.size(); ++i) {
+        refreshGizmo(i);
+        refreshSizeLabels(i);   // DX.3: the dimensions of the box being drawn
+    }
+}
+
+bool MainWindow::snapMarkerWanted() const {
+    if (clip_) return !clip_->drag;
+    return !box_ && !transform_ && (tool_ == Tool::Box || tool_ == Tool::Decal);
+}
+
+void MainWindow::updateSnapMarker(size_t index, QPointF p) {
+    const bool had = snapMarker_.has_value();
+    snapMarker_.reset();
+    render::ViewportWindow* vp = index < panels_.size() ? panels_[index].window : nullptr;
+    if (vp && document_ && snapMarkerWanted()) {
+        const render::Ray ray = rayAt(vp->currentView(), vp->size(), p);
+        const double step = render::snapStep(vp->rig().settings());
+        std::optional<render::Vec3> at;
+        tools::DrawPlane plane = tools::fallbackPlane(ray);
+        double cell = 0;   // the grid cell is outlined in the 2D views
+        if (clip_) {
+            if (const auto q = clipperPointUnder(vp, p)) at = render::Vec3{static_cast<float>(q->x), static_cast<float>(q->y), static_cast<float>(q->z)};
+        } else {
+            std::optional<render::PickHit> hit;
+            if (picker_) hit = picker_->pick(ray, pickOptions());
+            if (tool_ == Tool::Decal) {   // a decal goes exactly where the surface is clicked
+                if (hit && !hit->brushId.empty()) at = hit->point;
+            } else {
+                if (hit) plane = tools::planeThrough(hit->point, hit->normal);
+                at = tools::snapToPlane(hit ? hit->point : tools::rayPlane(ray, plane).value_or(plane.origin), plane, step);
+                if (render::isOrthoMode(vp->rig().mode())) cell = step;
+            }
+        }
+        if (at) snapMarker_ = SnapMarker{index, tools::snapMarkerLines(*at, plane, 0.015 * std::max(0.5, static_cast<double>(vp->rig().active().distanceTo(*at))), cell)};
+    }
+    if (had || snapMarker_) refreshGizmos();
 }
 
 } // namespace native::ui

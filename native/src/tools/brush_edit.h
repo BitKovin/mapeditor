@@ -4,6 +4,7 @@
 // Thread: any (pure). Spec: 08_MILESTONES.md M11 item 2 (T11.2b).
 #pragma once
 
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -34,6 +35,8 @@ std::vector<SelectedBrush> selectedBrushes(const doc::DocumentVersion& doc, cons
 
 // Clipper: keeps the back side of `pl`, the front, or both (the second piece becomes a new brush of the same entity). Concave brushes and brushes the plane misses are left alone.
 BrushEdit clipSelection(const std::shared_ptr<const doc::DocumentVersion>& base, const std::vector<doc::SelRef>& sels, const Plane& pl, Keep keep);
+// DX.3: the edges of the pieces the clipper keeps with Enter (the back side), of the brushes the plane really cuts. Empty when it cuts nothing.
+std::vector<std::array<core::Vec3, 2>> clipKeptEdges(const std::shared_ptr<const doc::DocumentVersion>& base, const std::vector<doc::SelRef>& sels, const Plane& pl);
 // Make Hollow: each selected convex brush becomes wall brushes `t` thick (the first keeps the brush's id).
 BrushEdit hollowSelection(const std::shared_ptr<const doc::DocumentVersion>& base, const std::vector<doc::SelRef>& sels, double t);
 // Merge: the selected brushes become one convex brush, only when that adds no space the brushes did not fill. The first brush keeps its id and entity and is selected.

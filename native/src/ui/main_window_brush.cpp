@@ -141,6 +141,7 @@ bool MainWindow::startClipper() {
 void MainWindow::stopClipper(const QString& message) {
     if (!clip_) return;
     clip_.reset();
+    snapMarker_.reset();
     emit toolLineChanged();
     if (!message.isEmpty()) statusBar()->showMessage(message, 3000);
     setContextsFor(activeViewport());
@@ -232,27 +233,36 @@ bool MainWindow::clipperMouse(size_t index, const actions::InputEvent& e) {
         clip_->drag = *grab;
         return true;
     }
+    const std::optional<core::Vec3> p = clipperPointUnder(vp, QPointF(e.x, e.y));
+    if (!p) {
+        statusBar()->showMessage(QStringLiteral("Clipper: click on a surface or the ground"), 4000);
+        return true;
+    }
+    addClipperPoint(*p, ray.dir);
+    return true;
+}
+
+// Where a clipper click at `p` puts a point: on the surface (or the ground) in a 3D view, in the plane through the selection's centre in a 2D one; snapped.
+std::optional<core::Vec3> MainWindow::clipperPointUnder(render::ViewportWindow* vp, QPointF at) const {
+    if (!vp || !document_) return std::nullopt;
+    const render::Ray ray = rayAt(vp->currentView(), vp->size(), at);
     std::optional<core::Vec3> p;
-    if (ortho) {   // the point lies in the plane through the selection's centre
+    if (render::isOrthoMode(vp->rig().mode())) {
         core::Vec3 lo{1e300, 1e300, 1e300}, hi{-1e300, -1e300, -1e300};
         for (const tools::SelectedBrush& sb : tools::selectedBrushes(*document_, selection_->items()))
             for (const core::Vec3& v : sb.brush().vertices) {
                 lo = {std::min(lo.x, v.x), std::min(lo.y, v.y), std::min(lo.z, v.z)};
                 hi = {std::max(hi.x, v.x), std::max(hi.y, v.y), std::max(hi.z, v.z)};
             }
-        p = tools::rayPlaneHit(ray, (lo + hi) * 0.5, toCore(forward));
+        p = tools::rayPlaneHit(ray, (lo + hi) * 0.5, toCore(vp->rig().active().basis().forward));
     } else {
         std::optional<render::PickHit> hit;
         if (picker_) hit = picker_->pick(ray, pickOptions());
         if (hit) p = toCore(hit->point);
         else if (std::abs(ray.dir.y) > 1e-6 && -ray.origin.y / ray.dir.y > 0) p = toCore(ray.origin) + toCore(ray.dir) * (-ray.origin.y / ray.dir.y);   // the ground
     }
-    if (!p) {
-        statusBar()->showMessage(QStringLiteral("Clipper: click on a surface or the ground"), 4000);
-        return true;
-    }
-    addClipperPoint(tools::snapPoint(*p, step), ray.dir);
-    return true;
+    if (p) p = tools::snapPoint(*p, render::snapStep(vp->rig().settings()));
+    return p;
 }
 
 std::vector<render::LineVertex> MainWindow::clipperLines(size_t index) const {
@@ -271,6 +281,10 @@ std::vector<render::LineVertex> MainWindow::clipperLines(size_t index) const {
     }
     for (size_t i = 0; i + 1 < pts.size(); ++i) seg(pts[i], pts[i + 1]);
     if (pts.size() == 3) seg(pts[2], pts[0]);
+    if (const auto pl = clipperPlane()) {   // what Enter keeps, outlined
+        const uint32_t kept = render::packColor(0.35f, 1.0f, 0.45f, 1.0f);
+        for (const auto& edge : tools::clipKeptEdges(document_, selection_->items(), *pl)) addLine(out, edge[0], edge[1], kept);
+    }
     if (const auto pl = clipperPlane()) {   // a quad on the plane around the selection, and an arrow to the side that is CUT AWAY with Enter
         core::Vec3 lo{1e300, 1e300, 1e300}, hi{-1e300, -1e300, -1e300};
         for (const tools::SelectedBrush& sb : tools::selectedBrushes(*document_, selection_->items()))

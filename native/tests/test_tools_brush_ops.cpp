@@ -7,6 +7,9 @@
 #include <set>
 
 #include "render/camera.h"
+#include "doc/edit.h"
+#include "doc/io.h"
+#include "tools/brush_edit.h"
 #include "tools/brush_ops.h"
 #include "tools/face_drag.h"
 #include "tools/mesh/ops.h"
@@ -414,4 +417,24 @@ TEST_CASE("clipper points: ray / plane, snapping, picking, clashes, depth axis")
     CHECK(tools::depthAxis(Vec3{0, -1, 0}) == 1);
     CHECK(tools::depthAxis(Vec3{-1, 0, 0}) == 0);
     CHECK(tools::depthAxis(std::nullopt) == -1);
+}
+
+TEST_CASE("clipper preview: the edges of what Enter keeps, only for brushes the plane cuts (DX.3)") {
+    const doc::LoadResult loaded = doc::loadDocumentText(R"({"schemaVersion": "0.2", "entities": []})");
+    REQUIRE(loaded.version);
+    doc::VersionEditor ed(loaded.version);
+    core::Entity world;
+    world.id = "w";
+    world.classname = "worldspawn";
+    world.brushes.push_back(Brush::makeBox("cut", {0, 0, 0}, {4, 4, 4}));
+    world.brushes.push_back(Brush::makeBox("far", {10, 0, 0}, {12, 4, 4}));
+    REQUIRE(ed.addEntity(world));
+    const auto version = ed.finish();
+    REQUIRE(version);
+    const std::vector<doc::SelRef> both{doc::SelRef::brush("w", "cut"), doc::SelRef::brush("w", "far")};
+    const auto edges = tools::clipKeptEdges(version, both, Plane{{1, 0, 0}, 1});   // keeps x <= 1
+    CHECK(edges.size() == 24);   // the six faces of the kept piece; the brush the plane misses adds nothing
+    for (const auto& e : edges)
+        for (const Vec3& v : e) CHECK(v.x <= 1.0 + 1e-9);
+    CHECK(tools::clipKeptEdges(version, both, Plane{{1, 0, 0}, 100}).empty());
 }

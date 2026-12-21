@@ -520,6 +520,11 @@ void MainWindow::leaveOrigin() {
 
 std::vector<render::LineVertex> MainWindow::gizmoLinesFor(size_t index) {
     std::vector<render::LineVertex> lines = gizmoLinesOnly(index);
+    if (snapMarker_ && snapMarker_->panel == index && snapMarkerWanted()) {   // DX.3
+        const uint32_t color = render::packColor(0.45f, 0.85f, 1.0f, 1.0f);
+        const std::vector<float>& flat = snapMarker_->lines;
+        for (size_t i = 0; i + 2 < flat.size(); i += 3) lines.push_back({{flat[i], flat[i + 1], flat[i + 2]}, color});
+    }
     if (meshMode() && !box_) {   // the vertex markers of mesh mode are drawn with the gizmo
         const std::vector<render::LineVertex> verts = meshVertexLines(index);
         lines.insert(lines.end(), verts.begin(), verts.end());

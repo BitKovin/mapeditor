@@ -79,6 +79,22 @@ BrushEdit clipSelection(const Base& base, const std::vector<SelRef>& sels, const
     return r;
 }
 
+std::vector<std::array<core::Vec3, 2>> clipKeptEdges(const Base& base, const std::vector<SelRef>& sels, const Plane& pl) {
+    std::vector<std::array<core::Vec3, 2>> out;
+    const BrushEdit r = clipSelection(base, sels, pl, Keep::Back);
+    if (!r.ok()) return out;
+    for (const SelectedBrush& t : selectedBrushes(*base, sels)) {
+        const int ei = r.version->findEntity(t.entityId);
+        const int bi = r.version->findBrush(t.entityId, t.brush().id);
+        if (ei < 0 || bi < 0) continue;
+        const core::Brush& b = r.version->entities[static_cast<size_t>(ei)]->brushes[static_cast<size_t>(bi)]->brush;
+        if (sameVertices(b, t.brush())) continue;   // not cut: its own outline says enough
+        for (const core::BrushFace& f : b.faces)
+            for (size_t i = 0; i < f.loop.size(); ++i) out.push_back({b.vertices[f.loop[i]], b.vertices[f.loop[(i + 1) % f.loop.size()]]});
+    }
+    return out;
+}
+
 BrushEdit hollowSelection(const Base& base, const std::vector<SelRef>& sels, double t) {
     if (!base) return refused("no document");
     const std::vector<SelectedBrush> targets = selectedBrushes(*base, sels);

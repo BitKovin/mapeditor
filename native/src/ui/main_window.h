@@ -1231,6 +1231,15 @@ private:
         std::optional<size_t> drag;   // the point being dragged with the left button
     };
     std::optional<ClipState> clip_;
+    // DX.3: where a click of the Box / Decal tool or the clipper would land, shown under the pointer.
+    struct SnapMarker {
+        size_t panel = 0;
+        std::vector<float> lines;
+    };
+    std::optional<SnapMarker> snapMarker_;
+    bool snapMarkerWanted() const;
+    void updateSnapMarker(size_t panelIndex, QPointF p);
+    std::optional<core::Vec3> clipperPointUnder(render::ViewportWindow* vp, QPointF p) const;
     struct MeasureState {
         std::vector<core::Vec3> pts;
         std::optional<core::Vec3> hover;

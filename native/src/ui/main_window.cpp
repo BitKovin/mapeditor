@@ -659,7 +659,10 @@ bool MainWindow::routeViewportEvent(size_t index, QEvent* e, QPointF delta) {
         if (index < panels_.size() && panels_[index].window) {   // DX.1: the cursor follows what a click here will do
             const auto* me = static_cast<const QMouseEvent*>(e);
             refreshCursor(panels_[index].window, QPointF(me->position()));
-            if (e->type() == QEvent::MouseMove && !router_.holding()) updatePointerCoords(index, QPointF(me->position()));
+            if (e->type() == QEvent::MouseMove && !router_.holding()) {
+                updatePointerCoords(index, QPointF(me->position()));
+                updateSnapMarker(index, QPointF(me->position()));
+            }
         }
     }
     return handled;
@@ -850,7 +853,9 @@ std::vector<render::TextItem> MainWindow::sizeLabelsFor(size_t index) {
     const render::ViewportSettings& st = vp->rig().settings();
     const double dpr = vp->devicePixelRatio();
     const double W = vp->size().width() * dpr, H = vp->size().height() * dpr;
-    if (st.showSizes && document_ && selection_ && !selection_->items().empty() && W >= 1 && H >= 1) {
+    // DX.3: while a box (or shape) is drawn, its own dimensions instead of the selection's
+    const bool drawing = box_ && box_->viewport == vp && box_->faces.empty() && (box_->phase == BoxDrawing::Phase::Rect || box_->phase == BoxDrawing::Phase::Height);
+    if (st.showSizes && document_ && selection_ && (drawing || !selection_->items().empty()) && W >= 1 && H >= 1) {
         const render::ViewState view = vp->currentView();
         const render::Mat4 inv = render::mat4Invert(view.viewProj);
         const auto project = [&](const scene::V3& p) -> std::optional<scene::ScreenPoint> {
@@ -868,7 +873,18 @@ std::vector<render::TextItem> MainWindow::sizeLabelsFor(size_t index) {
         };
         std::vector<scene::SizeLabel> labels;
         const std::vector<doc::SelRef>& sel = selection_->items();
-        if (sel.size() == 1 && sel[0].isFace() && sel[0].instancePath.empty()) {
+        if (drawing) {
+            scene::V3 mn{1e300, 1e300, 1e300}, mx{-1e300, -1e300, -1e300};
+            for (const render::LineVertex& q : boxPreviewLines(index))
+                for (size_t k = 0; k < 3; ++k) {
+                    mn[k] = std::min(mn[k], static_cast<double>(q.pos[k]));
+                    mx[k] = std::max(mx[k], static_cast<double>(q.pos[k]));
+                }
+            const int skip = view.perspective ? -1 : (view.gridPlane == 0 ? 1 : (view.gridPlane == 1 ? 2 : 0));
+            if (mn[0] <= mx[0])
+                for (scene::SizeLabel& l : scene::boxSizeLabels(mn, mx, project, mpp, skip))
+                    if (l.text != scene::fmtSize(0)) labels.push_back(std::move(l));
+        } else if (sel.size() == 1 && sel[0].isFace() && sel[0].instancePath.empty()) {
             const int bi = document_->findBrush(sel[0].entityId, sel[0].brushId);
             const int ei = document_->findEntity(sel[0].entityId);
             if (bi >= 0 && ei >= 0) {

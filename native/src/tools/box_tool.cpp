@@ -88,6 +88,26 @@ std::optional<core::Brush> buildBrush(const std::string& id, const DrawPlane& pl
     return brush;
 }
 
+std::vector<float> snapMarkerLines(const Vec3& at, const DrawPlane& plane, double size, double cell) {
+    std::vector<float> out;
+    const auto line = [&out](const Vec3& a, const Vec3& b) {
+        for (const Vec3* q : {&a, &b}) {
+            out.push_back(static_cast<float>(q->x));
+            out.push_back(static_cast<float>(q->y));
+            out.push_back(static_cast<float>(q->z));
+        }
+    };
+    line({at.x - size, at.y, at.z}, {at.x + size, at.y, at.z});
+    line({at.x, at.y - size, at.z}, {at.x, at.y + size, at.z});
+    line({at.x, at.y, at.z - size}, {at.x, at.y, at.z + size});
+    if (cell > 0) {
+        const Vec3 u = plane.u * (cell / 2), v = plane.v * (cell / 2);
+        const Vec3 q[4] = {at - u - v, at + u - v, at + u + v, at - u + v};
+        for (int i = 0; i < 4; ++i) line(q[i], q[(i + 1) % 4]);
+    }
+    return out;
+}
+
 std::vector<float> previewLines(const DrawPlane& plane, const Rect& rect, std::optional<double> height) {
     const auto brush = buildBrush("p", plane, rect, height.value_or(1e-3));
     std::vector<float> out;
