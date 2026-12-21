@@ -56,6 +56,14 @@ ViewportHeader::ViewportHeader(MainWindow& window, size_t index, QWidget* parent
     row->addWidget(render_);
     row->addWidget(show_);
     row->addStretch(1);
+    frame_ = new QToolButton(this);
+    frame_->setObjectName(QStringLiteral("viewportHeader:frame"));
+    frame_->setToolTip(QStringLiteral("Frame the selection, or the whole map when nothing is selected (` and End)"));
+    connect(frame_, &QToolButton::clicked, this, [this] {
+        win_.setActiveViewport(index_);
+        win_.frameItems(!win_.selection().empty());
+    });
+    row->addWidget(frame_);
     maximise_ = new QToolButton(this);
     maximise_->setObjectName(QStringLiteral("viewportHeader:maximise"));
     maximise_->setCheckable(true);
@@ -112,6 +120,7 @@ void ViewportHeader::refresh() {
 void ViewportHeader::refreshIcons() {
     if (!maximise_ || !float_) return;
     maximise_->setIcon(icon("maximize"));
+    if (frame_) frame_->setIcon(icon("frame"));
     float_->setIcon(icon("popout"));
 }
 

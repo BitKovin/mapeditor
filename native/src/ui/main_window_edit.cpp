@@ -558,4 +558,10 @@ void MainWindow::setHideRules(const std::vector<tools::HideRule>& rules) {
     emit hiddenChanged();
 }
 
+void MainWindow::saveLayoutPresetWithDialog() {
+    bool ok = false;
+    const QString name = QInputDialog::getText(this, QStringLiteral("Save layout preset"), QStringLiteral("Name"), QLineEdit::Normal, QString(), &ok).trimmed();
+    if (ok && !name.isEmpty()) saveLayoutPreset(name.toStdString());
+}
+
 } // namespace native::ui

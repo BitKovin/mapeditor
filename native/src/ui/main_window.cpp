@@ -481,6 +481,10 @@ std::vector<MainWindow::SavedViewport> MainWindow::captureViewports() const {
 void MainWindow::setLayoutPreset(LayoutPreset preset) {
     if (!services_.renderThread || !services_.vulkanInstance) return;
     if (preset == preset_ && !panels_.empty()) return;
+    rebuildLayout(preset);
+}
+
+void MainWindow::rebuildLayout(LayoutPreset preset) {
     if (maximised_ >= 0) toggleMaximizeViewport(static_cast<size_t>(maximised_));   // all docks back before the layout is rebuilt
     const std::vector<SavedViewport> saved = captureViewports();
     dockManager_->removeDockWidget(statsDock_);

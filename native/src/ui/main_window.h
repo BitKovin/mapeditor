@@ -355,6 +355,13 @@ public:
 
     // Writes the layout to the QSettings of the services (also done when the window closes and shortly after every change).
     void saveLayout();
+    // Named layout presets (PG.14): the number of viewports and the arrangement of the docks, kept in the settings. Without settings nothing is kept.
+    std::vector<std::string> layoutPresets() const;
+    bool saveLayoutPreset(const std::string& name);
+    bool applyLayoutPreset(const std::string& name);
+    bool deleteLayoutPreset(const std::string& name);
+    void resetLayout();                        // the default arrangement for the current number of viewports
+    void saveLayoutPresetWithDialog();
 
     // ---- scene (T3.4) ----
     // The builder has nothing to do, the render thread holds every object and every requested texture is loaded (screenshots, tests).
@@ -912,6 +919,7 @@ private:
     };
     void buildViewports(LayoutPreset preset, const std::vector<SavedViewport>& saved);
     void destroyViewports();
+    void rebuildLayout(LayoutPreset preset);   // every dock back to the default arrangement
     std::vector<SavedViewport> captureViewports() const;
     void loadKeymap();
     UiEnv currentUiEnv() const;

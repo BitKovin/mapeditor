@@ -43,6 +43,7 @@ const Def kDefs[] = {
     {"layout4", R"(<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M3 12h18"/>)"},
     {"play", R"(<path d="M6 3 20 12 6 21z"/>)"},
     {"search", R"(<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>)"},
+    {"frame", R"(<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/>)"},
     {"maximize", R"(<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>)"},
     {"popout", R"(<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>)"},
     {"eye", R"(<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>)"},

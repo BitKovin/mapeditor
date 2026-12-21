@@ -911,6 +911,56 @@ void registerAppActions(actions::Registry& r) {
     }
     {
         ActionDef d;
+        d.id = "view.layout_save";
+        d.label = "Save layout preset...";
+        d.category = "View";
+        d.description = "Keeps the number of viewports and the arrangement of the panels under a name.";
+        d.menu = "&View/&Layout";
+        d.menuSeparatorBefore = true;
+        d.enabled = [](const ActionEnv& env, const json&) { auto* u = env.as<UiEnv>(); return u && u->window && u->window->settings(); };
+        d.run = [](ActionEnv& env, const Invocation&) { if (auto* u = env.as<UiEnv>(); u && u->window) u->window->saveLayoutPresetWithDialog(); };
+        add(r, std::move(d));
+    }
+    {
+        ActionDef d;
+        d.id = "view.layout_reset";
+        d.label = "Reset layout";
+        d.category = "View";
+        d.description = "Puts every panel back where it is by default.";
+        d.menu = "&View/&Layout";
+        d.enabled = [](const ActionEnv& env, const json&) { auto* u = env.as<UiEnv>(); return u && u->window && u->window->canLayout(); };
+        d.run = [](ActionEnv& env, const Invocation&) { if (auto* u = env.as<UiEnv>(); u && u->window) u->window->resetLayout(); };
+        add(r, std::move(d));
+    }
+    for (const bool remove : {false, true}) {
+        ActionDef d;
+        d.id = remove ? "view.layout_delete" : "view.layout_apply";
+        d.label = remove ? "Delete layout preset" : "Layout preset";
+        d.category = "View";
+        d.description = remove ? "Removes a saved layout preset." : "Switches to a saved layout preset.";
+        d.menu = remove ? "&View/&Delete layout preset" : "&View/Layout &presets";
+        d.params = {{"name", ""}};
+        d.enabled = [](const ActionEnv& env, const json& p) {
+            auto* u = env.as<UiEnv>();
+            return u && u->window && !p.value("name", std::string()).empty();
+        };
+        d.dynamicVariants = [](const ActionEnv& env) {
+            std::vector<actions::MenuVariant> v;
+            if (auto* u = env.as<UiEnv>(); u && u->window)
+                for (const std::string& name : u->window->layoutPresets()) v.push_back({name, {{"name", name}}});
+            return v;
+        };
+        d.run = [remove](ActionEnv& env, const Invocation& inv) {
+            auto* u = env.as<UiEnv>();
+            if (!u || !u->window) return;
+            const std::string name = inv.params.value("name", std::string());
+            if (remove) u->window->deleteLayoutPreset(name);
+            else u->window->applyLayoutPreset(name);
+        };
+        add(r, std::move(d));
+    }
+    {
+        ActionDef d;
         d.id = "camera.mode";
         d.label = "Camera mode";
         d.category = "Camera";
