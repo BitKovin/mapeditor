@@ -53,4 +53,8 @@ std::vector<FaceRef> uvGroup(const doc::DocumentVersion& doc, const FaceRef& pri
 BrushEdit uvEditGroup(const std::shared_ptr<const doc::DocumentVersion>& base, const FaceRef& primary, const std::vector<FaceRef>& group, const Projection& changed,
                       const InfoFn& info);
 
+/// Auto-UV around the vertical axis through the middle of the target faces: cylindrical (u around, v down; floors and ceilings are left alone) or spherical
+/// (u around, v from the top pole to the bottom one). The texture goes round a whole number of times, so the seam closes; the repeat size follows the first face's scale.
+BrushEdit wrapTexture(const std::shared_ptr<const doc::DocumentVersion>& base, const std::vector<doc::SelRef>& sels, bool sphere, const InfoFn& info);
+
 } // namespace native::tools::tex

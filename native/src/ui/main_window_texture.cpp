@@ -9,6 +9,7 @@
 #include "doc/selection.h"
 #include "render/viewport_window.h"
 #include "tools/texturing/face_edit.h"
+#include "tools/texturing/uv_manip.h"
 #include "ui/main_window.h"
 #include "tools/texture_usage.h"
 #include "ui/texture_usage_dialog.h"
@@ -217,6 +218,7 @@ bool MainWindow::textureCommand(const std::string& op, const json& params) {
     }
     if (op == "ortho")
         return applyBrushEdit(tex::editProjection(document_, sels, "Project ortho", [](const tex::Projection& p, const core::Brush& b, const core::BrushFace& f) { return tex::projectOrtho(b, f, p); }, info));
+    if (op == "cylinder" || op == "sphere") return applyBrushEdit(tex::wrapTexture(document_, sels, op == "sphere", info));
     if (op == "axial")
         return applyBrushEdit(tex::editProjection(document_, sels, "Project axial", [](const tex::Projection& p, const core::Brush&, const core::BrushFace&) { return tex::projectAxial(p); }, info));
     if (op == "cam") {

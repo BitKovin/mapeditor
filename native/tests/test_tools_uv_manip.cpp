@@ -117,3 +117,36 @@ TEST_CASE("uv manip: dragging shifts, turns and stretches the texture with the p
     const tex::Projection mp = tex::uvDrag(*mplane, *box, {tex::UvGrabKind::Rotate}, east, north, {});
     CHECK(sameTexel(tex::uvAt(*mplane, mp, north), tex::uvAt(*mplane, mplane->projection, east)));
 }
+
+TEST_CASE("uv manip: cylindrical wrap goes round a whole number of times with no break at the corners, and leaves the caps alone") {
+    const auto doc = floorDoc();
+    const std::vector<doc::SelRef> sels{doc::SelRef::brush("w", "a")};
+    const tools::BrushEdit e = tex::wrapTexture(doc, sels, false, kInfo);
+    REQUIRE(e.version);
+    const core::Brush* b = tex::findBrushOf(*e.version, {"w", "a", 0});
+    REQUIRE(b);
+    // the four side faces: at a shared upright edge the two drawn texels differ by whole repeats at most
+    std::vector<tex::FaceRef> sides;
+    for (const core::BrushFace& f : b->faces)
+        if (std::fabs(b->faceNormal(f).y) < 0.5) sides.push_back({"w", "a", f.id});
+    REQUIRE(sides.size() == 4);
+    size_t joints = 0;
+    for (const tex::V3 edge : {tex::V3{0, 0.5, 0}, tex::V3{4, 0.5, 0}, tex::V3{0, 0.5, 4}, tex::V3{4, 0.5, 4}}) {
+        std::vector<tex::V2> at;
+        for (const tex::FaceRef& f : sides) {
+            const core::BrushFace* face = tex::findFace(*e.version, f);
+            const tex::V3 n = tp::faceNormalOf(*b, *face);
+            const core::Vec3 corner = b->vertices[face->loop.front()];
+            if (std::fabs(n[0] * (edge[0] - corner.x) + n[2] * (edge[2] - corner.z)) < 1e-6) at.push_back(drawnUv(*e.version, f, edge));
+        }
+        REQUIRE(at.size() == 2);
+        const double du = at[0][0] - at[1][0], dv = at[0][1] - at[1][1];
+        CHECK(std::fabs(du - std::round(du)) < 1e-6);
+        CHECK(std::fabs(dv) < 1e-6);
+        ++joints;
+    }
+    CHECK(joints == 4);
+    const tex::FaceRef cap = top(*doc, "a");
+    CHECK(tex::findFace(*e.version, cap)->uvs.size() == tex::findFace(*doc, cap)->uvs.size());
+    CHECK(tex::wrapTexture(doc, sels, true, kInfo).version);
+}

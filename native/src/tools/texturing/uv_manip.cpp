@@ -270,4 +270,63 @@ BrushEdit uvEditGroup(const std::shared_ptr<const doc::DocumentVersion>& base, c
     });
 }
 
+BrushEdit wrapTexture(const std::shared_ptr<const doc::DocumentVersion>& base, const std::vector<doc::SelRef>& sels, bool sphere, const InfoFn& info) {
+    if (!base) return {};
+    constexpr double kTau = 6.283185307179586;
+    const std::vector<FaceRef> targets = faceTargets(*base, sels);
+    V3 lo{1e300, 1e300, 1e300}, hi{-1e300, -1e300, -1e300};
+    std::vector<V3> all;
+    Projection first;
+    bool haveFirst = false;
+    for (const FaceRef& ref : targets) {
+        const core::Brush* brush = findBrushOf(*base, ref);
+        const core::BrushFace* face = findFace(*base, ref);
+        if (!brush || !face) continue;
+        if (!haveFirst) first = projectionOfFace(*face, info), haveFirst = true;
+        for (const V3& p : corners(*brush, *face)) {
+            all.push_back(p);
+            for (size_t k = 0; k < 3; ++k) lo[k] = std::min(lo[k], p[k]), hi[k] = std::max(hi[k], p[k]);
+        }
+    }
+    if (all.empty()) return {};
+    const V3 mid{(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2};
+    double radius = 0;
+    for (const V3& p : all)
+        radius += sphere ? std::sqrt(dot(sub(p, mid), sub(p, mid))) : std::hypot(p[0] - mid[0], p[2] - mid[2]);
+    radius /= static_cast<double>(all.size());
+    const double scaleU = std::fabs(first.scale[0]) > 1e-6 ? std::fabs(first.scale[0]) : 1.0;
+    const double scaleV = std::fabs(first.scale[1]) > 1e-6 ? std::fabs(first.scale[1]) : 1.0;
+    const double repeatsU = std::max(1.0, std::round(kTau * radius / scaleU));
+    const double repeatsV = std::max(1.0, std::round(kTau / 2 * radius / scaleV));
+
+    return mapFaces(base, targets, sphere ? "Spherical mapping" : "Cylindrical mapping", [&](const core::Brush& brush, const core::BrushFace& face) {
+        const std::vector<V3> pts = corners(brush, face);
+        if (pts.size() < 3 || pts.size() != face.loop.size()) return face;
+        const V3 n = tp::faceNormalOf(brush, face);
+        if (!sphere && std::fabs(n[1]) > 0.95) return face;   // a cap
+        V3 centre{0, 0, 0};
+        for (const V3& p : pts) centre = add(centre, p);
+        centre = mul(centre, 1.0 / static_cast<double>(pts.size()));
+        const double off = std::hypot(centre[0] - mid[0], centre[2] - mid[2]);
+        const double at = off > 1e-9 ? std::atan2(centre[0] - mid[0], centre[2] - mid[2]) : std::atan2(n[0], n[2]);
+        std::vector<V2> uvs;
+        uvs.reserve(pts.size());
+        for (const V3& p : pts) {
+            const double x = p[0] - mid[0], y = p[1] - mid[1], z = p[2] - mid[2];
+            const double flat = std::hypot(x, z);
+            double turn = flat > 1e-9 ? std::atan2(x, z) : at;   // a pole has no angle of its own: the face's
+            turn = at + std::remainder(turn - at, kTau);         // one face never straddles the seam
+            const double u = turn / kTau * repeatsU;
+            const double v = sphere ? -std::atan2(y, flat) / (kTau / 2) * repeatsV : -p[1] / scaleV;
+            uvs.push_back({u, v});
+        }
+        Projection next = projectionOfFace(face, info);
+        if (const auto map = tp::affineFromCorners(pts, uvs, n)) {
+            const V3 gu{map->u[0], map->u[1], map->u[2]}, gv{map->v[0], map->v[1], map->v[2]};
+            if (const auto fitted = projectionFromAffine(n, gu, gv, map->u[3], map->v[3])) next = *fitted;
+        }
+        return withProjectionUvs(face, next, uvs);
+    });
+}
+
 } // namespace native::tools::tex

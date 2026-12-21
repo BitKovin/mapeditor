@@ -121,17 +121,17 @@ void registerTextureActions(actions::Registry& r) {
         d.id = "texture.project";
         d.label = "Project texture";
         d.category = "Texture";
-        d.description = "Projects the texture along the dominant axis (axial), in the face plane (ortho) or from the active viewport's camera (cam).";
+        d.description = "Projects the texture along the dominant axis (axial), in the face plane (ortho), from the active viewport's camera (cam), or wraps it round the selection (cylindrical, spherical).";
         d.menu = "&Texture/&Project";
         d.contexts = {"area:viewport"};
         d.params = json{{"kind", "axial"}};
-        d.variants = {{"&Axial", {{"kind", "axial"}}}, {"&Ortho", {{"kind", "ortho"}}}, {"&Cam", {{"kind", "cam"}}}};
+        d.variants = {{"&Axial", {{"kind", "axial"}}}, {"&Ortho", {{"kind", "ortho"}}}, {"&Cam", {{"kind", "cam"}}}, {"C&ylindrical", {{"kind", "cylinder"}}}, {"&Spherical", {{"kind", "sphere"}}}};
         d.enabled = canTexture;
         d.run = [](ActionEnv& env, const Invocation& inv) {
             auto* w = windowOf(env);
             if (!w) return;
             const std::string kind = inv.params.is_object() ? inv.params.value("kind", std::string("axial")) : "axial";
-            w->textureCommand(kind == "cam" ? "cam" : kind == "ortho" ? "ortho" : "axial");
+            w->textureCommand(kind == "cam" || kind == "ortho" || kind == "cylinder" || kind == "sphere" ? kind.c_str() : "axial");
         };
         r.add(std::move(d));
     }
