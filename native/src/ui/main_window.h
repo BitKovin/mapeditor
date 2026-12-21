@@ -558,6 +558,9 @@ public:
     bool startMeasure();
     // View > Scale figure: a player-sized silhouette (the box of info_player_start) standing where the pointer is (else where the view looks); again takes it away.
     void toggleScaleFigure();
+    // View > Link 2D views: panning and zooming one orthographic viewport moves the others along with it.
+    bool linkedViews() const { return linkViews_; }
+    void setLinkedViews(bool on);
     // The temporary pivot: while one is set, Rotate, Scale, Flip and Rotate 90 turn around it instead of the middle of the selection (Move is not touched).
     void setPivot(const tools::V3& at);
     void clearPivot();
@@ -1308,6 +1311,8 @@ private:
     std::optional<MeasureState> measure_;
     std::optional<core::Vec3> scaleFigure_;   // its feet
     std::optional<tools::V3> tempPivot_;
+    bool linkViews_ = false, syncingViews_ = false;
+    void syncLinkedViews(size_t fromPanel);
     std::optional<tools::V3> turnPivot(const std::vector<doc::SelRef>& sels) const;   // tempPivot_, else the middle of the selection
     std::optional<render::Vec3> vertexSnapped(const TransformSession& t) const;   // the move vertex snapping asks for, when it is on and in reach
     std::vector<render::LineVertex> scaleFigureLinesFor(size_t panelIndex) const;

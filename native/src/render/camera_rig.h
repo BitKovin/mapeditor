@@ -70,6 +70,10 @@ private:
     unsigned cut_ = 0;               // see ViewState::cut
 };
 
+// Linked 2D views: `to` shows the same place as `from` at the same zoom, on the world axes both show (Top: x z, Front: x y, Side: z y). False (nothing
+// changed) unless both are in an orthographic mode or when it already does.
+bool syncOrthoView(const CameraRig& from, CameraRig& to);
+
 // Spacing (metres) of the minor grid lines: gridSize doubled until lines are at least minPixels apart on screen.
 double adaptiveGridSpacing(double gridSize, double metresPerPixel, double minPixels = 14);
 

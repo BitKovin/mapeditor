@@ -832,6 +832,19 @@ void registerAppActions(actions::Registry& r) {
     }
     {
         ActionDef d;
+        d.id = "view.link_views";
+        d.label = "Link 2D views";
+        d.category = "View";
+        d.description = "Panning and zooming one orthographic viewport moves the others with it.";
+        d.kind = ActionKind::Toggle;
+        d.menu = "&View";
+        d.enabled = [windowOf](const ActionEnv& env, const json&) { return windowOf(env) != nullptr; };
+        d.checked = [windowOf](const ActionEnv& env, const json&) { auto* w = windowOf(env); return w && w->linkedViews(); };
+        d.run = [windowOf](ActionEnv& env, const Invocation&) { if (auto* w = windowOf(env)) w->setLinkedViews(!w->linkedViews()); };
+        add(r, std::move(d));
+    }
+    {
+        ActionDef d;
         d.id = "view.screenshot";
         d.label = "Screenshot...";
         d.category = "View";

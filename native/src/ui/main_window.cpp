@@ -419,6 +419,7 @@ void MainWindow::buildViewports(LayoutPreset preset, const std::vector<SavedView
             updateDockTitle(index);
             scheduleSave();
             emit viewportsChanged();
+            syncLinkedViews(index);
         });
         window->setActivatedCallback([this, index] {
             active_ = static_cast<int>(index);

@@ -485,3 +485,24 @@ TEST_CASE("the view state carries what the upscaler needs and a cut serial that 
     rig.applySettings(s);
     CHECK(rig.viewState(800, 600).dlss == 1);
 }
+
+TEST_CASE("linked 2D views: the shared axes and the zoom follow, a perspective view does not") {
+    using namespace native::render;
+    CameraRig top, front, fly;
+    top.setMode(CameraMode::Top);
+    front.setMode(CameraMode::Front);
+    fly.setMode(CameraMode::Fly);
+    auto& t = static_cast<OrthoCamera&>(top.active());
+    auto& f = static_cast<OrthoCamera&>(front.active());
+    t.center = {3, 0, 7};
+    t.halfHeight = 20;
+    f.center = {0, 5, 1};
+    REQUIRE(syncOrthoView(top, front));
+    CHECK(f.center.x == doctest::Approx(3));
+    CHECK(f.center.y == doctest::Approx(5));   // the top view does not show heights
+    CHECK(f.center.z == doctest::Approx(1));   // the front view does not show depth
+    CHECK(f.halfHeight == doctest::Approx(20));
+    CHECK_FALSE(syncOrthoView(top, front));
+    CHECK_FALSE(syncOrthoView(top, fly));
+    CHECK_FALSE(syncOrthoView(fly, front));
+}

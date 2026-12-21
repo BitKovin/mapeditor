@@ -112,6 +112,20 @@ bool MainWindow::originToPivotSelected() {
     return applyEdit(tools::originToPoint(document_, selection_->items(), *tempPivot_), false);
 }
 
+void MainWindow::setLinkedViews(bool on) {
+    linkViews_ = on;
+    if (on && active_ >= 0) syncLinkedViews(static_cast<size_t>(active_));
+    statusBar()->showMessage(on ? QStringLiteral("2D views linked: they pan and zoom together") : QStringLiteral("2D views are on their own again"), 3000);
+}
+
+void MainWindow::syncLinkedViews(size_t from) {
+    if (!linkViews_ || syncingViews_ || from >= panels_.size() || !panels_[from].window) return;
+    syncingViews_ = true;   // viewChanged of a follower comes back here
+    for (size_t i = 0; i < panels_.size(); ++i)
+        if (i != from && panels_[i].window && render::syncOrthoView(panels_[from].window->rig(), panels_[i].window->rig())) panels_[i].window->viewChanged();
+    syncingViews_ = false;
+}
+
 QDialog* MainWindow::openArrayDialog(bool radial, bool show) {
     auto* d = new QDialog(this);
     d->setObjectName(radial ? QStringLiteral("radialArrayDialog") : QStringLiteral("arrayDialog"));

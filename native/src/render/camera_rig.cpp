@@ -216,4 +216,31 @@ void CameraRig::poseFromJson(const std::string& text) {
     }
 }
 
+namespace {
+// which of x, y, z an orthographic mode shows; 0 for the perspective modes
+unsigned shownAxes(CameraMode m) {
+    switch (m) {
+        case CameraMode::Top: return 1u | 4u;
+        case CameraMode::Front: return 1u | 2u;
+        case CameraMode::Side: return 2u | 4u;
+        default: return 0;
+    }
+}
+} // namespace
+
+bool syncOrthoView(const CameraRig& from, CameraRig& to) {
+    const unsigned a = shownAxes(from.mode()), b = shownAxes(to.mode());
+    if (!a || !b) return false;
+    const auto& src = static_cast<const OrthoCamera&>(from.active());
+    auto& dst = static_cast<OrthoCamera&>(to.active());
+    Vec3 center = dst.center;
+    if (a & b & 1u) center.x = src.center.x;
+    if (a & b & 2u) center.y = src.center.y;
+    if (a & b & 4u) center.z = src.center.z;
+    if (center.x == dst.center.x && center.y == dst.center.y && center.z == dst.center.z && dst.halfHeight == src.halfHeight) return false;
+    dst.center = center;
+    dst.halfHeight = src.halfHeight;
+    return true;
+}
+
 } // namespace native::render
