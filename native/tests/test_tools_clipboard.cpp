@@ -4,6 +4,7 @@
 #include "doc/edit.h"
 #include "doc/io.h"
 #include "tools/edit_ops.h"
+#include "tools/mesh/ops.h"
 
 using namespace native;
 using doc::SelRef;
@@ -163,4 +164,45 @@ TEST_CASE("edit ops: unknown keys of entities survive a paste") {
     const tools::EditResult p = tools::pasteInto(v, *payload);
     REQUIRE(p.ok());
     CHECK(p.version->entities.back()->raw.value("extra", "") == "keep");
+}
+
+// PG.T (Shell tests/instanceActions.test.ts, "brush <-> entity")
+TEST_CASE("edit ops: the new entity origin is the centre of the bounding box of ALL selected brushes; a concave solid cannot become func_group") {
+    const doc::LoadResult r = doc::loadDocumentText(R"({"schemaVersion": "0.2", "entities": []})");
+    REQUIRE(r.version);
+    doc::VersionEditor ed(r.version);
+    core::Entity w;
+    w.id = "w";
+    w.classname = "worldspawn";
+    w.brushes.push_back(core::Brush::makeBox("a", {2, 0, 2}, {3, 1, 3}, "dev/grey"));
+    w.brushes.push_back(core::Brush::makeBox("b", {8, 2, 2}, {10, 4, 6}, "dev/grey"));
+    // a pit in the top face: inset it, push the inner face down (a concave solid, planar faces)
+    const core::Brush box = core::Brush::makeBox("c", {20, 0, 0}, {22, 2, 2}, "dev/grey");
+    uint32_t top = 0;
+    for (const core::BrushFace& f : box.faces)
+        if (box.faceNormal(f).y > 0.9) top = f.id;
+    const tools::mesh::OpResult in = tools::mesh::insetFaces(box, {top}, 0.5);
+    REQUIRE(in.ok());
+    const tools::mesh::OpResult down = tools::mesh::extrudeFaces(in.brush, in.sel.faces, -0.5);
+    REQUIRE(down.ok());
+    const core::Brush dented = down.brush;
+    REQUIRE(dented.checkConvexSolid().has_value());
+    REQUIRE(ed.addEntity(w));
+    core::Entity d;
+    d.id = "d";
+    d.classname = "func_detail";   // the one class that takes a concave solid
+    d.brushes.push_back(dented);
+    REQUIRE(ed.addEntity(d));
+    const auto base = ed.finish();
+    REQUIRE(base);
+    const tools::EditResult g = tools::makeEntityFromSelection(base, {SelRef::brush("w", "a"), SelRef::brush("w", "b")}, "func_group");
+    REQUIRE(g.ok());
+    const core::Vec3 o = g.version->entities.back()->typed.origin;
+    CHECK(o.x == doctest::Approx(6));
+    CHECK(o.y == doctest::Approx(2));
+    CHECK(o.z == doctest::Approx(4));
+    const tools::EditResult refused = tools::makeEntityFromSelection(base, {SelRef::brush("d", "c")}, "func_group");
+    CHECK_FALSE(refused.ok());
+    CHECK(refused.error.find("func_detail") != std::string::npos);
+    CHECK(tools::makeEntityFromSelection(base, {SelRef::brush("d", "c")}, "func_detail").ok());
 }
