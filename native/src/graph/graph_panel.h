@@ -9,6 +9,7 @@
 #include <QPointF>
 #include <QtNodes/Definitions>
 #include <QString>
+#include <QStringList>
 #include <QWidget>
 
 #include <rgraph/rgraph.h>
@@ -249,6 +250,7 @@ public:
     /// The compile chip in the toolbar: "Compiled", "1 warning", "2 errors".
     QString statusChipText() const;
     int diagnosticCount() const;
+    QStringList diagnosticTexts() const;   // the lines of the messages strip, in order
 
 Q_SIGNALS:
     void changed();
@@ -258,6 +260,8 @@ private:
     void refreshPalette();
     void refreshProperties();
     void markDirty();
+    void setClean();        // the graph equals its file: the title loses its "*"
+    void resetRunState();   // drops the messages of the graph that was open before
     void onSelectionChanged();
     void highlightSource(const std::string& guid);
     void rebuildScene();

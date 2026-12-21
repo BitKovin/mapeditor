@@ -120,6 +120,8 @@ bool readFile(const QString& path, std::string& out, QString* error) {
 }
 
 bool writeFile(const QString& path, const std::string& text, QString* error) {
+    // An unchanged file is left alone: the game does not reload it, and its time stays the time of this version (stale run files are told by it).
+    if (QFile old(path); old.open(QIODevice::ReadOnly) && old.size() == static_cast<qint64>(text.size()) && old.readAll() == QByteArray::fromStdString(text)) return true;
     QFile f(path);
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) { if (error) *error = f.errorString(); return false; }
     f.write(text.data(), static_cast<qint64>(text.size()));
@@ -385,14 +387,29 @@ void GraphPanel::newGraph() {
     doc_->name = "Untitled";
     doc_->includes = {};
     path_.clear();
+    resetRunState();
     rebuildScene();
     // a new graph starts with an On Start node, the usual entry
     for (const rgraph::PaletteEntry& e : lib_.Palette(*doc_)) if (e.kind == "event.start") { model_->addPaletteNode(e, QPointF(0, 0)); break; }
-    dirty_ = false;
     refreshPalette();
     refreshVariables();
     refreshProperties();
+    setClean();
     regenerateNow();
+}
+
+void GraphPanel::setClean() {
+    dirty_ = false;
+    Q_EMIT changed();   // the window title follows the clean state as well as the dirty one (GB.1)
+}
+
+// Messages that belong to the graph that was open before: run-time faults, the execution trace and missing-entity faults (GB.2).
+void GraphPanel::resetRunState() {
+    faults_.clear();
+    trace_.clear();
+    entityFaults_.clear();
+    faultsStamp_ = -1;
+    traceStamp_ = -1;
 }
 
 void GraphPanel::refreshPalette() {
@@ -414,6 +431,18 @@ void GraphPanel::regenerateNow() {
     source_->setPlainText(QString::fromStdString(gen_.source));
     diagList_->clear();
     std::vector<rgraph::Diagnostic> shown = gen_.diagnostics;
+    bool apiUnknown = false;
+    if (!lib_.HasGameApi()) {
+        const auto unchecked = [](const rgraph::Diagnostic& d) { return d.message.rfind("the game has no function", 0) == 0; };
+        apiUnknown = std::any_of(shown.begin(), shown.end(), unchecked);
+        std::erase_if(shown, unchecked);
+        if (apiUnknown) {
+            rgraph::Diagnostic d;
+            d.severity = rgraph::Diagnostic::Severity::Warning;
+            d.message = "the game's API is not loaded: calls of the game cannot be checked or compiled (right-click the canvas: Find the game's API)";
+            shown.push_back(d);
+        }
+    }
     shown.insert(shown.end(), faults_.begin(), faults_.end());
     shown.insert(shown.end(), entityFaults_.begin(), entityFaults_.end());
     for (const rgraph::Diagnostic& d : shown) {
@@ -445,12 +474,18 @@ void GraphPanel::regenerateNow() {
     if (chip_) {
         int errs = 0, warns = 0;
         for (const rgraph::Diagnostic& d : shown) (d.severity == rgraph::Diagnostic::Severity::Error ? errs : warns)++;
-        const bool bad = errs > 0 || !gen_.ok;
+        const bool bad = errs > 0 || (!gen_.ok && !apiUnknown);
         const int e1 = std::max(errs, 1);
         chip_->setText(bad ? (e1 == 1 ? tr("1 error") : tr("%1 errors").arg(e1)) : warns ? (warns == 1 ? tr("1 warning") : tr("%1 warnings").arg(warns)) : tr("Compiled"));
         chip_->setStyleSheet(QStringLiteral("QPushButton { color: %1; font-weight: bold; border: none; padding: 2px 8px; }").arg(bad ? QStringLiteral("#e85a50") : warns ? QStringLiteral("#e0a838") : QStringLiteral("#58c07a")));
     }
     if (hint_) { hint_->setText(hintText()); hint_->setFixedWidth(std::max(200, view_->viewport()->width() - 160)); hint_->adjustSize(); }
+}
+
+QStringList GraphPanel::diagnosticTexts() const {
+    QStringList out;
+    for (int i = 0; i < diagList_->count(); ++i) out << diagList_->item(i)->text();
+    return out;
 }
 
 int GraphPanel::diagnosticCount() const { return static_cast<int>(gen_.diagnostics.size()); }
@@ -1136,11 +1171,14 @@ bool GraphPanel::openFile(const QString& path, QString* error) {
     if (!rgraph::Document::Load(text, *doc, &err)) { if (error) *error = QString::fromStdString(err); return false; }
     doc_ = std::move(doc);
     path_ = path;
+    resetRunState();
     rebuildScene();
-    dirty_ = false;
     refreshPalette();
     refreshVariables();
     refreshProperties();
+    setClean();
+    refreshApi();       // calls of the game's API are checked against it from the first message on, not two seconds later
+    syncEntities();     // missing and renamed entities of this level (a rename marks the graph changed)
     regenerateNow();
     view_->centerScene();
     return true;
@@ -1159,7 +1197,7 @@ bool GraphPanel::saveFile(const QString& path, QString* error) {
         const QString out = QFileInfo(path).dir().filePath(base + QStringLiteral(".g.rscript"));
         if (!writeFile(out, gen_.source, error)) return false;
     }
-    dirty_ = false;
+    setClean();
     regenerateNow();
     return true;
 }
@@ -1814,7 +1852,12 @@ bool GraphPanel::pollRunFiles() {
     const QString base = compiledPathInGame();
     if (base.isEmpty()) return false;
     bool any = false;
-    const auto stampOf = [](const QFileInfo& fi) { return fi.exists() ? (fi.lastModified().toMSecsSinceEpoch() ^ (fi.size() << 1)) : -1; };
+    const QFileInfo script(base);
+    // -1 = nothing to show: no file, or one the game wrote for an earlier version of the script
+    const auto stampOf = [&script](const QFileInfo& fi) -> qint64 {
+        if (!fi.exists() || (script.exists() && fi.lastModified() < script.lastModified())) return -1;
+        return fi.lastModified().toMSecsSinceEpoch() ^ (fi.size() << 1);
+    };
     const QFileInfo faults(base + QStringLiteral(".faults.json")), trace(base + QStringLiteral(".trace.json"));
     if (const qint64 s = stampOf(faults); s != faultsStamp_) {
         faultsStamp_ = s;
@@ -1822,12 +1865,17 @@ bool GraphPanel::pollRunFiles() {
             QString err;
             const int n = loadFaultsFile(faults.absoluteFilePath(), &err);
             if (n > 0) status_->setText(tr("The game reported %1 fault(s): shown on the nodes").arg(n));
-            any = true;
+        } else {
+            faults_.clear();
+            regenerateNow();
         }
+        any = true;
     }
     if (const qint64 s = stampOf(trace); s != traceStamp_) {
         traceStamp_ = s;
-        if (s >= 0) { QString err; loadTraceFile(trace.absoluteFilePath(), &err); any = true; }
+        if (s >= 0) { QString err; loadTraceFile(trace.absoluteFilePath(), &err); }
+        else { trace_.clear(); regenerateNow(); }
+        any = true;
     }
     return any;
 }
@@ -1868,6 +1916,7 @@ bool GraphPanel::openLevelGraph(QString* error) {
         newGraph();
         path_ = p;
         doc_->name = levelName().toStdString();
+        setClean();   // the title names the file
     }
     regenerateNow();
     return true;
@@ -1877,10 +1926,12 @@ void GraphPanel::syncEntities() {
     if (!findEntity || !doc_ || !model_) return;
     std::vector<rgraph::Diagnostic> faults;
     std::vector<std::string> renamed;
+    int references = 0;
     for (rgraph::Node& n : doc_->nodes) {
         if (n.kind != "entity.ref" && n.kind != "event.entity") continue;
         const std::string id = n.Prop("id");
         if (id.empty()) continue;
+        ++references;
         EntityInfo info;
         if (!findEntity(QString::fromStdString(id), info)) {
             rgraph::Diagnostic d;
@@ -1895,6 +1946,12 @@ void GraphPanel::syncEntities() {
             n.title = n.kind == "entity.ref" ? (name.empty() ? n.title : name) : lib_.DefaultTitle(n);
             renamed.push_back(n.guid);
         }
+    }
+    if (faults.size() >= 2 && static_cast<int>(faults.size()) == references) {   // none of them is here: a graph of another level
+        rgraph::Diagnostic d;
+        d.severity = rgraph::Diagnostic::Severity::Warning;
+        d.message = "none of the entities this graph refers to is in the open level: it belongs to another map";
+        faults.assign(1, d);
     }
     const bool faultsChanged = faults.size() != entityFaults_.size() || (!faults.empty() && faults.front().nodeGuid != entityFaults_.front().nodeGuid);
     entityFaults_ = std::move(faults);

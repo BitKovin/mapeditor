@@ -2149,3 +2149,144 @@ TEST_CASE("graph snap: with snapping off a drag keeps the exact position") {
     CHECK(std::abs(after.x() - expected.x()) < 1e-6);
     CHECK(std::abs(after.y() - expected.y()) < 1e-6);
 }
+
+namespace {
+
+// A graph file with one node that calls a function of the game.
+QString writeCallGraph(const QTemporaryDir& dir, const QString& name) {
+    rgraph::Document doc;
+    doc.name = name.toStdString();
+    rgraph::Node call;
+    call.guid = "call1";
+    call.kind = "call";
+    call.title = "Open";
+    call.symbol = "Open1";
+    call.props["function"] = "Door.Open";
+    doc.nodes.push_back(call);
+    const QString path = dir.filePath(name + QStringLiteral(".rgraph.json"));
+    QFile f(path);
+    REQUIRE(f.open(QIODevice::WriteOnly));
+    f.write(QByteArray::fromStdString(doc.Save()));
+    return path;
+}
+
+} // namespace
+
+TEST_CASE("graph: a saved, opened or new graph says so to the window, which drops its star") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    graph::GraphPanel p;
+    bool starAtLastChange = true;
+    int changes = 0;
+    QObject::connect(&p, &graph::GraphPanel::changed, &p, [&] { starAtLastChange = p.dirty(); ++changes; });
+    p.addNode(QStringLiteral("flow.branch"));
+    CHECK(p.dirty());
+    CHECK(starAtLastChange);
+    QString err;
+    REQUIRE(p.saveFile(dir.filePath(QStringLiteral("a.rgraph.json")), &err));
+    CHECK_FALSE(starAtLastChange);
+    changes = 0;
+    REQUIRE(p.openFile(dir.filePath(QStringLiteral("a.rgraph.json")), &err));
+    CHECK(changes > 0);
+    CHECK_FALSE(starAtLastChange);
+    changes = 0;
+    p.newGraph();
+    CHECK(changes > 0);
+    CHECK_FALSE(starAtLastChange);
+}
+
+TEST_CASE("graph: opening another graph drops the faults of the one before") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    graph::GraphPanel p;
+    QFile f(dir.filePath(QStringLiteral("x.faults.json")));
+    REQUIRE(f.open(QIODevice::WriteOnly));
+    f.write("[{\"node\":\"\",\"line\":1,\"message\":\"boom\"}]");
+    f.close();
+    QString err;
+    REQUIRE(p.loadFaultsFile(f.fileName(), &err) == 1);
+    CHECK(p.faultCount() == 1);
+    REQUIRE(p.openFile(writeCallGraph(dir, QStringLiteral("b")), &err));
+    CHECK(p.faultCount() == 0);
+    REQUIRE(p.loadFaultsFile(f.fileName(), &err) == 1);
+    p.newGraph();
+    CHECK(p.faultCount() == 0);
+}
+
+TEST_CASE("graph: run faults of an older version of the script are not shown, and go with their file") {
+    QTemporaryDir game;
+    REQUIRE(game.isValid());
+    graph::GraphPanel p;
+    p.gameRoot = [&game] { return game.path(); };
+    QString err;
+    REQUIRE(p.saveFile(game.filePath(QStringLiteral("scripts/g.rgraph.json")), &err));
+    const QString script = p.compiledPathInGame();
+    REQUIRE(QFileInfo::exists(script));
+    QFile f(script + QStringLiteral(".faults.json"));
+    REQUIRE(f.open(QIODevice::WriteOnly));
+    f.write("[{\"node\":\"\",\"line\":1,\"message\":\"boom\"}]");
+    f.close();
+    REQUIRE(f.open(QIODevice::ReadWrite));
+    REQUIRE(f.setFileTime(QFileInfo(script).lastModified().addSecs(-60), QFileDevice::FileModificationTime));
+    f.close();
+    p.pollRunFiles();
+    CHECK(p.faultCount() == 0);   // written before this script: an older run
+    REQUIRE(f.open(QIODevice::ReadWrite));
+    REQUIRE(f.setFileTime(QFileInfo(script).lastModified().addSecs(60), QFileDevice::FileModificationTime));
+    f.close();
+    p.pollRunFiles();
+    CHECK(p.faultCount() == 1);
+    REQUIRE(f.remove());
+    p.pollRunFiles();
+    CHECK(p.faultCount() == 0);
+}
+
+TEST_CASE("graph: without the game's API a call of the game is a warning, not an error") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    graph::GraphPanel p;
+    QString err;
+    REQUIRE(p.openFile(writeCallGraph(dir, QStringLiteral("c")), &err));
+    bool apiWarning = false;
+    for (const QString& line : p.diagnosticTexts()) {
+        CHECK_FALSE(line.contains(QStringLiteral("the game has no function")));
+        if (line.contains(QStringLiteral("API is not loaded"))) apiWarning = true;
+    }
+    CHECK(apiWarning);
+}
+
+TEST_CASE("graph: references of another level are one warning; one missing entity stays an error") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    rgraph::Document doc;
+    doc.name = "refs";
+    for (const char* id : {"e1", "e2"}) {
+        rgraph::Node ref;
+        ref.guid = std::string("node_") + id;
+        ref.kind = "entity.ref";
+        ref.symbol = std::string("Ref_") + id;
+        ref.props["id"] = id;
+        doc.nodes.push_back(ref);
+    }
+    const QString path = dir.filePath(QStringLiteral("refs.rgraph.json"));
+    QFile f(path);
+    REQUIRE(f.open(QIODevice::WriteOnly));
+    f.write(QByteArray::fromStdString(doc.Save()));
+    f.close();
+    graph::GraphPanel p;
+    bool hasFirst = false;
+    p.findEntity = [&hasFirst](const QString& id, graph::EntityInfo& info) {
+        if (!hasFirst || id != QStringLiteral("e1")) return false;
+        info.levelId = id;
+        return true;
+    };
+    const auto count = [&p](const QString& what) { return p.diagnosticTexts().filter(what).size(); };
+    QString err;
+    REQUIRE(p.openFile(path, &err));
+    CHECK(count(QStringLiteral("belongs to another map")) == 1);
+    CHECK(count(QStringLiteral("no longer exists")) == 0);
+    hasFirst = true;
+    p.syncEntities();
+    CHECK(count(QStringLiteral("belongs to another map")) == 0);
+    CHECK(count(QStringLiteral("no longer exists")) == 1);
+}
