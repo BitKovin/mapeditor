@@ -1,8 +1,12 @@
 // ui/tileset_editor -- see tileset_editor.h.
 #include "ui/tileset_editor.h"
 
+#include <QAction>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDrag>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
@@ -12,6 +16,8 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
+#include <QMimeData>
 #include <QPainter>
 #include <QPushButton>
 #include <QRandomGenerator>
@@ -21,6 +27,8 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <functional>
+#include <memory>
 
 #include "core/texplan.h"
 #include "tools/texturing/group_tools.h"
@@ -52,6 +60,41 @@ QString weightWord(double w) {
     if (std::abs(w - tex::kWeightOften) < 1e-6) return QStringLiteral("often");
     return QStringLiteral("x%1").arg(w, 0, 'g', 3);
 }
+
+// A row of pieces. A piece can be dragged onto another row; the drag carries "row index", and the drop only copies as far as Qt knows (the set is moved
+// by the editor, so the view must not remove anything itself).
+const char* kPieceMime = "application/x-tileset-piece";
+
+class PieceList : public QListWidget {
+public:
+    PieceList(int lane, std::function<void(int, int, int)> dropped) : lane_(lane), dropped_(std::move(dropped)) {}
+
+protected:
+    QMimeData* mimeData(const QList<QListWidgetItem*>& items) const override {
+        if (items.isEmpty()) return nullptr;
+        auto* m = new QMimeData;
+        m->setData(kPieceMime, QByteArray::number(lane_) + ' ' + QByteArray::number(row(items.first())));
+        return m;
+    }
+    void dragEnterEvent(QDragEnterEvent* e) override { offer(e); }
+    void dragMoveEvent(QDragMoveEvent* e) override { offer(e); }
+    void dropEvent(QDropEvent* e) override {
+        const QList<QByteArray> from = e->mimeData()->data(kPieceMime).split(' ');
+        if (from.size() != 2) return e->ignore();
+        offer(e);
+        dropped_(from[0].toInt(), from[1].toInt(), lane_);
+    }
+
+private:
+    static void offer(QDropEvent* e) {
+        if (!e->mimeData()->hasFormat(kPieceMime)) return e->ignore();
+        e->setDropAction(Qt::CopyAction);
+        e->accept();
+    }
+
+    int lane_;
+    std::function<void(int, int, int)> dropped_;
+};
 
 // Several textures at once from the list of the Textures panel.
 std::vector<std::string> pickMany(QWidget* parent, const std::vector<std::string>& all) {
@@ -176,7 +219,11 @@ void TileSetEditor::build() {
         head->addWidget(plus);
         head->addWidget(add);
         gv->addLayout(head);
-        laneLists_[i] = new QListWidget;
+        laneLists_[i] = new PieceList(i, [this](int from, int index, int to) {
+            if (from < 0 || from > 2 || from == to) return;
+            selectPiece(tex::kLanes[from], index);
+            moveSelectedTo(tex::kLanes[to]);
+        });
         laneLists_[i]->setObjectName(QStringLiteral("lane:") + QString::fromLatin1(tex::laneName(lane)));
         laneLists_[i]->setViewMode(QListView::IconMode);
         laneLists_[i]->setIconSize(QSize(40, 40));
@@ -185,6 +232,16 @@ void TileSetEditor::build() {
         laneLists_[i]->setWrapping(true);
         laneLists_[i]->setMaximumHeight(112);
         laneLists_[i]->setSelectionMode(QAbstractItemView::SingleSelection);
+        laneLists_[i]->setDragDropMode(QAbstractItemView::DragDrop);   // after setMovement, which turns it off
+        laneLists_[i]->setDefaultDropAction(Qt::CopyAction);
+        laneLists_[i]->viewport()->setAcceptDrops(true);   // a static list view does not ask for drops by itself
+        laneLists_[i]->setContextMenuPolicy(Qt::CustomContextMenu);
+        laneLists_[i]->setToolTip(QStringLiteral("Click a piece to edit it. Drag it to another row. Right-click for more."));
+        connect(laneLists_[i], &QListWidget::customContextMenuRequested, this, [this, lane, list = laneLists_[i]](const QPoint& at) {
+            QListWidgetItem* item = list->itemAt(at);
+            if (!item) return;
+            if (std::unique_ptr<QMenu> menu{pieceMenu(lane, list->row(item))}) menu->exec(list->viewport()->mapToGlobal(at));
+        });
         gv->addWidget(laneLists_[i]);
         lanesLayout->addWidget(g);
         connect(minus, &QPushButton::clicked, this, [this, lane] {
@@ -530,6 +587,15 @@ void TileSetEditor::moveSelectedTo(tex::Lane lane) {
     refresh();
 }
 
+QMenu* TileSetEditor::pieceMenu(tex::Lane lane, int index) {
+    if (kit_.kind != tex::KitKind::Wall || index < 0 || index >= static_cast<int>(kit_.lane(lane).pieces.size())) return nullptr;
+    selectPiece(lane, index);
+    auto* menu = new QMenu(this);
+    connect(menu->addAction(QStringLiteral("Duplicate")), &QAction::triggered, this, [this] { duplicateSelected(); });
+    connect(menu->addAction(QStringLiteral("Delete")), &QAction::triggered, this, [this] { deleteSelected(); });
+    return menu;
+}
+
 void TileSetEditor::duplicateSelected() {
     if (!selLane_) return;
     const int i = tex::duplicatePiece(kit_, *selLane_, selIndex_);
@@ -625,6 +691,13 @@ void TileSetEditor::rebuildFrame() {
             }
         }
         connect(b, &QPushButton::clicked, this, [this, i] { selectSlot(i); });
+        b->setContextMenuPolicy(Qt::ActionsContextMenu);
+        auto* clearSlot = new QAction(QStringLiteral("Clear"), b);
+        connect(clearSlot, &QAction::triggered, this, [this, i] {
+            selectSlot(i);
+            setTargetTexture({});
+        });
+        b->addAction(clearSlot);
         grid->addWidget(b, i / 3, i % 3);
     }
 }

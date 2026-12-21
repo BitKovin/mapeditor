@@ -25,6 +25,7 @@ class QGridLayout;
 class QLabel;
 class QLineEdit;
 class QListWidget;
+class QMenu;
 class QSpinBox;
 class QWidget;
 
@@ -59,6 +60,8 @@ public:
     void moveSelectedTo(native::tools::tex::Lane lane);
     void duplicateSelected();
     void deleteSelected();
+    // The right-click menu of a piece in its row (Duplicate / Delete); null without such a piece. The piece becomes the selected one. The caller owns the menu.
+    QMenu* pieceMenu(native::tools::tex::Lane lane, int index);
     std::string save();           // "" = saved, else the reason (also in the status line)
     std::string saveAndApply();   // saves, then lays the set over the selection
     QWidget* part(const QString& name) const;

@@ -1,12 +1,18 @@
 // T11.4d: the tile set editor window (offscreen, never shown): wall lanes and pieces, the inspector, frame slots, options, the preview and Save / Apply through a fake group store.
 #include <doctest.h>
 
+#include <memory>
+
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QLabel>
 #include <QLineEdit>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QMenu>
+#include <QMimeData>
 #include <QListWidget>
 #include <QPushButton>
 #include <QSpinBox>
@@ -280,4 +286,41 @@ TEST_CASE("tile set editor: save and apply lays the set over the selection; the 
     CHECK(f.window.tileSetEditor()->kit().kind == KitKind::Frame);
     static_cast<QPushButton*>(p->part("btn:newWall"))->click();
     CHECK(f.window.tileSetEditor()->kit().kind == KitKind::Wall);
+}
+
+TEST_CASE("tile set editor: a piece is dragged onto another row, and the right-click menu duplicates and deletes it") {
+    Fixture f;
+    ui::TileSetEditor* d = f.window.openTileSetEditor({}, KitKind::Wall, false);
+    REQUIRE(d);
+    d->addPiece(Lane::Middle, "dev/wall");
+    d->addPiece(Lane::Middle, "dev/metal");
+    auto* middle = part<QListWidget>(d, "lane:middle");
+    auto* top = part<QListWidget>(d, "lane:top");
+    CHECK(middle->dragEnabled());
+    CHECK(top->viewport()->acceptDrops());
+
+    // what a drag of the second piece of the middle row carries, dropped on the top row
+    QMimeData data;
+    data.setData(QStringLiteral("application/x-tileset-piece"), QByteArray("1 1"));
+    QDropEvent drop(QPointF(5, 5), Qt::CopyAction | Qt::MoveAction, &data, Qt::LeftButton, Qt::NoModifier);
+    QDragEnterEvent enter(QPoint(5, 5), Qt::CopyAction | Qt::MoveAction, &data, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(top->viewport(), &enter);
+    CHECK(enter.isAccepted());
+    QApplication::sendEvent(top->viewport(), &drop);
+    CHECK(drop.isAccepted());
+    CHECK(drop.dropAction() == Qt::CopyAction);
+    REQUIRE(d->kit().lane(Lane::Top).pieces.size() == 1);
+    CHECK(d->kit().lane(Lane::Top).pieces[0].cells[0][0] == std::optional<std::string>("dev/metal"));
+    CHECK(d->kit().lane(Lane::Middle).pieces.size() == 1);
+    CHECK(top->currentRow() == 0);   // the moved piece stays selected
+
+    std::unique_ptr<QMenu> menu(d->pieceMenu(Lane::Top, 0));
+    REQUIRE(menu);
+    REQUIRE(menu->actions().size() == 2);
+    menu->actions()[0]->trigger();
+    CHECK(d->kit().lane(Lane::Top).pieces.size() == 2);
+    menu.reset(d->pieceMenu(Lane::Top, 1));
+    menu->actions()[1]->trigger();
+    CHECK(d->kit().lane(Lane::Top).pieces.size() == 1);
+    CHECK(d->pieceMenu(Lane::Top, 5) == nullptr);
 }
