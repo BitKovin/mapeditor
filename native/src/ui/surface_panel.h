@@ -8,10 +8,13 @@
 
 #include <QWidget>
 
+#include <string>
+
 #include "tools/texturing/inspector.h"
 
 class QComboBox;
 class QDoubleSpinBox;
+class QGroupBox;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -39,6 +42,10 @@ public:
 private:
     void build();
     void fill();
+    void fillLayout();   // the texture group layout section (PG.6, ui/surface_layout.cpp)
+    QGroupBox* layoutBox_ = nullptr;
+    QWidget* layoutContent_ = nullptr;
+    std::string layoutState_;
     QPushButton* button(const QString& text, const QString& name, const std::string& op, const nlohmann::json& params = nlohmann::json::object(), const QString& tip = {});
     QDoubleSpinBox* spin(const QString& name, double lo, double hi, int decimals, double step);
     void setRepeat(int axis, bool edge, const QString& value);

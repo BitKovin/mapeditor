@@ -624,6 +624,9 @@ public:
     std::string texGroupRemove(const std::string& name);
     void setTexGroupStore(TexGroupStore store) { groupStore_ = std::move(store); }      // tests: no assets folder
     bool applyTexGroup(const std::string& name);                                          // to the selected faces / brushes; one undo step
+    // The layout of every selected face that has one (PG.6): `change` gets its JSON and returns the new one; clearing leaves the plain texture.
+    bool editFaceLayout(const std::string& label, const std::function<nlohmann::json(const nlohmann::json&)>& change);
+    bool clearFaceLayouts();
     TexGroupEditor* openTexGroupEditor(const std::string& name, bool show = true);        // "" = a new group
     TexGroupEditor* groupEditor() const { return groupEditor_; }
     TileSetEditor* openTileSetEditor(const std::string& name, tools::tex::KitKind kind = tools::tex::KitKind::Wall, bool show = true);   // "" = a new set of `kind`

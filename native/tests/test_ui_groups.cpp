@@ -22,6 +22,7 @@
 #include "ui/app_actions.h"
 #include "ui/groups_panel.h"
 #include "ui/main_window.h"
+#include "ui/surface_panel.h"
 #include "ui/texgroup_editor.h"
 
 using namespace native;
@@ -348,4 +349,57 @@ TEST_CASE("groups panel: the New advanced group button opens the editor on a tem
     CHECK(f.window.groupEditor()->groupName().empty());
     CHECK(f.window.groupEditor()->valid());
     CHECK(f.window.registry().find("view.groups.toggle"));
+}
+
+TEST_CASE("surface panel: the layout section edits seed, rotation, flip and parameters, warns about a missing group and clears (PG.6)") {
+    Fixture f;
+    f.disk["bld/set"] = json::parse(native::tools::tex::groupTemplates()[0].text);
+    ui::SurfacePanel* panel = f.window.surface();
+    REQUIRE(panel);
+    f.window.selection().select(doc::SelRef::brush("w", "a"));
+    panel->refreshNow();
+    CHECK(panel->part("layoutBox")->isHidden());
+    REQUIRE(f.window.applyTexGroup("bld/set"));
+    panel->refreshNow();
+    CHECK_FALSE(panel->part("layoutBox")->isHidden());
+    CHECK(panel->part("layout:warning") == nullptr);
+
+    const auto layoutOf = [&] {
+        const core::BrushFace& face = f.window.document()->entities[0]->brushes[0]->brush.faces[0];
+        return (*face.look)["layout"];
+    };
+    auto* rotate = static_cast<QComboBox*>(panel->part("layout:rotate"));
+    REQUIRE(rotate);
+    rotate->setCurrentIndex(1);
+    emit rotate->activated(1);
+    CHECK(layoutOf()["rotate"] == 90);
+    panel->refreshNow();
+    static_cast<QCheckBox*>(panel->part("layout:flip"))->click();
+    CHECK(layoutOf()["flipU"] == true);
+    panel->refreshNow();
+    auto* seed = static_cast<QLineEdit*>(panel->part("layout:seed"));
+    seed->setText(QStringLiteral("7"));
+    seed->setModified(true);
+    emit seed->editingFinished();
+    CHECK(layoutOf()["seed"] == 7);
+    CHECK(f.layouts() == 6);
+    panel->refreshNow();
+    static_cast<QPushButton*>(panel->part("layout:reroll"))->click();
+    CHECK(layoutOf()["seed"] != 7);
+    for (const native::tools::tex::ParamDef& p : native::tools::tex::paramDefsOf(nlohmann::ordered_json::parse(f.disk["bld/set"].dump()))) {
+        panel->refreshNow();
+        CHECK(panel->part(QStringLiteral("layout:param:") + QString::fromStdString(p.name)) != nullptr);
+    }
+
+    f.disk.erase("bld/set");   // the file is gone: the section says so
+    f.window.selection().select(doc::SelRef::brush("w", "a"));
+    panel->refreshNow();
+    static_cast<QPushButton*>(panel->part("layout:reroll"))->click();
+    panel->refreshNow();
+    CHECK(panel->part("layout:warning") != nullptr);
+
+    static_cast<QPushButton*>(panel->part("layout:clear"))->click();
+    CHECK(f.layouts() == 0);
+    panel->refreshNow();
+    CHECK(panel->part("layoutBox")->isHidden());
 }

@@ -188,6 +188,11 @@ void SurfacePanel::build() {
     density_ = new QLabel(body);
     density_->setObjectName(QStringLiteral("density"));
     v->addWidget(density_);
+    layoutBox_ = new QGroupBox(QStringLiteral("Texture group layout"), body);
+    layoutBox_->setObjectName(QStringLiteral("layoutBox"));
+    new QVBoxLayout(layoutBox_);
+    layoutBox_->setVisible(false);
+    v->addWidget(layoutBox_);
 
     auto* row3 = new QHBoxLayout;
     row3->addWidget(button(QStringLiteral("Copy UV"), QStringLiteral("copyUv"), "copyUv"));
@@ -233,6 +238,7 @@ void SurfacePanel::fill() {
         setSpin(lightmap_, f.lightmap);
     }
     density_->setText(f.valid && !f.density.empty() ? QStringLiteral("Texel density: ") + qs(f.density) : QString());
+    fillLayout();
     filling_ = false;
 }
 

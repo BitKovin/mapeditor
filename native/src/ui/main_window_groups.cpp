@@ -68,6 +68,12 @@ bool MainWindow::applyTexGroup(const std::string& name) {
     return applyBrushEdit(e);
 }
 
+bool MainWindow::editFaceLayout(const std::string& label, const std::function<nlohmann::json(const nlohmann::json&)>& change) {
+    return document_ && applyBrushEdit(tools::tex::editLayout(document_, selection_->items(), label, change));
+}
+
+bool MainWindow::clearFaceLayouts() { return document_ && applyBrushEdit(tools::tex::clearLayout(document_, selection_->items())); }
+
 TexGroupEditor* MainWindow::openTexGroupEditor(const std::string& name, bool show) {
     if (groupEditor_) {
         groupEditor_->close();
