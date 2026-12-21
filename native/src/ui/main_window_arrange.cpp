@@ -1,6 +1,8 @@
 // ui/main_window_arrange -- the window side of tools/arrange (Edit > Arrange) and the two array dialogs.
 #include "ui/main_window.h"
 
+#include <QCursor>
+
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
@@ -12,6 +14,9 @@
 #include "tools/entity_links.h"
 #include "tools/select_ops.h"
 #include "ui/links_dialog.h"
+#include "render/picking.h"
+#include "render/viewport_window.h"
+#include "ui/view_helpers.h"
 #include <QStatusBar>
 
 namespace native::ui {
@@ -57,6 +62,56 @@ bool MainWindow::originToCentreSelected() {
     return applyEdit(tools::originToCentre(document_, selection_->items()), false);
 }
 
+void MainWindow::setPivot(const tools::V3& at) {
+    tempPivot_ = at;
+    statusBar()->showMessage(QStringLiteral("Pivot set at %1 %2 %3: rotate, scale and flip turn around it. Edit > Arrange > Clear pivot removes it.")
+                                 .arg(at[0]).arg(at[1]).arg(at[2]), 6000);
+    refreshGizmos();
+}
+
+void MainWindow::clearPivot() {
+    if (!tempPivot_) return;
+    tempPivot_.reset();
+    statusBar()->showMessage(QStringLiteral("Pivot cleared: the middle of the selection again."), 3000);
+    refreshGizmos();
+}
+
+bool MainWindow::setPivotAtPointer() {
+    render::ViewportWindow* vp = activeViewport();
+    if (!document_ || !vp) return false;
+    const QPoint local = vp->mapFromGlobal(QCursor::pos());
+    if (!QRect(QPoint(0, 0), vp->size()).contains(local)) {
+        statusBar()->showMessage(QStringLiteral("Set pivot: put the pointer over a viewport first"), 5000);
+        return false;
+    }
+    const QPointF p(local);
+    const render::Ray ray = rayAt(vp->currentView(), vp->size(), p);
+    const std::optional<render::PickHit> hit = picker_ ? picker_->pick(ray, pickOptions()) : std::nullopt;
+    if (hit && !hit->brushId.empty()) {   // a corner of the brush under the pointer
+        const int ei = document_->findEntity(hit->entityId);
+        if (ei >= 0) {
+            for (const auto& brush : document_->entities[static_cast<size_t>(ei)]->brushes) {
+                if (brush->brush.id != hit->brushId) continue;
+                for (const core::Vec3& v : brush->brush.vertices) {
+                    const tools::Pixel s = screenOf(vp->currentView(), vp->size(), {v.x, v.y, v.z});
+                    if (std::hypot(s.x - p.x(), s.y - p.y()) <= 9) {
+                        setPivot({v.x, v.y, v.z});
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    const render::Vec3 o = placementPoint(std::string(), &ray, nullptr, placementStep(vp));
+    setPivot({o.x, o.y, o.z});
+    return true;
+}
+
+bool MainWindow::originToPivotSelected() {
+    if (!document_ || !tempPivot_) return false;
+    return applyEdit(tools::originToPoint(document_, selection_->items(), *tempPivot_), false);
+}
+
 QDialog* MainWindow::openArrayDialog(bool radial, bool show) {
     auto* d = new QDialog(this);
     d->setObjectName(radial ? QStringLiteral("radialArrayDialog") : QStringLiteral("arrayDialog"));
@@ -86,7 +141,7 @@ QDialog* MainWindow::openArrayDialog(bool radial, bool show) {
         axis->setCurrentIndex(1);
         form->addRow(QStringLiteral("Around"), axis);
         degrees = number(QStringLiteral("degrees"), QStringLiteral("Angle"), 360);
-        const render::Vec3 at = placementPoint(std::string());   // where the view looks
+        const render::Vec3 at = tempPivot_ ? render::Vec3{(*tempPivot_)[0], (*tempPivot_)[1], (*tempPivot_)[2]} : placementPoint(std::string());   // the pivot, else where the view looks
         x = number(QStringLiteral("x"), QStringLiteral("Centre X"), at.x);
         y = number(QStringLiteral("y"), QStringLiteral("Centre Y"), at.y);
         z = number(QStringLiteral("z"), QStringLiteral("Centre Z"), at.z);

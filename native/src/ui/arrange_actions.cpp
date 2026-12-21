@@ -86,6 +86,24 @@ void registerArrangeActions(actions::Registry& r) {
     r.add(arrange("brush.origin_to_centre", "Origin to centre", "Puts the origin of the selected brush entities in the middle of their brushes.",
                   [](MainWindow& w, const json&) { w.originToCentreSelected(); }, true));
     {
+        ActionDef d = arrange("edit.set_pivot", "Set pivot at pointer", "Puts a temporary pivot on the corner or point under the pointer; rotate, scale and flip turn around it.",
+                              [](MainWindow& w, const json&) { w.setPivotAtPointer(); }, true);
+        d.enabled = [](const ActionEnv& env, const json&) { MainWindow* w = windowOf(env); return w && w->canSelectItems(); };
+        r.add(std::move(d));
+    }
+    {
+        ActionDef d = arrange("edit.clear_pivot", "Clear pivot", "Removes the temporary pivot: things turn around their middle again.",
+                              [](MainWindow& w, const json&) { w.clearPivot(); }, false);
+        d.enabled = [](const ActionEnv& env, const json&) { MainWindow* w = windowOf(env); return w && w->pivotPoint().has_value(); };
+        r.add(std::move(d));
+    }
+    {
+        ActionDef d = arrange("brush.origin_to_pivot", "Origin to pivot", "Puts the origin of the selected brush entities on the temporary pivot.",
+                              [](MainWindow& w, const json&) { w.originToPivotSelected(); }, true);
+        d.enabled = [](const ActionEnv& env, const json&) { MainWindow* w = windowOf(env); return w && w->pivotPoint().has_value() && w->canSelectItems(); };
+        r.add(std::move(d));
+    }
+    {
         ActionDef d = arrange("edit.copy_keys", "Copy entity keys", "Remembers the key values of the selected entity (not its targetname).",
                               [](MainWindow& w, const json&) { w.copyEntityKeys(); }, true);
         d.menu = "&Edit";

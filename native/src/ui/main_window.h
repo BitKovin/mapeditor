@@ -558,6 +558,12 @@ public:
     bool startMeasure();
     // View > Scale figure: a player-sized silhouette (the box of info_player_start) standing where the pointer is (else where the view looks); again takes it away.
     void toggleScaleFigure();
+    // The temporary pivot: while one is set, Rotate, Scale, Flip and Rotate 90 turn around it instead of the middle of the selection (Move is not touched).
+    void setPivot(const tools::V3& at);
+    void clearPivot();
+    const std::optional<tools::V3>& pivotPoint() const { return tempPivot_; }
+    bool setPivotAtPointer();          // a brush vertex near the pointer, else the point under it snapped to the grid
+    bool originToPivotSelected();      // the origin of the selected brush entities goes to the pivot
     const std::optional<core::Vec3>& scaleFigure() const { return scaleFigure_; }
     void stopMeasure();
     bool measureActive() const { return measure_.has_value(); }
@@ -1301,6 +1307,8 @@ private:
     };
     std::optional<MeasureState> measure_;
     std::optional<core::Vec3> scaleFigure_;   // its feet
+    std::optional<tools::V3> tempPivot_;
+    std::optional<tools::V3> turnPivot(const std::vector<doc::SelRef>& sels) const;   // tempPivot_, else the middle of the selection
     std::vector<render::LineVertex> scaleFigureLinesFor(size_t panelIndex) const;
     bool measureMouse(size_t panelIndex, const actions::InputEvent& e);
     std::vector<render::LineVertex> measureLines(size_t panelIndex) const;

@@ -32,5 +32,7 @@ EditResult alignObjects(const std::shared_ptr<const doc::DocumentVersion>& base,
 EditResult distributeObjects(const std::shared_ptr<const doc::DocumentVersion>& base, const std::vector<doc::SelRef>& sels, int axis, const ArrangeContext& ctx);
 // The origin of every selected brush entity (not the world) goes to the middle of its brushes; the brushes stay.
 EditResult originToCentre(const std::shared_ptr<const doc::DocumentVersion>& base, const std::vector<doc::SelRef>& sels);
+// The same, but the origins go to `point` (the temporary pivot).
+EditResult originToPoint(const std::shared_ptr<const doc::DocumentVersion>& base, const std::vector<doc::SelRef>& sels, const V3& point);
 
 } // namespace native::tools

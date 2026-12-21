@@ -81,7 +81,7 @@ bool MainWindow::startTransform(render::ViewportWindow* vp, tools::ModalKind kin
         statusBar()->showMessage(QStringLiteral("An entity inside a prefab cannot be scaled: open the prefab to change its size"), 5000);
         return false;
     }
-    const auto pivot = pivotOf(sels);
+    const auto pivot = kind == tools::ModalKind::Grab ? pivotOf(sels) : turnPivot(sels);
     if (!pivot) return false;
     const size_t index = panelIndexOf(vp);
     if (index >= panels_.size()) return false;
@@ -473,7 +473,7 @@ MainWindow::GizmoTarget MainWindow::gizmoTarget(render::ViewportWindow* vp) {
         g.mode = render::GizmoMode::Move;   // with the origin selected it is always the move gizmo
         g.originEntity = originSel_;
     } else {
-        const auto pivot = pivotOf(sels);
+        const auto pivot = vp->rig().settings().gizmo == render::GizmoMode::Move ? pivotOf(sels) : turnPivot(sels);
         if (!pivot) return g;
         g.pivot = asVec(*pivot);
         g.mode = vp->rig().settings().gizmo;
@@ -526,6 +526,19 @@ void MainWindow::leaveOrigin() {
 std::vector<render::LineVertex> MainWindow::gizmoLinesFor(size_t index) {
     std::vector<render::LineVertex> lines = gizmoLinesOnly(index);
     if (index >= panels_.size()) return lines;
+    if (tempPivot_ && panels_[index].window) {   // the temporary pivot: a cross
+        render::ViewportWindow* vp = panels_[index].window;
+        const render::Vec3 at = asVec(*tempPivot_);
+        const double half = 8.0 * tools::metresPerPixelAt(vp->rig().active().distanceTo(at), vp->rig().active().fovY, std::max(1, vp->height()));
+        const uint32_t color = render::packColor(1.0f, 0.55f, 0.1f, 1.0f);
+        for (int axis = 0; axis < 3; ++axis) {
+            tools::V3 a = *tempPivot_, b = *tempPivot_;
+            a[static_cast<size_t>(axis)] -= half;
+            b[static_cast<size_t>(axis)] += half;
+            lines.push_back({{static_cast<float>(a[0]), static_cast<float>(a[1]), static_cast<float>(a[2])}, color});
+            lines.push_back({{static_cast<float>(b[0]), static_cast<float>(b[1]), static_cast<float>(b[2])}, color});
+        }
+    }
     const std::vector<render::LineVertex> figure = scaleFigureLinesFor(index);
     lines.insert(lines.end(), figure.begin(), figure.end());
     if (snapMarker_ && snapMarker_->panel == index && snapMarkerWanted()) {   // DX.3
@@ -699,6 +712,11 @@ tools::PivotBounds MainWindow::pivotBounds() const {
         return box;
     };
     return bounds;
+}
+
+std::optional<tools::V3> MainWindow::turnPivot(const std::vector<doc::SelRef>& sels) const {
+    if (tempPivot_ && !sels.empty()) return tempPivot_;
+    return pivotOf(sels);
 }
 
 std::optional<tools::V3> MainWindow::pivotOf(const std::vector<doc::SelRef>& sels) const {

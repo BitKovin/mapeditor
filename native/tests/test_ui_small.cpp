@@ -232,3 +232,26 @@ TEST_CASE("small: the scale figure is put down and taken away, and goes with its
     window.setDocument(emptyDoc(), true);
     CHECK_FALSE(window.scaleFigure());
 }
+
+TEST_CASE("small: the temporary pivot is what rotate 90 turns around, and origins can be put on it") {
+    ui::Services sv;
+    sv.keymapPresetPath = std::string(NATIVE_ASSETS_DIR) + "/keymaps/default.json";
+    ui::MainWindow window(sv);
+    tools::EditResult added = tools::addPointEntity(emptyDoc(), "light_point", {4, 0, 0}, {}, std::nullopt);
+    REQUIRE(added.version);
+    window.setDocument(added.version, true);
+    const std::string id = added.version->entities.back()->typed.id;
+    window.selection().select(doc::SelRef::entity(id));
+    window.setPivot({0, 0, 0});
+    REQUIRE(window.rotateSelected90(1));
+    const core::Vec3 o = window.document()->entities.back()->typed.origin;
+    CHECK(o.x == doctest::Approx(0));
+    CHECK(std::abs(o.z) == doctest::Approx(4));
+    window.clearPivot();
+    CHECK_FALSE(window.pivotPoint());
+    REQUIRE(window.rotateSelected90(1));   // about its own middle: it stays
+    CHECK(std::abs(window.document()->entities.back()->typed.origin.z) == doctest::Approx(4));
+    window.setPivot({1, 1, 1});
+    window.setDocument(emptyDoc(), true);
+    CHECK_FALSE(window.pivotPoint());
+}

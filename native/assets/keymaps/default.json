@@ -30,6 +30,8 @@
     { "action": "edit.cut", "context": "area:viewport", "input": "Ctrl+X" },
     { "action": "edit.paste", "context": "area:viewport", "input": "Ctrl+V" },
     { "action": "edit.paste_in_place", "context": "area:viewport", "input": "Ctrl+Alt+V" },
+    { "action": "edit.set_pivot", "context": "area:viewport", "input": "Shift+P" },
+    { "action": "edit.clear_pivot", "context": "area:viewport", "input": "Alt+P" },
     { "action": "edit.paste_camera", "context": "area:viewport", "input": "Shift+V" },
     { "action": "edit.move_to_camera", "context": "area:viewport", "input": "Ctrl+Shift+V" },
     { "action": "edit.group", "context": "area:viewport", "input": "Alt+G" },

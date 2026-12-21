@@ -77,7 +77,7 @@ bool MainWindow::snapSelected() {
 bool MainWindow::flipSelected(int axis) {
     if (!document_ || axis < 0 || axis > 2) return false;
     const std::vector<doc::SelRef> sels = transformSelection();
-    const auto pivot = pivotOf(sels);
+    const auto pivot = turnPivot(sels);
     if (!pivot || tools::selectedBrushes(*document_, sels).empty()) {
         statusBar()->showMessage(QStringLiteral("Flip: select a brush first"), 5000);
         return false;
@@ -95,7 +95,7 @@ bool MainWindow::flipSelected(int axis) {
 bool MainWindow::rotateSelected90(int axis, int dir) {
     if (!document_ || axis < 0 || axis > 2) return false;
     const std::vector<doc::SelRef> sels = transformSelection();
-    const auto pivot = pivotOf(sels);
+    const auto pivot = turnPivot(sels);
     if (!pivot) {
         statusBar()->showMessage(QStringLiteral("Rotate: select something first"), 5000);
         return false;

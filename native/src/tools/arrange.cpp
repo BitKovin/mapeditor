@@ -161,7 +161,10 @@ EditResult distributeObjects(const Base& base, const std::vector<doc::SelRef>& s
     return moveObjects(base, objects, deltas, ctx, "Distribute");
 }
 
-EditResult originToCentre(const Base& base, const std::vector<doc::SelRef>& sels) {
+namespace {
+
+// Moves the origin of every selected brush entity to `point`, else to the middle of its own brushes.
+EditResult moveOrigins(const Base& base, const std::vector<doc::SelRef>& sels, const std::optional<V3>& point, const char* label, const char* refusal) {
     if (!base) return {};
     EditResult r;
     Base version = base;
@@ -174,15 +177,26 @@ EditResult originToCentre(const Base& base, const std::vector<doc::SelRef>& sels
         V3 lo, hi;
         if (node.typed.classname == "worldspawn" || node.brushes.empty() || !itemBounds(*base, {doc::SelRef::entity(s.entityId)}, lo, hi)) continue;
         const core::Vec3 o = node.typed.origin;
-        const V3 delta{(lo[0] + hi[0]) / 2 - o.x, (lo[1] + hi[1]) / 2 - o.y, (lo[2] + hi[2]) / 2 - o.z};
+        const V3 to = point ? *point : V3{(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2};
+        const V3 delta{to[0] - o.x, to[1] - o.y, to[2] - o.z};
         if (std::abs(delta[0]) < 1e-9 && std::abs(delta[1]) < 1e-9 && std::abs(delta[2]) < 1e-9) continue;
         const Base next = moveEntityOrigin(version, s.entityId, delta);
         if (next) version = next;
     }
-    if (version == base) return refusedArrange("Origin to centre: select a brush entity whose origin is elsewhere");
+    if (version == base) return refusedArrange(refusal);
     r.version = version;
-    r.label = "Origin to centre";
+    r.label = label;
     return r;
+}
+
+} // namespace
+
+EditResult originToCentre(const Base& base, const std::vector<doc::SelRef>& sels) {
+    return moveOrigins(base, sels, std::nullopt, "Origin to centre", "Origin to centre: select a brush entity whose origin is elsewhere");
+}
+
+EditResult originToPoint(const Base& base, const std::vector<doc::SelRef>& sels, const V3& point) {
+    return moveOrigins(base, sels, point, "Origin to pivot", "Origin to pivot: select a brush entity whose origin is elsewhere");
 }
 
 } // namespace native::tools
