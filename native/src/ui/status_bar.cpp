@@ -44,6 +44,13 @@ StatusFields::StatusFields(MainWindow& window) : QObject(&window), win_(window) 
     coords_->setToolTip(QStringLiteral("The world position under the pointer, and where the grid snaps it"));
     coords_->hide();
     bar->addPermanentWidget(coords_);
+    problemsChip_ = new QToolButton(bar);
+    problemsChip_->setObjectName(QStringLiteral("status:problems"));
+    problemsChip_->setAutoRaise(true);
+    problemsChip_->setToolTip(QStringLiteral("Map problems; click to list them in Messages"));
+    problemsChip_->hide();
+    QObject::connect(problemsChip_, &QToolButton::clicked, this, [this] { win_.showMessagesPanel(); });
+    bar->addPermanentWidget(problemsChip_);
     tool_ = field(bar, "status:tool");
     grid_ = field(bar, "status:grid");
     grid_->setToolTip(QStringLiteral("Click for the Snapping menu (snap, grid size, rotation, scale)."));
@@ -144,5 +151,10 @@ void StatusFields::setPointer(const QString& text) {
 }
 
 QString StatusFields::pointerText() const { return coords_->text(); }
+
+void StatusFields::setProblems(const QString& summary) {
+    problemsChip_->setText(summary);
+    problemsChip_->setVisible(!summary.isEmpty());
+}
 
 } // namespace native::ui

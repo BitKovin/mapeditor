@@ -11,6 +11,7 @@
 #include "tools/status_text.h"
 #include "ui/app_actions.h"
 #include "ui/main_window.h"
+#include "ui/messages_panel.h"
 #include "ui/status_bar.h"
 
 using namespace native;
@@ -104,4 +105,33 @@ TEST_CASE("feedback: the status message an action did not replace stays; the poi
     CHECK(tools::coordsText({12.48, 0, -3.02}, 0.5) == std::string("12.48 0 -3.02  \xe2\x86\x92  12.5 0 -3"));
     CHECK(tools::coordsText({1, 0, 2}, 0.5) == "1 0 2");
     CHECK(tools::coordsText({1.26, 0, 2}, 0) == "1.26 0 2");
+}
+
+TEST_CASE("map problems: listed in Messages and counted in the status bar; a click selects what the line is about") {
+    Fixture f;
+    f.window.runMapCheck();
+    CHECK(f.window.problems().empty());
+    const doc::LoadResult r = doc::loadDocumentText(R"({"schemaVersion": "0.2", "entities": []})");
+    doc::VersionEditor ed(r.version);
+    core::Entity w;
+    w.id = "w";
+    w.classname = "worldspawn";
+    w.brushes.push_back(core::Brush::makeBox("a", {0, 0, 0}, {1, 1, 1}, "dev/grey"));
+    REQUIRE(ed.addEntity(w));
+    core::Entity l;
+    l.id = "l";
+    l.classname = "light";
+    l.keyvalues["target"] = "nobody";
+    l.origin = {0.5, 0.5, 0.5};
+    REQUIRE(ed.addEntity(l));
+    f.window.setDocument(ed.finish(), true);
+    f.window.runMapCheck();
+    REQUIRE(f.window.problems().size() == 1);
+    CHECK(f.window.problems()[0].rule == "reference");
+    REQUIRE(f.window.messagesPanel());
+    CHECK(f.window.messagesPanel()->problemTexts().size() == 1);
+    CHECK(f.window.selectProblem(0));
+    REQUIRE(f.window.selection().items().size() == 1);
+    CHECK(f.window.selection().items()[0].entityId == "l");
+    CHECK_FALSE(f.window.selectProblem(9));
 }

@@ -32,6 +32,9 @@ public:
     // The world position under the pointer and the snapped one (DX.5); "" hides the field.
     void setPointer(const QString& text);
     QString pointerText() const;
+    // The problem count chip (DX.10): "" hides it; a click opens Messages.
+    void setProblems(const QString& summary);
+    QToolButton* problemsButton() const { return problemsChip_; }
     // The keys of the active tool / modal operator ("LMB / Enter confirm  ·  RMB / Escape cancel"), made from the keymap.
     QString hintText() const;
     // Recomputes the labels at once (tests; the window schedules it).
@@ -51,6 +54,7 @@ private:
     MainWindow& win_;
     QLabel *coords_ = nullptr, *hint_ = nullptr, *tool_ = nullptr, *grid_ = nullptr, *selection_ = nullptr, *map_ = nullptr;
     QToolButton* folder_ = nullptr;
+    QToolButton* problemsChip_ = nullptr;
     QTimer* timer_ = nullptr;
     int updates_ = 0;
 };

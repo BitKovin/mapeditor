@@ -9,6 +9,7 @@
 #include <QStatusBar>
 
 #include "doc/selection.h"
+#include "graph/graph_info.h"
 #include "render/viewport_window.h"
 #include "tools/status_text.h"
 #include "ui/app_actions.h"
@@ -140,6 +141,11 @@ void MainWindow::actionObserved(const actions::ActionDef& def, actions::ActionEn
 
 void MainWindow::setupFeedback() {
     registry_.setObserver([this](const actions::ActionDef& def, actions::ActionEnv& env, const actions::Invocation& inv, bool before) { actionObserved(def, env, inv, before); });
+    checkTimer_.setSingleShot(true);
+    checkTimer_.setInterval(500);
+    QObject::connect(&checkTimer_, &QTimer::timeout, this, [this] { runMapCheck(); });
+    QObject::connect(this, &MainWindow::documentChanged, this, [this] { checkTimer_.start(); });
+    QObject::connect(this, &MainWindow::assetsRootChanged, this, [this] { checkTimer_.start(); });
     router_.setRefused([this](const actions::ActionDef& def, const nlohmann::json& params, actions::ActionEnv& env) { actionRefused(def, env, params); });
     // results that are not in the picture always say so
     for (const char* id : {"edit.copy", "edit.cut", "edit.paste", "edit.undo", "edit.redo", "file.save", "file.save_as", "snap.toggle", "snap.grid_size", "grid.larger", "grid.smaller",
@@ -171,6 +177,48 @@ void MainWindow::updatePointerCoords(size_t index, QPointF p) {
         if (!at && std::abs(ray.dir.y) > 1e-6 && -ray.origin.y / ray.dir.y > 0) at = ray.origin + ray.dir * (-ray.origin.y / ray.dir.y);   // the ground
     }
     statusFields_->setPointer(at ? QString::fromStdString(tools::coordsText({at->x, at->y, at->z}, render::snapStep(vp->rig().settings()))) : QString());
+}
+
+// ---- map problems --------------------------------------------------------------------------------------------------------------------------
+
+void MainWindow::runMapCheck() {
+    checkTimer_.stop();
+    std::vector<tools::MapProblem> found;
+    if (document_) {
+        tools::MapCheckContext context;
+        context.definitions = entityDefs_.get();
+        context.assetsRoot = assetsRoot_;
+        if (profile_) context.profile = *profile_;
+        else context.assetsRoot.clear();   // without a profile the texture folders are unknown
+        const std::filesystem::path root = context.assetsRoot;
+        if (!root.empty())
+            context.graph = [root](const std::string& rel) {
+                const graph::GraphInfo info = graph::graphInfo(root, rel);
+                if (info.state == graph::CompileState::Missing) return tools::MapCheckContext::GraphState{true, "is missing"};
+                if (info.state == graph::CompileState::Broken) return tools::MapCheckContext::GraphState{true, "cannot be read"};
+                if (info.state != graph::CompileState::Compiled) return tools::MapCheckContext::GraphState{false, "is not compiled"};
+                return tools::MapCheckContext::GraphState{};
+            };
+        found = tools::checkMap(*document_, context);
+    }
+    problems_ = std::move(found);
+    if (messagesPanel_) messagesPanel_->setProblems(problems_);
+    if (statusFields_) statusFields_->setProblems(QString::fromStdString(tools::problemSummary(problems_)));
+}
+
+bool MainWindow::selectProblem(size_t index) {
+    if (!document_ || index >= problems_.size() || problems_[index].select.empty()) return false;
+    selection_->selectMany(*document_, problems_[index].select);
+    if (selection_->empty()) return false;
+    refreshOutline();
+    frameItems(true);
+    return true;
+}
+
+void MainWindow::showMessagesPanel() {
+    if (!messagesDock_) return;
+    messagesDock_->toggleView(true);
+    messagesDock_->setAsCurrentTab();
 }
 
 } // namespace native::ui

@@ -39,6 +39,7 @@
 #include "render/rt_lights.h"
 #include "scene/snapshot.h"
 #include "tools/texturing/uv_manip.h"
+#include "tools/map_check.h"
 #include "tools/alt_pick.h"
 #include "tools/context_menu.h"
 #include "tools/details.h"
@@ -549,6 +550,12 @@ public:
     bool invertSelectionItems();
     bool deselectAll();
     bool nudgeSelected(const std::string& key, bool fine = false);
+    // ---- map problems (DX.10): checked a moment after every change, shown in Messages, counted in the status bar ----
+    void runMapCheck();   // now
+    const std::vector<tools::MapProblem>& problems() const { return problems_; }
+    bool selectProblem(size_t index);   // selects what the line is about and frames it
+    void showMessagesPanel();
+
     // ---- feedback (DX.5 / DX.15b; main_window_feedback.cpp): toasts at the active viewport, and no action is silent ----
     void toast(const QString& text, bool error = false);
     QStringList toasts() const;   // the ones on screen, oldest first
@@ -1246,6 +1253,9 @@ private:
     };
     Observed observe() const;
     void setupFeedback();
+    std::vector<tools::MapProblem> problems_;
+    QTimer checkTimer_;
+    const void* playAskedFor_ = nullptr;   // the document the "play with errors?" question was answered for
     void actionObserved(const actions::ActionDef& def, actions::ActionEnv& env, const actions::Invocation& inv, bool before);
     void actionRefused(const actions::ActionDef& def, const actions::ActionEnv& env, const nlohmann::json& params);
     Notifications* notifications_ = nullptr;

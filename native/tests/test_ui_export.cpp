@@ -100,9 +100,12 @@ TEST_CASE("File > Export writes the map in the game's format on its own thread; 
     CHECK(window.launchSettings().workingDir == s.workingDir);
 
     // Play map with a game that does not exist: the export runs, then the missing program is reported (nothing is started)
+    QStringList asked;   // the temporary game has no textures: Play asks before it goes on (DX.10)
+    window.setConfirmHandler([&](const QString&, const QString& text) { asked << text; return true; });
     window.playMap();
     REQUIRE(waitUntil([&] { return !window.exporting() && errors.list.size() >= 3; }, 120000));
     CHECK(errors.list.back().contains(QStringLiteral("does not exist")));
+    CHECK(asked.size() <= 1);
     CHECK(fs::exists(game.root / "maps" / "demo_lit.bsp"));
 }
 

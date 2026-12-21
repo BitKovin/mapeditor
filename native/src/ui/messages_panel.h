@@ -5,7 +5,12 @@
 #pragma once
 
 #include <QDateTime>
+#include <QStringList>
 #include <QWidget>
+
+#include <vector>
+
+#include "tools/map_check.h"
 
 class QListWidget;
 
@@ -24,12 +29,18 @@ public:
     explicit MessagesPanel(MainWindow& window, QWidget* parent = nullptr);
 
     /// Adds a message (the status bar's messageChanged calls this; empty texts and a repeat of the last text are ignored).
+    // The map problems (DX.10): a list above the log, hidden when there are none; a click selects what the line is about.
+    void setProblems(const std::vector<tools::MapProblem>& problems);
+    QStringList problemTexts() const;
+
     void add(const QString& text, const QDateTime& when = QDateTime::currentDateTime());
     void clear();
     /// "12:03:41  text" per row, oldest first.
     QStringList rows() const;
 
 private:
+    QListWidget* problems_ = nullptr;
+    MainWindow& window_;
     QListWidget* list_ = nullptr;
     QDateTime lastTime_;
     QString lastText_;

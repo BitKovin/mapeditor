@@ -13,10 +13,17 @@
 
 namespace native::ui {
 
-MessagesPanel::MessagesPanel(MainWindow& window, QWidget* parent) : QWidget(parent) {
+MessagesPanel::MessagesPanel(MainWindow& window, QWidget* parent) : QWidget(parent), window_(window) {
     setObjectName(QStringLiteral("MessagesPanel"));
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(4, 4, 4, 4);
+    problems_ = new QListWidget(this);
+    problems_->setObjectName(QStringLiteral("problemsList"));
+    problems_->setToolTip(QStringLiteral("Problems of the map; click one to select what it is about."));
+    problems_->setWordWrap(true);
+    problems_->hide();
+    v->addWidget(problems_, 1);
+    QObject::connect(problems_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) { window_.selectProblem(static_cast<size_t>(problems_->row(item))); });
     list_ = new QListWidget(this);
     list_->setObjectName(QStringLiteral("messagesList"));
     list_->setToolTip(QStringLiteral("What the status bar said, with the time."));
@@ -60,6 +67,19 @@ void MessagesPanel::clear() {
 QStringList MessagesPanel::rows() const {
     QStringList out;
     for (int i = 0; i < list_->count(); ++i) out << list_->item(i)->text();
+    return out;
+}
+
+void MessagesPanel::setProblems(const std::vector<tools::MapProblem>& problems) {
+    problems_->clear();
+    for (const tools::MapProblem& p : problems)
+        problems_->addItem((p.error ? QStringLiteral("Error: ") : QStringLiteral("Warning: ")) + QString::fromStdString(p.message));
+    problems_->setVisible(!problems.empty());
+}
+
+QStringList MessagesPanel::problemTexts() const {
+    QStringList out;
+    for (int i = 0; i < problems_->count(); ++i) out << problems_->item(i)->text();
     return out;
 }
 

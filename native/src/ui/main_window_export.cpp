@@ -1,6 +1,7 @@
 // ui/main_window_export -- File > Export, Play map and Import Quake Map (T9.3). The export itself is exporting/export_job (the Core's exporter on its own thread);
 // this file is the dialogs, the status bar progress, starting the game and replacing the map by an imported one.
 // Thread: UI thread. Spec: 08_MILESTONES.md T9.3, 06_LIGHTING.md section 13.
+#include <algorithm>
 #include "graph/graph_panel.h"
 #include <QFileDialog>
 #include <QFileInfo>
@@ -170,6 +171,15 @@ void MainWindow::playMap() {
     if (launch.exe.empty()) {
         reportError(QStringLiteral("Play map: set the game's executable in Settings > General > Run game."));
         return;
+    }
+    runMapCheck();
+    const auto errors = std::count_if(problems_.begin(), problems_.end(), [](const tools::MapProblem& p) { return p.error; });
+    if (errors > 0 && playAskedFor_ != document_.get()) {
+        if (!confirm(QStringLiteral("Play map"), QStringLiteral("The map has %1 error%2 (see Messages). Play anyway?").arg(errors).arg(errors == 1 ? "" : "s"))) {
+            showMessagesPanel();
+            return;
+        }
+        playAskedFor_ = document_.get();
     }
     exporting::ExporterInfo info;
     try {
