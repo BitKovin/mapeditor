@@ -66,6 +66,9 @@ struct HideState {
 
 // Keys that hide a selection: a selected brush hides that brush, an entity selected as a whole hides the entity, an instance hides it.
 std::vector<std::string> hideKeys(const std::vector<doc::SelRef>& sels);
+// Keys that hide everything but a selection ("Hide unselected"): a selected brush or face keeps its brush, an entity selected as a whole keeps all of it,
+// anything selected inside an instance keeps the instance. Nothing selected = empty (the whole map is never hidden by this).
+std::vector<std::string> unselectedKeys(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>& sels);
 // The selection without what is hidden now.
 std::vector<doc::SelRef> pruneHidden(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>& sels, const HideState& hide);
 

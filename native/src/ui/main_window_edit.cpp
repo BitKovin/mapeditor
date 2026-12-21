@@ -577,6 +577,17 @@ bool MainWindow::hideSelected() {
     return true;
 }
 
+bool MainWindow::hideUnselected() {
+    if (!document_) return false;
+    const std::vector<std::string> keys = tools::unselectedKeys(*document_, selection_->items());
+    if (keys.empty()) return false;
+    std::set<std::string> all = hide_.keys;
+    all.insert(keys.begin(), keys.end());
+    setHiddenKeys(all);
+    statusBar()->showMessage(QStringLiteral("Only the selection is shown. Unhide all shows everything again."), 5000);
+    return true;
+}
+
 void MainWindow::unhideAll() { setHiddenKeys({}); }
 
 HideDialog* MainWindow::openHideDialog(bool show) {

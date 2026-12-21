@@ -731,6 +731,7 @@ public:
     HideDialog* openHideDialog(bool show = true);
     HideDialog* hideDialog() const { return hideDialog_; }
     bool hideSelected();
+    bool hideUnselected();   // hides everything that is not selected (a view setting, like Hide)
     void unhideAll();
     void setHideRules(const std::vector<tools::HideRule>& rules);
     void setHiddenKeys(const std::set<std::string>& keys);

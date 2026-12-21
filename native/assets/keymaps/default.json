@@ -37,6 +37,7 @@
     { "action": "edit.move_to_entity", "context": "area:viewport", "input": "Ctrl+M" },
     { "action": "edit.hide", "context": "area:viewport", "input": "H" },
     { "action": "edit.unhide_all", "context": "area:viewport", "input": "Shift+H" },
+    { "action": "edit.hide_unselected", "context": "area:viewport", "input": "Ctrl+Shift+H" },
     { "action": "edit.select_similar", "context": "area:viewport", "input": "Shift+A", "params": { "kind": "class" } },
     { "action": "edit.select_similar", "context": "area:viewport", "input": "Ctrl+Shift+A", "params": { "kind": "texture" } },
     { "action": "edit.select_expand", "context": "area:viewport", "input": "Ctrl+E" },

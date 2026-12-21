@@ -139,3 +139,15 @@ TEST_CASE("visibility: hidden things leave the selection") {
     hide.keys = {tools::brushKey("d1", "d1b")};
     CHECK(tools::pruneHidden(*d, sel, hide) == std::vector<SelRef>{SelRef::brush("w", "wb")});
 }
+
+TEST_CASE("hide unselected: keeps the picked brushes and whole entities, hides the rest") {
+    core::Entity world = brushEnt("w", "worldspawn", 0);
+    world.brushes.push_back(core::Brush::makeBox("other", {3, 0, 0}, {4, 1, 1}, "dev/grey"));
+    const auto doc = docOf({world, brushEnt("door", "func_door", 6), brushEnt("lift", "func_plat", 9)});
+    CHECK(tools::unselectedKeys(*doc, {}).empty());
+    const std::vector<std::string> keys = tools::unselectedKeys(*doc, {SelRef::brush("w", "wb"), SelRef::entity("door")});
+    CHECK(keys == std::vector<std::string>{tools::brushKey("w", "other"), tools::entityKey("lift")});
+    // one brush of an entity: the entity stays, its other brushes go
+    CHECK(tools::unselectedKeys(*doc, {SelRef::brush("door", "doorb")}) ==
+          std::vector<std::string>{tools::brushKey("w", "wb"), tools::brushKey("w", "other"), tools::entityKey("lift")});
+}

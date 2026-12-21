@@ -450,6 +450,7 @@ void editActions(actions::Registry& r) {
         {"edit.group", "Group", "Moves the selected brushes into a new func_group entity.", "&Edit", true, 5},
         {"edit.ungroup", "Ungroup", "Moves the selected brushes (those of selected groups) back into the world.", "&Edit", false, 6},
         {"edit.hide", "Hide", "Hides the selection (a view setting: not saved, not undone).", "&Edit", true, 7},
+        {"edit.hide_unselected", "Hide unselected", "Shows only the selection: everything else is hidden (a view setting; Unhide all brings it back).", "&Edit", false, 8},
     };
     for (const Def& df : defs) {
         ActionDef d;
@@ -473,6 +474,7 @@ void editActions(actions::Registry& r) {
                 case 5: w->groupSelected(); break;
                 case 6: w->ungroupSelected(); break;
                 case 7: w->hideSelected(); break;
+                case 8: w->hideUnselected(); break;
                 default: break;
             }
         };

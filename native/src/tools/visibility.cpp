@@ -167,6 +167,32 @@ std::vector<std::string> hideKeys(const std::vector<doc::SelRef>& sels) {
     return out;
 }
 
+std::vector<std::string> unselectedKeys(const doc::DocumentVersion& d, const std::vector<doc::SelRef>& sels) {
+    std::vector<std::string> out;
+    if (sels.empty()) return out;
+    std::set<std::string> whole, brushes, instances;
+    for (const doc::SelRef& s : sels) {
+        if (!s.instancePath.empty()) instances.insert(s.instancePath[0]);
+        else if (s.brushId.empty()) whole.insert(s.entityId);
+        else brushes.insert(brushKey(s.entityId, s.brushId));
+    }
+    for (const auto& node : d.entities) {
+        const core::Entity& e = node->typed;
+        if (whole.count(e.id)) continue;
+        const bool world = e.classname == "worldspawn";
+        const bool anyBrush = std::any_of(node->brushes.begin(), node->brushes.end(), [&](const auto& b) { return brushes.count(brushKey(e.id, b->brush.id)) > 0; });
+        if (!world && !anyBrush) {
+            out.push_back(entityKey(e.id));
+            continue;
+        }
+        for (const auto& b : node->brushes)
+            if (!brushes.count(brushKey(e.id, b->brush.id))) out.push_back(brushKey(e.id, b->brush.id));
+    }
+    for (const auto& i : d.instances)
+        if (!instances.count(i->typed.id)) out.push_back(instanceKey(i->typed.id));
+    return out;
+}
+
 std::vector<doc::SelRef> pruneHidden(const doc::DocumentVersion& d, const std::vector<doc::SelRef>& sels, const HideState& hide) {
     const auto matcher = ruleMatcher(hide.rules);
     std::vector<doc::SelRef> keep;
