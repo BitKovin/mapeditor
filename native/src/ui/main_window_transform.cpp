@@ -484,8 +484,14 @@ bool MainWindow::originHit(render::ViewportWindow* vp, QPointF p) {
         }
     }
     if (hit.empty()) return false;
-    originSel_ = hit;
     gizmoHover_ = {panelIndexOf(vp), -1};
+    return selectOrigin(hit);
+}
+
+bool MainWindow::selectOrigin(const std::string& entityId) {
+    const auto handles = originHandles();
+    if (std::none_of(handles.begin(), handles.end(), [&](const auto& h) { return h.first == entityId; })) return false;
+    originSel_ = entityId;
     refreshGizmos();
     statusBar()->showMessage(QStringLiteral("Origin selected: drag an arrow to move it (Esc or a click elsewhere to finish)"), 6000);
     return true;

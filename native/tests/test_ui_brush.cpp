@@ -645,3 +645,36 @@ TEST_CASE("UV mode (BR.6): U in and out, one undo step per drag, Escape gives a 
     CHECK_FALSE(f.window.clipperActive());
     CHECK(f.window.uvMode());
 }
+
+// PG.T (Shell tests/originGizmo.test.ts)
+TEST_CASE("origin: Esc leaves origin editing but keeps the entity selected; another selection ends it and coming back does not resurrect it") {
+    ui::MainWindow window(services());
+    const doc::LoadResult r = doc::loadDocumentText(R"({"schemaVersion": "0.2", "entities": []})");
+    REQUIRE(r.version);
+    doc::VersionEditor ed(r.version);
+    core::Entity door;
+    door.id = "door";
+    door.classname = "func_door";
+    door.origin = {2, 0, 2};
+    door.brushes.push_back(core::Brush::makeBox("d1", {2, 0, 2}, {3, 1, 3}, "dev/grey"));
+    REQUIRE(ed.addEntity(door));
+    core::Entity other;
+    other.id = "other";
+    other.classname = "func_group";
+    other.brushes.push_back(core::Brush::makeBox("o1", {5, 0, 0}, {6, 1, 1}, "dev/grey"));
+    REQUIRE(ed.addEntity(other));
+    window.setDocument(ed.finish(), true);
+    window.selection().select(SelRef::entity("door"));
+    REQUIRE(window.selectOrigin("door"));
+    CHECK(window.originSelected() == "door");
+    CHECK_FALSE(window.canUndo());
+    CHECK(window.runAction("transform.leave_origin"));
+    CHECK(window.originSelected().empty());
+    CHECK_FALSE(window.selection().empty());
+    REQUIRE(window.selectOrigin("door"));
+    window.selection().select(SelRef::entity("other"));
+    CHECK(window.originSelected().empty());
+    window.selection().select(SelRef::entity("door"));
+    CHECK(window.originSelected().empty());
+    CHECK_FALSE(window.selectOrigin("nothing"));
+}

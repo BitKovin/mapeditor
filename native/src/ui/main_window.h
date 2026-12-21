@@ -408,6 +408,7 @@ public:
     // Where the angle handle (the diamond of a selected point entity) sits now; none when the selection shows none.
     std::optional<render::Vec3> angleHandleTip() const;
     void leaveOrigin();
+    bool selectOrigin(const std::string& entityId);   // what a click on its square does; only an entity that shows one
     // The gizmo of a viewport as lines (what the render thread draws); empty = none.
     std::vector<render::LineVertex> gizmoLinesFor(size_t panelIndex);
     void refreshGizmos();
