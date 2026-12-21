@@ -63,6 +63,7 @@
 #include "tools/mesh/cut.h"
 #include "tools/mesh/session.h"
 #include "tools/mesh/select.h"
+#include "tools/arrange.h"
 #include "tools/select_ops.h"
 #include "tools/visibility.h"
 #include "ui/app_actions.h"
@@ -123,6 +124,7 @@ namespace core { struct BspExportResult; }
 namespace native::render { struct LineVertex; enum class GizmoMode; struct PickOptions; struct PickHit; }
 
 class QMenu;
+class QDialog;
 
 namespace native::ui {
 
@@ -744,6 +746,14 @@ public:
     // Undo / redo of the selection alone; false when there is no other selection to go to.
     bool selectionBack();
     bool selectionForward();
+    // Edit > Arrange (tools/arrange): each is one undo step, false when refused (the status bar says why).
+    bool arraySelected(int count, const core::Vec3& step);
+    bool radialArraySelected(int count, int axis, double degrees, const core::Vec3& centre);
+    bool mirrorCopySelected(int axis);
+    bool alignSelected(int axis, tools::AlignTo to);
+    bool distributeSelected(int axis);
+    bool originToCentreSelected();
+    QDialog* openArrayDialog(bool radial, bool show = true);
     bool hideUnselected();   // hides everything that is not selected (a view setting, like Hide)
     void unhideAll();
     void setHideRules(const std::vector<tools::HideRule>& rules);

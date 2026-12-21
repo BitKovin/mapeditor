@@ -5,6 +5,11 @@
 
 #include <iterator>
 
+#include <QPushButton>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
+#include <QSpinBox>
 #include <QAction>
 #include <QSettings>
 #include <QTemporaryDir>
@@ -189,4 +194,26 @@ TEST_CASE("small: undo selection brings the earlier selection back without touch
     CHECK(window.selectionForward());
     CHECK(window.selection().items() == std::vector<doc::SelRef>{doc::SelRef::entity(b)});
     CHECK(window.document() == two.version);
+}
+
+TEST_CASE("small: the array dialog makes the copies, paste in place keeps the place") {
+    ui::Services sv;
+    sv.keymapPresetPath = std::string(NATIVE_ASSETS_DIR) + "/keymaps/default.json";
+    ui::MainWindow window(sv);
+    tools::EditResult added = tools::addPointEntity(emptyDoc(), "light_point", {1, 2, 3}, {}, std::nullopt);
+    REQUIRE(added.version);
+    window.setDocument(added.version, true);
+    window.selection().select(doc::SelRef::entity(added.version->entities.back()->typed.id));
+    const size_t before = window.document()->entities.size();
+    QDialog* d = window.openArrayDialog(false, false);
+    d->findChild<QSpinBox*>(QStringLiteral("count"))->setValue(2);
+    d->findChild<QDoubleSpinBox*>(QStringLiteral("x"))->setValue(4);
+    d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+    REQUIRE(window.document()->entities.size() == before + 2);
+    CHECK(window.document()->entities.back()->typed.origin.x == doctest::Approx(9));
+
+    CHECK(window.copySelected());
+    CHECK(window.pasteClipboard());
+    CHECK(window.document()->entities.back()->typed.origin.x == doctest::Approx(9));
+    CHECK(window.document()->entities.back()->typed.origin.z == doctest::Approx(3));
 }

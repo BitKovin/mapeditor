@@ -11,6 +11,7 @@
 #include "ui/main_window.h"
 #include "ui/brush_actions.h"
 #include "ui/nrc_actions.h"
+#include "ui/arrange_actions.h"
 #include "ui/select_actions.h"
 #include "ui/snap_actions.h"
 #include "ui/texture_actions.h"
@@ -1257,6 +1258,7 @@ void registerAppActions(actions::Registry& r) {
     registerBrushActions(r);
     registerTextureActions(r);
     registerSelectActions(r);
+    registerArrangeActions(r);
     registerNrcActions(r);
     registerSnapActions(r);
 }
