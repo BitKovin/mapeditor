@@ -67,6 +67,7 @@ const std::vector<LevelSection>& levelSections() {
         {"_lod_range", "Range factor", 2, 1.1, 8, 0.1, false, "Each cascade reaches this many times further than the previous one (cascade k ends at Radius x Range^k)"},
         {"_lod_density", "Density per cascade", 0.5, 0.05, 1, 0.05, false, "Lightmap texels per metre of a cascade relative to the one before (0.5 = half, so a quarter in the second)"},
         {"_lod_cull_unseen", "Cull unseen surfaces", 1, 0, 1, 1, true, "1 = surfaces that nothing in the playable area can see (inside far closed buildings, backs of far walls) get the lowest cascade straight away"},
+        {"_lod_remove_unseen", "Remove unseen surfaces", 1, 0, 1, 1, true, "With Cull unseen surfaces on: 1 = those surfaces are left out of the lightmap and the exported map (they still block light), 0 = they get the lowest cascade"},
         {"_relief_distance", "Texture relief distance (m)", 48, 0, 100000, 1, false, "Export only: surfaces further than this from the playable area are written flat, without their texture relief (hundreds of thousands of triangles on a big level); 0 = relief everywhere. Needs a playable area"},
         {"_lightvol_margin", "Light volume margin (m)", 2, 0, 256, 0.5, false, "The light volume covers the playable area grown by this much"},
     }},

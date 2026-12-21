@@ -192,8 +192,8 @@ bool MainWindow::uvDragTo(const tools::V3& to, const tex::UvModifiers& mods) {
     std::shared_ptr<const doc::DocumentVersion> after = d.base;
     if (!unchanged) {
         const tools::BrushEdit edit = tex::uvEditGroup(d.base, d.face, d.group, next, textureInfo());
-        if (!edit.version) return false;
-        after = edit.version;
+        if (!edit.version && !edit.message.empty()) return false;
+        if (edit.version) after = edit.version;   // else: every face is as it began
     }
     if (after != document_) commitEdit(dragLabel(d.grab.kind), after);
     const std::string text = d.group.size() > 1 ? readout + "  (" + std::to_string(d.group.size()) + " faces)" : readout;

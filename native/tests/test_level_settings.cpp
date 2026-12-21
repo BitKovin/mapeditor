@@ -1,6 +1,9 @@
 // doc/level_settings: worldspawn keys with defaults, typed values to stored keys, ambient, sky, and the multi-key edit (T11.10a).
 #include <doctest.h>
 
+#include <fstream>
+#include <regex>
+
 #include <cmath>
 
 #include "doc/io.h"
@@ -31,7 +34,7 @@ TEST_CASE("level settings: the tables are what the Shell shows") {
     REQUIRE(sections.size() == 7);
     size_t fields = 0;
     for (const LevelSection& s : sections) fields += s.fields.size();
-    CHECK(fields == 39);
+    CHECK(fields == 40);   // the Shell's 39 and _lod_remove_unseen, which its table lacks
     const LevelField* scale = levelField("_light_scale");
     REQUIRE(scale);
     CHECK(scale->dflt.value() == 1);
@@ -140,4 +143,24 @@ TEST_CASE("level settings: the worldspawn is made when a value is set and there 
     REQUIRE(w);
     CHECK(w->id == "e_worldspawn");
     CHECK(w->keyvalues.at("_ao_radius") == "4");
+}
+
+// PG.T (Shell tests/levelSettings.test.ts): fails when Core learns a key the panel lacks
+TEST_CASE("level settings: every key the Core reads has a field (core/lights.cpp levelSettingsOf)") {
+    std::ifstream in(std::string(NATIVE_ASSETS_DIR) + "/../../core/src/lights.cpp", std::ios::binary);
+    REQUIRE(in.good());
+    const std::string source((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const size_t from = source.find("LevelSettings levelSettingsOf(");
+    REQUIRE(from != std::string::npos);
+    const size_t to = source.find("\n}", from);
+    const std::string body = source.substr(from, to - from);
+    const std::regex key("\"(_[a-z_]+)\"");
+    int found = 0;
+    for (std::sregex_iterator it(body.begin(), body.end(), key), end; it != end; ++it) {
+        const std::string name = (*it)[1].str();
+        ++found;
+        INFO(name);
+        CHECK((name == "_ambient" || levelField(name) != nullptr));   // the ambient light has its own colour and intensity rows
+    }
+    CHECK(found > 15);
 }
