@@ -59,4 +59,8 @@ struct IconModel {
 using ColorOf = std::function<std::optional<std::array<double, 3>>(const std::string& classname)>;
 IconModel iconOf(const std::vector<core::ResolvedEntity>& content, const scene::BoxOf& boxOf, const ColorOf& colorOf, int px, double margin = 4);
 
+/// The icon of a point entity class (PG.15, render/icons.ts entityIcon): its box of real proportions seen from +x +y +z, the top, +z and +x faces shaded, in the class
+/// colour (null = amber, near-black lifted), fitted to a `px` square.
+IconModel boxIcon(const scene::Box& box, const std::optional<std::array<double, 3>>& color, int px, double margin = 3);
+
 } // namespace native::tools

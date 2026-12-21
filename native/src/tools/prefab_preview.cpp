@@ -204,4 +204,36 @@ IconModel iconOf(const std::vector<core::ResolvedEntity>& content, const scene::
     return model;
 }
 
+IconModel boxIcon(const scene::Box& box, const std::optional<std::array<double, 3>>& color, int px, double margin) {
+    IconModel model;
+    model.bounds = box;
+    const double w = box.max[0] - box.min[0], h = box.max[1] - box.min[1], d = box.max[2] - box.min[2];
+    if (!(w > 0) || !(h > 0) || !(d > 0)) return model;
+    std::array<double, 3> base = color.value_or(std::array<double, 3>{1, 0.85, 0.25});
+    if (std::max({base[0], base[1], base[2]}) < 0.35) base = {0.6, 0.6, 0.6};
+    const auto iso = [&](double x, double y, double z) { return std::array<double, 2>{(x * w - z * d) * 0.8660254, (x * w + z * d) * 0.5 - y * h}; };
+    const std::array<std::array<std::array<double, 2>, 4>, 3> faces{{
+        {iso(0, 1, 0), iso(1, 1, 0), iso(1, 1, 1), iso(0, 1, 1)},   // top
+        {iso(0, 0, 1), iso(1, 0, 1), iso(1, 1, 1), iso(0, 1, 1)},   // the +z face
+        {iso(1, 0, 0), iso(1, 0, 1), iso(1, 1, 1), iso(1, 1, 0)},   // the +x face
+    }};
+    double lo[2] = {1e300, 1e300}, hi[2] = {-1e300, -1e300};
+    for (const auto& f : faces)
+        for (const auto& q : f)
+            for (int k = 0; k < 2; ++k) {
+                lo[k] = std::min(lo[k], q[static_cast<size_t>(k)]);
+                hi[k] = std::max(hi[k], q[static_cast<size_t>(k)]);
+            }
+    const double scale = (px - 2 * margin) / std::max({hi[0] - lo[0], hi[1] - lo[1], 1e-9});
+    const double ox = (px - (hi[0] - lo[0]) * scale) / 2 - lo[0] * scale, oy = (px - (hi[1] - lo[1]) * scale) / 2 - lo[1] * scale;
+    const double shade[3] = {1, 0.62, 0.42};
+    for (size_t i = 0; i < faces.size(); ++i) {
+        IconPoly p;
+        for (int k = 0; k < 3; ++k) p.color[static_cast<size_t>(k)] = std::min(1.0, base[static_cast<size_t>(k)] * shade[i]);
+        for (const auto& q : faces[i]) p.points.push_back({q[0] * scale + ox, q[1] * scale + oy});
+        model.polys.push_back(std::move(p));
+    }
+    return model;
+}
+
 } // namespace native::tools

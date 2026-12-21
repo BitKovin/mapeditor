@@ -81,6 +81,24 @@ const ShapeEntry kShapes[] = {
     {tools::ShapeId::Polygon, "Polygon", ""}, {tools::ShapeId::Points, "Points", ""},
 };
 
+QIcon boxPicture(const scene::Box& box, const std::optional<std::array<double, 3>>& color) {
+    constexpr int kPx = 56;   // drawn at twice the list's size, so it stays sharp on a scaled screen
+    const tools::IconModel m = tools::boxIcon(box, color, kPx);
+    QPixmap pm(kPx, kPx);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    for (const tools::IconPoly& poly : m.polys) {
+        QPolygonF shape;
+        for (const auto& q : poly.points) shape << QPointF(q[0], q[1]);
+        p.setPen(QPen(QColor(255, 255, 255, 140), 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.setBrush(QColor::fromRgbF(static_cast<float>(poly.color[0]), static_cast<float>(poly.color[1]), static_cast<float>(poly.color[2])));
+        p.drawPolygon(shape);
+    }
+    p.end();
+    return QIcon(pm);
+}
+
 enum ParamRow { RowSides, RowSteps, RowSegments, RowRings, RowSmooth, RowArchSegments, RowArchThickness, RowTurn };
 
 } // namespace
@@ -131,11 +149,13 @@ PlacePanel::PlacePanel(MainWindow& window, QWidget* parent) : QWidget(parent), w
     el->addWidget(entityFilter_);
     entities_ = new QListWidget;
     entities_->setObjectName(QStringLiteral("entityList"));
+    entities_->setIconSize(QSize(28, 28));
     el->addWidget(entities_, 1);
     tabs_->addTab(entityPage, QStringLiteral("Entities"));
 
     lights_ = new QListWidget;
     lights_->setObjectName(QStringLiteral("lightList"));
+    lights_->setIconSize(QSize(28, 28));
     tabs_->addTab(lights_, QStringLiteral("Lights"));
 
     auto* decals = new QWidget;
@@ -556,11 +576,9 @@ void PlacePanel::fillEntityList(QListWidget* list, const std::vector<std::string
         auto* it = new QListWidgetItem(label + QStringLiteral("   ") + QString::number(w, 'g', 3) + QStringLiteral(" x ") + QString::number(d, 'g', 3) + QStringLiteral(" x ") + QString::number(h, 'g', 3) + QStringLiteral(" m"));
         it->setData(Qt::UserRole, qs(name));
         it->setToolTip(tip + QStringLiteral("\nBox %1 x %2 x %3 m (width x depth x height)\nClick to add").arg(w, 0, 'g', 3).arg(d, 0, 'g', 3).arg(h, 0, 'g', 3));
-        QColor color(255, 217, 64);
-        if (def) color = QColor::fromRgbF(def->color[0], def->color[1], def->color[2]);
-        QPixmap swatch(14, 14);
-        swatch.fill(color);
-        it->setIcon(QIcon(swatch));
+        std::optional<std::array<double, 3>> color;   // the class box in the class colour (PG.15)
+        if (def) color = std::array<double, 3>{def->color[0], def->color[1], def->color[2]};
+        it->setIcon(boxPicture(b, color));
         list->addItem(it);
     }
 }

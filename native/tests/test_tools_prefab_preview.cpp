@@ -156,3 +156,24 @@ TEST_CASE("prefab previews: a point entity is a box in its class colour; near-bl
 TEST_CASE("prefab previews: nothing to show gives an empty picture") {
     CHECK(tools::iconOf({}, boxes, noColor, 64).polys.empty());
 }
+
+TEST_CASE("class box icon: three shaded faces of the box's proportions inside the square, near-black colours lifted (PG.15)") {
+    const scene::Box box{{-0.5, 0, -0.5}, {0.5, 2, 0.5}};
+    const tools::IconModel m = tools::boxIcon(box, std::array<double, 3>{0, 1, 0}, 64);
+    REQUIRE(m.polys.size() == 3);
+    double lo[2] = {1e9, 1e9}, hi[2] = {-1e9, -1e9};
+    for (const tools::IconPoly& p : m.polys)
+        for (const auto& q : p.points)
+            for (int k = 0; k < 2; ++k) {
+                lo[k] = std::min(lo[k], q[static_cast<size_t>(k)]);
+                hi[k] = std::max(hi[k], q[static_cast<size_t>(k)]);
+            }
+    CHECK(hi[1] - lo[1] == doctest::Approx(58));   // the tall side fills the square
+    CHECK(hi[0] - lo[0] < 58);
+    CHECK(lo[0] >= 0);
+    CHECK(hi[0] <= 64);
+    CHECK(m.polys[0].color[1] > m.polys[1].color[1]);
+    CHECK(m.polys[1].color[1] > m.polys[2].color[1]);
+    CHECK(tools::boxIcon(box, std::array<double, 3>{0.1, 0.1, 0.1}, 64).polys[0].color[0] == doctest::Approx(0.6));
+    CHECK(tools::boxIcon({{0, 0, 0}, {0, 1, 1}}, std::nullopt, 64).polys.empty());
+}
