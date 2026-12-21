@@ -13,6 +13,7 @@
 #include "render/line_vertex.h"
 #include "render/picking.h"
 #include "render/viewport_window.h"
+#include "tools/brush_edit.h"
 #include "tools/face_drag.h"
 #include "tools/gizmo.h"
 #include "tools/gizmo_overlay.h"
@@ -107,6 +108,45 @@ MainWindow::AltFaceTarget MainWindow::altFaceFromHit(const render::PickHit& hit)
     return target;
 }
 
+std::optional<MainWindow::AltFaceTarget> MainWindow::altFaceOfSelection(const core::Vec3& origin, const core::Vec3& dir, const tools::ScreenOfPoint& screen,
+                                                                      double px, double py) const {
+    if (!document_ || !selection_) return std::nullopt;
+    const std::vector<tools::SelectedBrush> selected = tools::selectedBrushes(*document_, selection_->items());
+    if (selected.empty()) return std::nullopt;
+    std::vector<const core::Brush*> brushes;
+    brushes.reserve(selected.size());
+    for (const tools::SelectedBrush& s : selected) brushes.push_back(&s.brush());
+    AltFaceTarget target;
+    const auto pick = tools::pickAltFace(brushes, origin, dir, screen, px, py, prefs_.altPickRadius);
+    if (!pick) return target;
+    FaceHandle h;
+    h.entityId = selected[pick->brush].entityId;
+    h.brushId = brushes[pick->brush]->id;
+    h.faceId = pick->faceId;
+    if (faceFrame(*brushes[pick->brush], h.faceId, h.pivot, h.dir)) target.face = h;
+    return target;
+}
+
+std::optional<MainWindow::AltFaceTarget> MainWindow::altFaceAt(render::ViewportWindow* vp, QPointF p) const {
+    const render::ViewState view = vp->currentView();
+    const QSizeF size = vp->size();
+    const render::Ray ray = rayAt(view, size, p);
+    const bool ortho = render::isOrthoMode(vp->rig().mode());
+    const render::CameraBasis basis = vp->rig().active().basis();
+    const render::Vec3 eye = vp->rig().active().eye();
+    const tools::ScreenOfPoint screen = [&](const core::Vec3& w) -> std::optional<std::array<double, 2>> {
+        const render::Vec3 r{w.x, w.y, w.z};
+        if (!ortho && render::dot(r - eye, basis.forward) <= 0.01) return std::nullopt;
+        const tools::Pixel s = screenOf(view, size, r);
+        return std::array<double, 2>{s.x, s.y};
+    };
+    if (auto mine = altFaceOfSelection({ray.origin.x, ray.origin.y, ray.origin.z}, {ray.dir.x, ray.dir.y, ray.dir.z}, screen, p.x(), p.y())) return mine;
+    if (!picker_) return std::nullopt;
+    const auto hit = picker_->pick(ray, pickOptions());
+    if (!hit) return std::nullopt;
+    return altFaceFromHit(*hit);
+}
+
 void MainWindow::updateAltHover(render::ViewportWindow* vp, std::optional<QPointF> p, bool altHeld) {
     const auto clearHover = [&] {
         altHover_.reset();
@@ -119,15 +159,14 @@ void MainWindow::updateAltHover(render::ViewportWindow* vp, std::optional<QPoint
             altHoverMessage_.clear();
         }
     };
-    const bool blocked = !altHeld || !vp || !p || tool_ != Tool::Select || meshMode() || transform_ || box_ || knife_ || clip_ || measure_ || router_.holding() || !picker_;
+    const bool blocked = !altHeld || !vp || !p || tool_ != Tool::Select || meshMode() || transform_ || box_ || knife_ || clip_ || measure_ || router_.holding();
     if (blocked) {
         const bool had = altHover_.has_value();
         clearHover();
         if (had) refreshGizmos();
         return;
     }
-    const auto hit = picker_->pick(rayAt(vp->currentView(), vp->size(), *p), pickOptions());
-    const AltFaceTarget target = hit ? altFaceFromHit(*hit) : AltFaceTarget{};
+    const AltFaceTarget target = altFaceAt(vp, *p).value_or(AltFaceTarget{});
     if (target.face) {   // a face can be dragged: the outline, the resize cursor and the hint
         const size_t index = panelIndexOf(vp);
         const bool same = altHover_ && altHover_->panel == index && altHover_->face.entityId == target.face->entityId &&
@@ -145,7 +184,7 @@ void MainWindow::updateAltHover(render::ViewportWindow* vp, std::optional<QPoint
         statusBar()->showMessage(QString::fromStdString(text));
         altHoverMessage_ = text;
         if (!same) refreshGizmos();
-    } else if (hit) {   // a refusal: the forbidden cursor and the reason
+    } else if (!target.refusal.empty()) {   // a refusal: the forbidden cursor and the reason
         const bool had = altHover_.has_value();
         clearHover();
         altCursor_ = tools::CursorId::Forbidden;
@@ -153,11 +192,14 @@ void MainWindow::updateAltHover(render::ViewportWindow* vp, std::optional<QPoint
         statusBar()->showMessage(QString::fromStdString(target.refusal));
         altHoverMessage_ = target.refusal;
         if (had) refreshGizmos();
-    } else {   // nothing under the pointer
+    } else {   // nothing under the pointer, or nothing of the selection near it
         const bool had = altHover_.has_value();
         clearHover();
-        statusBar()->showMessage(QStringLiteral("Alt + drag a brush face to resize the brush"));
-        altHoverMessage_ = "Alt + drag a brush face to resize the brush";
+        const bool limited = document_ && selection_ && !tools::selectedBrushes(*document_, selection_->items()).empty();
+        const char* text = limited ? "Alt: faces of the selection only - point at one, or just beside the brush for a hidden side"
+                                   : "Alt + drag a brush face to resize the brush";
+        statusBar()->showMessage(QString::fromLatin1(text));
+        altHoverMessage_ = text;
         if (had) refreshGizmos();
     }
 }
@@ -206,19 +248,22 @@ bool MainWindow::beginFaceDrag(render::ViewportWindow* vp, QPointF p, bool alt) 
     const render::ViewState view = vp->currentView();
     const render::Ray ray = rayAt(view, vp->size(), p);
     std::optional<FaceHandle> h;
-    if (alt) {   // Alt + left button on any face: that face is selected and dragged
-        if (!picker_) return false;
-        const auto hit = picker_->pick(ray, pickOptions());
-        if (!hit) return false;
-        const AltFaceTarget target = altFaceFromHit(*hit);
+    if (alt) {   // Alt + left button: that face is dragged (brushes selected: one of theirs, BR.1; else the face under the pointer)
+        const std::optional<AltFaceTarget> found = altFaceAt(vp, p);
+        if (!found) return false;
+        const AltFaceTarget& target = *found;
         if (!target.refusal.empty()) {   // the click gets the reason in the status bar
             statusBar()->showMessage(QString::fromStdString(target.refusal), 4000);
             return false;
         }
         if (!target.face) return false;
-        selection_->select(doc::SelRef::face(target.face->entityId, target.face->brushId, target.face->faceId));
-        refreshOutline();
-        h = faceHandle();
+        // selected brushes stay selected (the next Alt still looks at them); a face selection, or none, becomes this face
+        const bool facesOnly = std::all_of(selection_->items().begin(), selection_->items().end(), [](const doc::SelRef& s) { return s.isFace(); });
+        if (facesOnly) {
+            selection_->select(doc::SelRef::face(target.face->entityId, target.face->brushId, target.face->faceId));
+            refreshOutline();
+        }
+        h = *target.face;
     } else {
         h = faceHandle();
         if (h) {

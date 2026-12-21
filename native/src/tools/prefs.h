@@ -17,6 +17,7 @@ struct EditorPrefs {
     double scaleSnap = 0.1;
     double flySpeed = 8;
     bool showGrid = true;
+    double altPickRadius = 24;   // pixels beside a selected brush's outline within which Alt still picks a face (BR.1)
 
     bool operator==(const EditorPrefs&) const = default;
 };

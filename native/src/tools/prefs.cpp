@@ -25,6 +25,7 @@ EditorPrefs sanitize(const EditorPrefs& p) {
     r.rotSnap = std::clamp(positive(p.rotSnap, d.rotSnap), 0.01, 360.0);
     r.scaleSnap = std::clamp(positive(p.scaleSnap, d.scaleSnap), 0.001, 100.0);
     r.flySpeed = render::clampFlySpeed(p.flySpeed);
+    r.altPickRadius = std::clamp(positive(p.altPickRadius, d.altPickRadius), 4.0, 200.0);
     return r;
 }
 
@@ -37,6 +38,7 @@ std::string prefsToJson(const EditorPrefs& p) {
     j["scaleSnap"] = s.scaleSnap;
     j["flySpeed"] = s.flySpeed;
     j["showGrid"] = s.showGrid;
+    j["altPickRadius"] = s.altPickRadius;
     return j.dump();
 }
 
@@ -50,6 +52,7 @@ EditorPrefs prefsFromJson(const std::string& text) {
         readNum(j, "scaleSnap", p.scaleSnap);
         readNum(j, "flySpeed", p.flySpeed);
         readBool(j, "showGrid", p.showGrid);
+        readNum(j, "altPickRadius", p.altPickRadius);
     }
     return sanitize(p);
 }

@@ -38,6 +38,7 @@
 #include "render/entity_lights.h"
 #include "render/rt_lights.h"
 #include "scene/snapshot.h"
+#include "tools/alt_pick.h"
 #include "tools/context_menu.h"
 #include "tools/details.h"
 #include "tools/cursor_rule.h"
@@ -433,6 +434,10 @@ public:
         std::string refusal;
     };
     AltFaceTarget altFaceFromHit(const render::PickHit& hit) const;
+    // With brushes selected Alt looks at their faces only (tools/alt_pick): the face, or an empty target when none is near; nullopt when no brush is
+    // selected (then the face under the pointer counts, altFaceFromHit).
+    std::optional<AltFaceTarget> altFaceOfSelection(const core::Vec3& rayOrigin, const core::Vec3& rayDir, const tools::ScreenOfPoint& screen, double px,
+                                                    double py) const;
     // A press on a handle of the 2D resize of `viewport`.
     bool beginResizeDrag(render::ViewportWindow* viewport, QPointF p);
 
@@ -972,6 +977,7 @@ private:
     std::optional<tools::CursorId> altCursor_;   // DX.1: the cursor the Alt face hover wants (nullopt = the hover asks for none)
     std::string altHoverMessage_;   // the status text this hover set ("" = none); cleared again only while it is still shown
     void updateAltHover(render::ViewportWindow* vp, std::optional<QPointF> p, bool altHeld);
+    std::optional<AltFaceTarget> altFaceAt(render::ViewportWindow* vp, QPointF p) const;   // nullopt: nothing there
     // DX.1 (ui/main_window_cursor.cpp): the cursor over a viewport always says what a click will do.
     QPointer<render::ViewportWindow> cursorWindow_;   // the window the last refreshCursor touched
     std::optional<tools::CursorId> cursorShown_;      // the cursor id that window shows (nullopt = unknown)

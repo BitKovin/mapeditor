@@ -405,6 +405,40 @@ TEST_CASE("alt face: altFaceFromHit decides the face and the refusals without to
     CHECK_FALSE(tUnknown.face.has_value());
 }
 
+TEST_CASE("alt face: with brushes selected only their faces can be picked, hidden ones too (BR.1)") {
+    Fixture f;
+    const tools::ScreenOfPoint screen = [](const core::Vec3& p) { return std::optional<std::array<double, 2>>({p.x * 100, -p.y * 100}); };
+    const auto pick = [&](double x, double y) { return f.window.altFaceOfSelection({x, y, 50}, {0, 0, -1}, screen, x * 100, -y * 100); };
+    CHECK_FALSE(pick(1.5, 1.5).has_value());   // nothing selected: the face under the pointer decides (altFaceFromHit)
+
+    f.window.selection().select(SelRef::brush("w", "in1"));   // a brush inside the room, behind the room's front face
+    auto t = pick(1.5, 1.5);
+    REQUIRE(t);
+    REQUIRE(t->face);
+    CHECK(t->face->brushId == "in1");
+    CHECK(t->face->dir.z == doctest::Approx(1));
+    t = pick(2.1, 1.5);   // beside the outline: the side on that side
+    REQUIRE((t && t->face));
+    CHECK(t->face->dir.x == doctest::Approx(1));
+    CHECK(t->face->pivot.x == doctest::Approx(2));
+    t = pick(3.5, 3.5);   // over another brush, far from the selected one: nothing, and no refusal
+    REQUIRE(t);
+    CHECK_FALSE(t->face.has_value());
+    CHECK(t->refusal.empty());
+    CHECK(f.selectedIds() == std::vector<std::string>{"in1"});
+
+    f.window.selection().toggle(*f.window.document(), SelRef::brush("w", "in2"));   // two brushes: either of them
+    t = pick(3.5, 3.5);
+    REQUIRE((t && t->face));
+    CHECK(t->face->brushId == "in2");
+
+    f.window.selection().select(SelRef::face("w", "out", 3));   // a selected face: any face of its brush
+    t = pick(19.9, 0.5);
+    REQUIRE((t && t->face));
+    CHECK(t->face->brushId == "out");
+    CHECK(t->face->dir.x == doctest::Approx(-1));
+}
+
 TEST_CASE("cursor: the state hook behind the viewport cursor follows the tool") {
     Fixture f;   // no viewport window in this fixture (no GPU): refreshCursor is checked through the state it feeds to tools::cursorFor
     f.window.setTool(ui::MainWindow::Tool::Box);

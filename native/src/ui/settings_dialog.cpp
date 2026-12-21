@@ -427,6 +427,11 @@ void SettingsDialog::buildEditor(QWidget* page) {
     fly_->setObjectName(QStringLiteral("settings:editor:fly"));
     fly_->setRange(render::kFlySpeedMin, render::kFlySpeedMax);
     fly_->setDecimals(2);
+    altRadius_ = new QDoubleSpinBox(page);
+    altRadius_->setObjectName(QStringLiteral("settings:editor:altRadius"));
+    altRadius_->setRange(4, 200);
+    altRadius_->setDecimals(0);
+    altRadius_->setToolTip(QStringLiteral("With a brush selected, Alt beside its outline picks the face on that side within this distance"));
     showGrid_ = new QCheckBox(QStringLiteral("Show grid"), page);
     showGrid_->setObjectName(QStringLiteral("settings:editor:showGrid"));
     form->addRow(QStringLiteral("Grid size"), grid_);
@@ -434,6 +439,7 @@ void SettingsDialog::buildEditor(QWidget* page) {
     form->addRow(QStringLiteral("Rotation snap"), rot_);
     form->addRow(QStringLiteral("Scale snap"), scale_);
     form->addRow(QStringLiteral("Fly speed (m/s)"), fly_);
+    form->addRow(QStringLiteral("Alt pick radius (px)"), altRadius_);
     form->addRow(QString(), showGrid_);
     v->addLayout(form);
     auto* use = new QPushButton(QStringLiteral("Use the active viewport's values"), page);
@@ -464,6 +470,7 @@ tools::EditorPrefs SettingsDialog::readEditorPrefs() const {
     p.rotSnap = rot_->currentData().toDouble();
     p.scaleSnap = scale_->currentData().toDouble();
     p.flySpeed = fly_->value();
+    p.altPickRadius = altRadius_->value();
     p.showGrid = showGrid_->isChecked();
     return tools::sanitize(p);
 }
@@ -475,6 +482,7 @@ void SettingsDialog::reloadEditor() {
     selectNumber(rot_, p.rotSnap, QStringLiteral("\xC2\xB0"));
     selectNumber(scale_, p.scaleSnap, QString());
     fly_->setValue(p.flySpeed);
+    altRadius_->setValue(p.altPickRadius);
     showGrid_->setChecked(p.showGrid);
     const size_t n = win_.recentFiles().size();
     recentInfo_->setText(n ? QStringLiteral("%1 map%2 in File > Open Recent").arg(n).arg(n == 1 ? "" : "s") : QStringLiteral("No recent maps"));
