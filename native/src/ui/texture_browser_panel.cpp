@@ -17,12 +17,14 @@
 #include <QScrollBar>
 #include <QSplitter>
 #include <QStatusBar>
+#include <QPainter>
 #include <QThreadPool>
 #include <QTimer>
 #include <QVBoxLayout>
 
 #include "core/albedo.h"
 #include "core/textures.h"
+#include "doc/level_settings.h"
 #include "tools/texturing/browser.h"
 #include "ui/main_window.h"
 
@@ -35,6 +37,27 @@ constexpr int kPath = Qt::UserRole;
 
 QString qs(const std::string& s) { return QString::fromStdString(s); }
 
+QString skyNote(const std::string& path) {
+    if (!tools::tex::isSkyTexture(path)) return {};
+    return native::doc::isCubemapPath(path) ? QStringLiteral("\nSkybox: drawn by direction (env/ cubemap), no lightmap, blocks no light")
+                                            : QStringLiteral("\nSky texture: no lightmap, blocks no light; the engine draws it flat (a skybox is env/<name>_cube)");
+}
+
+// The "SKY" badge of a sky texture's tile.
+QImage withSkyBadge(QImage image, const std::string& path) {
+    if (!tools::tex::isSkyTexture(path) || image.isNull()) return image;
+    QPainter p(&image);
+    QFont font = p.font();
+    font.setPixelSize(11);
+    font.setBold(true);
+    p.setFont(font);
+    const QRect box(2, 2, 30, 14);
+    p.fillRect(box, QColor(20, 40, 70, 210));
+    p.setPen(QColor(170, 210, 255));
+    p.drawText(box, Qt::AlignCenter, QStringLiteral("SKY"));
+    return image;
+}
+
 // Decodes one texture to a thumbnail on a pool thread and posts the result to the panel.
 class ThumbJob : public QRunnable {
 public:
@@ -44,16 +67,8 @@ public:
     }
     void run() override {
         if (gen_->load() != myGen_) return;
-        QImage thumb;
         int w = 0, h = 0;
-        if (const auto file = core::readTexture(root_, *profile_, path_)) {
-            if (const auto img = core::decodeImage(file->bytes, file->ext); img && img->width > 0 && img->height > 0 && img->rgba.size() >= static_cast<size_t>(img->width) * img->height * 4) {
-                w = img->width;
-                h = img->height;
-                const QImage full(img->rgba.data(), w, h, w * 4, QImage::Format_RGBA8888);
-                thumb = full.scaled(kThumb, kThumb, Qt::KeepAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_ARGB32_Premultiplied);
-            }
-        }
+        const QImage thumb = decodeThumbnail(root_, *profile_, path_, kThumb, &w, &h);
         if (gen_->load() != myGen_) return;
         QPointer<TextureBrowserPanel> panel = panel_;
         const QString path = QString::fromStdString(path_);
@@ -227,10 +242,10 @@ void TextureBrowserPanel::rebuildGrid() {
         const size_t slash = p.rfind('/');
         auto* item = new QListWidgetItem(qs(slash == std::string::npos ? p : p.substr(slash + 1)), grid_);
         item->setData(kPath, qs(p));
-        item->setToolTip(qs(p));
+        item->setToolTip(qs(p) + skyNote(p));
         if (const auto it = thumbs_.find(p); it != thumbs_.end()) {
-            item->setIcon(QIcon(QPixmap::fromImage(it->second.image)));
-            item->setToolTip(qs(p) + QStringLiteral("\n%1 x %2 px").arg(it->second.width).arg(it->second.height));
+            item->setIcon(QIcon(QPixmap::fromImage(withSkyBadge(it->second.image, p))));
+            item->setToolTip(qs(p) + QStringLiteral("\n%1 x %2 px").arg(it->second.width).arg(it->second.height) + skyNote(p));
         }
         item->setSizeHint(grid_->gridSize());
     }
@@ -264,10 +279,24 @@ void TextureBrowserPanel::thumbnailReady(const QString& path, const QImage& imag
     for (int i = 0; i < grid_->count(); ++i) {
         QListWidgetItem* item = grid_->item(i);
         if (item->data(kPath).toString() != path) continue;
-        item->setIcon(QIcon(QPixmap::fromImage(image)));
-        item->setToolTip(path + QStringLiteral("\n%1 x %2 px").arg(width).arg(height));
+        item->setIcon(QIcon(QPixmap::fromImage(withSkyBadge(image, p))));
+        item->setToolTip(path + QStringLiteral("\n%1 x %2 px").arg(width).arg(height) + skyNote(p));
         break;
     }
+}
+
+QImage decodeThumbnail(const std::filesystem::path& root, const core::GameProfile& profile, const std::string& path, int size, int* width, int* height) {
+    std::optional<core::TextureFile> file = core::readTexture(root, profile, path);
+    if (!file && native::doc::isEnvSkybox(path)) {   // a skybox is six faces or one panorama in env/: show the front face
+        if (auto sky = core::readSkybox(root, path); sky && !sky->images.empty()) file = std::move(sky->images[sky->images.size() == 6 ? 4 : 0]);
+    }
+    if (!file) return {};
+    const auto img = core::decodeImage(file->bytes, file->ext);
+    if (!img || img->width <= 0 || img->height <= 0 || img->rgba.size() < static_cast<size_t>(img->width) * img->height * 4) return {};
+    if (width) *width = img->width;
+    if (height) *height = img->height;
+    const QImage full(img->rgba.data(), img->width, img->height, img->width * 4, QImage::Format_RGBA8888);
+    return full.scaled(size, size, Qt::KeepAspectRatio, Qt::SmoothTransformation).convertToFormat(QImage::Format_ARGB32_Premultiplied);
 }
 
 } // namespace native::ui

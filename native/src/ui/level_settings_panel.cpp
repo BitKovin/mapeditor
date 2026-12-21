@@ -15,6 +15,7 @@
 #include <algorithm>
 
 #include "ui/main_window.h"
+#include "ui/sky_picker.h"
 #include "ui/texture_browser_panel.h"
 
 namespace native::ui {
@@ -179,6 +180,11 @@ void LevelSettingsPanel::build() {
         });
         h->addWidget(new QLabel(QStringLiteral("Skybox"), row));
         h->addWidget(skyTexture_, 1);
+        auto* choose = new QPushButton(QStringLiteral("Choose..."), row);
+        choose->setObjectName(QStringLiteral("skyChoose"));
+        choose->setToolTip(QStringLiteral("Choose a skybox from the env folder"));
+        QObject::connect(choose, &QPushButton::clicked, this, [this] { chooseSky(); });
+        h->addWidget(choose);
         h->addWidget(resetButton(native::doc::kSkyTextureKey));
         v->addWidget(row);
     }
@@ -268,6 +274,12 @@ bool LevelSettingsPanel::setAutoSky(native::doc::AutoSky mode) {
 bool LevelSettingsPanel::setSkyMargin(const QString& text) {
     const auto stored = native::doc::skyMarginKey(text.toStdString());
     return win_.setLevelKeys(stored ? std::string("Level: ") + native::doc::kSkyMarginKey : std::string("Level: reset ") + native::doc::kSkyMarginKey, {{native::doc::kSkyMarginKey, stored}});
+}
+
+void LevelSettingsPanel::chooseSky() {
+    if (!win_.textureBrowser()) return;
+    SkyPicker picker(win_, win_.textureBrowser()->textures(), skyTexture_->text(), this);
+    if (picker.exec() == QDialog::Accepted && !picker.chosen().isEmpty()) setSkyTexture(picker.chosen());
 }
 
 bool LevelSettingsPanel::setSkyTexture(const QString& text) {

@@ -39,6 +39,7 @@ public:
     bool setAmbient(const std::array<double, 3>& color, double intensity);
     bool setAutoSky(native::doc::AutoSky mode);                      // on without a skybox picks the first one of env/ in the same step
     bool setSkyMargin(const QString& text);
+    void chooseSky();   // the picker of env/ skyboxes; the chosen one becomes the level's
     bool setSkyTexture(const QString& text);
 
 private:

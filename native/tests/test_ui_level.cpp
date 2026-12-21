@@ -2,6 +2,8 @@
 #include <doctest.h>
 
 #include <QComboBox>
+#include <QImage>
+#include <QTemporaryDir>
 #include <QLineEdit>
 #include <QPushButton>
 
@@ -10,7 +12,9 @@
 #include "doc/level_settings.h"
 #include "ui/app_actions.h"
 #include "ui/level_settings_panel.h"
+#include "core/profile.h"
 #include "ui/main_window.h"
+#include "ui/sky_picker.h"
 #include "ui/texture_browser_panel.h"
 
 using namespace native;
@@ -152,6 +156,35 @@ TEST_CASE("level panel: sky settings; Auto sky takes the first skybox of env/ in
     p->setSkyTexture("textures/plain");
     p->refreshNow();
     CHECK_FALSE(p->part("skyWarn")->isHidden());
+}
+
+TEST_CASE("level panel: the skybox picker lists the skyboxes of env/ only, with the level's one selected (PG.2)") {
+    ui::MainWindow window(services());
+    window.setDocument(mapWith({}), true);
+    ui::SkyPicker picker(window, {"dev/grey", "env/zcube", "env/acube", "env/notasky"}, QStringLiteral("env/zcube"));
+    CHECK(picker.listed() == std::vector<std::string>{"env/acube", "env/zcube"});
+    CHECK(picker.chosen() == "env/zcube");
+    REQUIRE(window.levelPanel()->part("skyChoose"));
+}
+
+TEST_CASE("texture thumbnails: a skybox shows its front face") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const std::filesystem::path root = dir.path().toStdWString();
+    std::filesystem::create_directories(root / "env");
+    for (const char* face : {"_lf", "_rt", "_up", "_dn", "_ft", "_bk"}) {
+        QImage img(8, 8, QImage::Format_RGBA8888);
+        img.fill(std::string(face) == "_ft" ? Qt::green : Qt::red);
+        REQUIRE(img.save(dir.path() + "/env/box_cube" + face + ".png"));
+    }
+    const core::GameProfile profile;
+    int w = 0, h = 0;
+    const QImage thumb = ui::decodeThumbnail(root, profile, "env/box_cube", 16, &w, &h);
+    REQUIRE_FALSE(thumb.isNull());
+    CHECK(thumb.width() == 16);
+    CHECK(w == 8);
+    CHECK(thumb.pixelColor(8, 8) == QColor(Qt::green));
+    CHECK(ui::decodeThumbnail(root, profile, "env/missing_cube", 16).isNull());
 }
 
 TEST_CASE("level panel: a map without a worldspawn gets one when a value is set") {

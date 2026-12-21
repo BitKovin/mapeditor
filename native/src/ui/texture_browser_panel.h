@@ -10,6 +10,7 @@
 #include <QWidget>
 
 #include <atomic>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <string>
@@ -21,9 +22,17 @@ class QListWidget;
 class QListWidgetItem;
 class QTimer;
 
+namespace core {
+struct GameProfile;
+}
+
 namespace native::ui {
 
 class MainWindow;
+
+// The picture of a texture (a skybox: its front face) scaled into a `size` square; a null image when there is none. `width` / `height`: of the file.
+QImage decodeThumbnail(const std::filesystem::path& root, const core::GameProfile& profile, const std::string& path, int size, int* width = nullptr,
+                       int* height = nullptr);
 
 class TextureBrowserPanel : public QWidget {
     Q_OBJECT
