@@ -105,3 +105,24 @@ TEST_CASE("small: dialogs remember folders and the picker its size, per game fol
     window.setAssetsRoot(root + "/b");   // another game has its own
     CHECK(window.lastFolder("maps", fallback) == fallback);
 }
+
+// PG.16: every point class of the shipped definitions gets the angle handle (as in the Shell: not decals, not brush entities).
+TEST_CASE("small: the angle handle is offered for every point class") {
+    const core::EntityDefinitions defs = core::loadEntityDefinitions(fs::path(NATIVE_ASSETS_DIR).parent_path().parent_path() / "core" / "assets" / "entities.ent");
+    REQUIRE(defs.classes.size() > 10);
+    ui::Services sv;
+    sv.keymapPresetPath = std::string(NATIVE_ASSETS_DIR) + "/keymaps/default.json";
+    ui::MainWindow window(sv);
+    int checked = 0;
+    for (const core::EntClass& c : defs.classes) {
+        if (c.kind != core::EntClass::Kind::Point) continue;
+        CAPTURE(c.name);
+        const tools::EditResult added = tools::addPointEntity(emptyDoc(), c.name, {0, 0, 0}, {}, std::nullopt);
+        REQUIRE(added.version);
+        window.setDocument(added.version, true);
+        window.selection().select(added.select.front());
+        CHECK(window.angleHandleTip().has_value() == (c.name != "decal"));
+        ++checked;
+    }
+    CHECK(checked > 10);
+}
