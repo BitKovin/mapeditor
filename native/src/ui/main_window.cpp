@@ -617,6 +617,7 @@ void MainWindow::setContextsFor(render::ViewportWindow* vp) {
         }
         if (measure_) contexts.push_back("tool:measure");   // Esc ends it
         if (clip_) contexts.push_back("brush:clipper");   // Enter / Shift+Enter / Ctrl+Enter cut, Esc cancels
+        if (uv_) contexts.push_back("tool:uv");           // Esc leaves the UV mode
     }
     router_.contexts().set(contexts);
 }
@@ -632,6 +633,7 @@ bool MainWindow::routeKey(const QKeyEvent& e, bool press) {
         cancelPipette();
         return true;
     }
+    if (uvKey(e, press)) return true;
     if (boxKey(e, press)) return true;
     if (transformKey(e, press)) return true;
     render::ViewportWindow* vp = router_.holding() && holdViewport_ ? holdViewport_ : viewportUnderCursor();
@@ -680,6 +682,7 @@ bool MainWindow::routeViewportEventImpl(size_t index, QEvent* e, QPointF delta) 
     if (knifeMouse(index, ev)) return true;
     if (clipperMouse(index, ev)) return true;
     if (measureMouse(index, ev)) return true;
+    if (uvMouse(index, ev)) return true;
     if (transformMouse(index, ev)) return true;
     setContextsFor(vp);
     UiEnv ui{this, vp};

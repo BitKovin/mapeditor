@@ -50,6 +50,7 @@ tools::ToolStep MainWindow::toolStep() const {
     if (clip_) return tools::ToolStep::Clipper;
     if (measure_) return tools::ToolStep::Measure;
     if (meshMode()) return tools::ToolStep::Mesh;
+    if (uv_) return tools::ToolStep::Uv;
     if (tool_ == Tool::Box) {
         if (!box_) return tools::ToolStep::BoxStart;
         return box_->phase == BoxDrawing::Phase::Outline ? tools::ToolStep::Outline : box_->phase == BoxDrawing::Phase::Hull ? tools::ToolStep::Hull : !box_->faces.empty() ? tools::ToolStep::Extrude : box_->phase == BoxDrawing::Phase::Rect ? tools::ToolStep::BoxRect : tools::ToolStep::BoxHeight;

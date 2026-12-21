@@ -56,6 +56,21 @@ void registerNrcActions(actions::Registry& r) {
     r.add(make("tool.toggle", "Brush tool on / off", "Tools", "Starts the brush (box) tool; pressing it again goes back to the select tool.", "&Tools",
                [](MainWindow& w) { return hasDocument(w) && calm(w); }, [](MainWindow& w, const json&) { w.toggleBrushTool(); }));
     {
+        ActionDef d = make("tool.uv", "UV mode", "Tools",
+                           "Edits the texture of the selected faces on the surface: drag to shift, the ring to rotate, a handle to scale; pressing it again leaves the mode.",
+                           "&Tools", [](MainWindow& w) { return hasDocument(w) && calm(w); }, [](MainWindow& w, const json&) { w.toggleUvMode(); });
+        d.kind = actions::ActionKind::Toggle;
+        d.checked = [](const actions::ActionEnv& env, const json&) { auto* w = windowOf(env); return w && w->uvMode(); };
+        r.add(std::move(d));
+    }
+    {
+        ActionDef d = make("uv.cancel", "Leave the UV mode", "Tools", "Leaves the UV mode.", "", [](MainWindow& w) { return w.uvMode(); },
+                           [](MainWindow& w, const json&) { w.stopUvMode(QStringLiteral("Select tool")); });
+        d.contexts = {"tool:uv"};
+        d.kind = actions::ActionKind::Modal;
+        r.add(std::move(d));
+    }
+    {
         ActionDef d = make("tool.component", "Drag vertices / edges / faces", "Tools",
                            "Edits the vertices, edges or faces of the selected brush (mesh mode); pressing the same key again goes back to the select tool.", "&Tools",
                            [](MainWindow& w) { return hasDocument(w) && calm(w) && (w.meshMode() || !w.selection().empty()); },

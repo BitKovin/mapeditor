@@ -87,7 +87,7 @@ render::Vec3 axisVec(const tools::ScreenAxis& a) {
 // ---- the handles ------------------------------------------------------------------------------------------------------------------------
 
 std::optional<MainWindow::FaceHandle> MainWindow::faceHandle() const {
-    if (!document_ || !selection_ || transform_ || tool_ != Tool::Select || box_ || knife_ || clip_ || meshMode()) return std::nullopt;
+    if (!document_ || !selection_ || transform_ || tool_ != Tool::Select || box_ || knife_ || clip_ || uv_ || meshMode()) return std::nullopt;
     const std::vector<doc::SelRef>& items = selection_->items();
     if (items.empty() || !std::all_of(items.begin(), items.end(), [](const doc::SelRef& s) { return s.isFace() && s.instancePath.empty(); })) return std::nullopt;
     FaceHandle h;
@@ -174,6 +174,7 @@ void MainWindow::updateAltHover(render::ViewportWindow* vp, std::optional<QPoint
             altHoverMessage_.clear();
         }
     };
+    if (uv_) return;   // the UV mode has its own hover and cursor (main_window_uv.cpp)
     const bool boxPick = tool_ == Tool::Box;   // BR.3: any face, to extrude it
     const bool blocked = !altHeld || !vp || !p || (tool_ != Tool::Select && !boxPick) || meshMode() || transform_ || box_ || knife_ || clip_ || measure_ || router_.holding();
     if (blocked) {
@@ -245,7 +246,7 @@ std::vector<render::LineVertex> MainWindow::altHoverLines(size_t index) const {
 }
 
 std::optional<MainWindow::ResizeInfo> MainWindow::resizeInfo(const render::ViewportWindow* vp) const {
-    if (!document_ || !selection_ || !vp || transform_ || tool_ != Tool::Select || box_ || knife_ || clip_ || meshMode()) return std::nullopt;
+    if (!document_ || !selection_ || !vp || transform_ || tool_ != Tool::Select || box_ || knife_ || clip_ || uv_ || meshMode()) return std::nullopt;
     if (!render::isOrthoMode(vp->rig().mode()) || faceHandle()) return std::nullopt;
     for (const doc::SelRef& s : selection_->items())
         if (s.isFace()) return std::nullopt;
@@ -264,7 +265,7 @@ std::optional<MainWindow::ResizeInfo> MainWindow::resizeInfo(const render::Viewp
 // ---- starting ---------------------------------------------------------------------------------------------------------------------------
 
 bool MainWindow::beginFaceDrag(render::ViewportWindow* vp, QPointF p, bool alt) {
-    if (transform_ || !document_ || !vp || tool_ != Tool::Select || box_ || knife_ || clip_ || meshMode()) return false;
+    if (transform_ || !document_ || !vp || tool_ != Tool::Select || box_ || knife_ || clip_ || uv_ || meshMode()) return false;
     const size_t index = panelIndexOf(vp);
     if (index >= panels_.size()) return false;
     const render::ViewState view = vp->currentView();

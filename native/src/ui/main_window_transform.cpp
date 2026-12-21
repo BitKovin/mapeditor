@@ -431,7 +431,7 @@ bool MainWindow::transformMouse(size_t index, const actions::InputEvent& e) {
 
 MainWindow::GizmoTarget MainWindow::gizmoTarget(render::ViewportWindow* vp) {
     GizmoTarget g;
-    if (!document_ || transform_ || !vp || tool_ != Tool::Select || box_ || knife_ || clip_) return g;
+    if (!document_ || transform_ || !vp || tool_ != Tool::Select || box_ || knife_ || clip_ || uv_) return g;
     if (meshMode()) {   // the gizmo sits on the centre of the picked vertices
         const auto target = meshTarget();
         const tools::mesh::MeshSel sel = meshSelection();
@@ -514,6 +514,7 @@ std::vector<render::LineVertex> MainWindow::gizmoLinesOnly(size_t index) {
     if (knife_) return knifeLines(index);      // so does the knife
     if (clip_) return clipperLines(index);     // and the clipper
     if (measure_) return measureLines(index);  // and the measuring
+    if (uv_ && !transform_) return uvLines(index);   // the UV manipulator instead of the gizmo
     if (transform_ && transform_->source == TransformSession::Source::Modal) {   // no gizmo; a turn or scale shows what it is about
         const TransformSession& t = *transform_;
         if (t.kind == tools::ModalKind::Grab || t.mesh.active || !vp) return {};

@@ -71,6 +71,7 @@ bool MainWindow::meshMode() const { return selection_->mode() == doc::EditMode::
 bool MainWindow::enterMeshMode() {
     if (!document_) return false;
     if (meshMode()) return true;
+    stopUvMode();
     const doc::Selection::ModeResult r = selection_->setMode(*document_, doc::EditMode::Mesh);
     if (!r.ok) {
         statusBar()->showMessage(qs(r.message), 5000);

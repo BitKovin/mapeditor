@@ -31,6 +31,7 @@ render::Vec3 toRender(const core::Vec3& v) { return {v.x, v.y, v.z}; }
 
 bool MainWindow::startMeasure() {
     if (!canSelectItems() || measure_) return false;
+    stopUvMode();
     measure_ = MeasureState{};
     emit toolLineChanged();
     setContextsFor(activeViewport());

@@ -41,6 +41,8 @@ std::string toolStepText(ToolStep step, const ToolLineInfo& info) {
     case ToolStep::Knife:
         if (info.points == 0) return "Knife: click on the edges to cut";
         return "Knife: " + std::to_string(info.points) + " points, Enter cuts";
+    case ToolStep::Uv:
+        return "UV: drag a face to shift its texture, the ring to turn it, a handle to stretch it (Ctrl+click picks the texture, Ctrl+Shift+click applies it)";
     case ToolStep::Transform:
         return (info.label.empty() ? std::string("Transform") : info.label + ": move the mouse, click to confirm") +
                (info.sharedPivot ? " (pivot: middle of the selection)" : "");
@@ -62,6 +64,7 @@ std::string toolStepContext(ToolStep step) {
     case ToolStep::Outline: return "tool:box";
     case ToolStep::Hull: return "tool:box";
     case ToolStep::Decal: return "tool:decal";
+    case ToolStep::Uv: return "tool:uv";
     case ToolStep::Select: return "tool:select";
     }
     return "tool:select";

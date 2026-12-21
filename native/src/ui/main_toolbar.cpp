@@ -72,6 +72,7 @@ MainToolBar::MainToolBar(MainWindow& window) : QToolBar(QStringLiteral("Main"), 
     addRegistry("brush.clipper", nullptr, "clipper");
     addRegistry("tool.set", json{{"tool", "decal"}}, "decal");
     addRegistry("view.measure", nullptr, "measure");
+    addRegistry("tool.uv", nullptr, "uv");
     addSeparator();
     // edit mode: Object | Mesh, and the element kinds that only exist in mesh mode
     object_ = new QAction(icon("object"), QStringLiteral("Object"), this);

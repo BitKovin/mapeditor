@@ -105,6 +105,9 @@
     { "action": "decal.place", "context": "tool:decal",   "input": "LMB" },
 
     { "action": "brush.clipper",   "context": "area:viewport", "input": "X" },
+    { "action": "tool.uv",   "context": "area:viewport", "input": "U" },
+    { "action": "uv.cancel", "context": "tool:uv",       "input": "Escape" },
+
     { "action": "brush.clip_back",  "context": "brush:clipper", "input": "Enter" },
     { "action": "brush.clip_back",  "context": "brush:clipper", "input": "Numpad Enter" },
     { "action": "brush.clip_both",  "context": "brush:clipper", "input": "Shift+Enter" },

@@ -38,6 +38,7 @@
 #include "render/entity_lights.h"
 #include "render/rt_lights.h"
 #include "scene/snapshot.h"
+#include "tools/texturing/uv_manip.h"
 #include "tools/alt_pick.h"
 #include "tools/context_menu.h"
 #include "tools/details.h"
@@ -546,6 +547,19 @@ public:
     bool invertSelectionItems();
     bool deselectAll();
     bool nudgeSelected(const std::string& key, bool fine = false);
+    // ---- the UV mode (U, BR.6; main_window_uv.cpp): a manipulator on the selected faces -- drag inside = shift, ring = rotate, handle = scale ----
+    bool uvMode() const { return uv_.has_value(); }
+    bool startUvMode();
+    void stopUvMode(const QString& message = {});
+    bool toggleUvMode();
+    std::optional<tools::tex::FaceRef> uvFace() const;   // the face that carries the manipulator
+    // One drag, in points of that face's plane (what the mouse does): begin, any number of moves, end = one undo step (cancel: as before).
+    bool uvBeginDrag(const tools::tex::FaceRef& face, const tools::tex::UvGrab& grab, const tools::V3& from);
+    bool uvDragTo(const tools::V3& to, const tools::tex::UvModifiers& mods = {});
+    void uvEndDrag(bool cancel);
+    bool uvDragging() const { return uv_ && uv_->drag.has_value(); }
+    bool uvPickTexture(const tools::tex::FaceRef& face);   // Ctrl+click: the face's texture becomes the active one
+
     // Clipper (X): click up to three points (two = a plane along the view); Enter keeps the back side, Shift+Enter splits, Ctrl+Enter keeps the front, Esc cancels.
     bool clipperActive() const { return clip_.has_value(); }
     bool startClipper();
@@ -1182,6 +1196,30 @@ private:
         std::optional<tools::mesh::KnifePoint> hover;
     };
     std::optional<KnifeState> knife_;
+    struct UvDrag {
+        tools::tex::FaceRef face;
+        std::vector<tools::tex::FaceRef> group;
+        tools::tex::UvPlane plane;
+        tools::tex::UvBox box;
+        tools::tex::UvGrab grab;
+        tools::V3 from{};
+        std::shared_ptr<const doc::DocumentVersion> base;
+    };
+    struct UvState {
+        std::optional<tools::tex::FaceRef> face, hover, shown;   // the manipulator's face; under the pointer; what the lines were last built for
+        size_t hoverPanel = 0;
+        std::optional<UvDrag> drag;
+        std::string readout;   // the numbers of the running drag
+    };
+    std::optional<UvState> uv_;
+    std::vector<tools::tex::FaceRef> uvTargets() const;
+    std::optional<tools::tex::FaceRef> uvFaceIn(render::ViewportWindow* viewport) const;
+    std::optional<tools::tex::FaceRef> uvFaceUnder(render::ViewportWindow* viewport, QPointF p) const;
+    std::optional<tools::tex::UvGrab> uvHandleAt(render::ViewportWindow* viewport, const tools::tex::FaceRef& face, QPointF p) const;
+    void uvHoverAt(size_t panelIndex, render::ViewportWindow* viewport, QPointF p);
+    bool uvMouse(size_t panelIndex, const actions::InputEvent& e);
+    bool uvKey(const QKeyEvent& e, bool press);
+    std::vector<render::LineVertex> uvLines(size_t panelIndex) const;
     bool knifeMouse(size_t panelIndex, const actions::InputEvent& e);
     std::optional<tools::mesh::KnifePoint> knifePointAt(render::ViewportWindow* viewport, QPointF p, bool ctrl) const;
     std::vector<render::LineVertex> knifeLines(size_t panelIndex) const;

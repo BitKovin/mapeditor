@@ -10,7 +10,7 @@
 namespace native::tools {
 
 // The step the tool is in: what the next click does.
-enum class ToolStep { Select, Mesh, BoxStart, BoxRect, BoxHeight, Extrude, Outline, Hull, Decal, Clipper, Measure, Knife, Transform };
+enum class ToolStep { Select, Mesh, BoxStart, BoxRect, BoxHeight, Extrude, Outline, Hull, Decal, Clipper, Measure, Knife, Transform, Uv };
 
 // The state a step text is made from (only the fields of the step in question are read).
 struct ToolLineInfo {

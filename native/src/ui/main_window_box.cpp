@@ -38,6 +38,7 @@ bool shiftHeld() { return QGuiApplication::queryKeyboardModifiers().testFlag(Qt:
 // ---- the tool state ---------------------------------------------------------------------------------------------------------------------
 
 void MainWindow::setTool(Tool tool) {
+    stopUvMode();   // choosing a tool, the select tool (Q) included, leaves the UV mode
     if (tool_ == tool) return;
     if (tool != Tool::Box) cancelBox();
     if ((tool == Tool::Box || tool == Tool::Decal) && meshMode()) leaveMeshMode();   // drawing a new solid ends the mesh editing of the brush

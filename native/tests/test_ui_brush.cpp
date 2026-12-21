@@ -77,6 +77,7 @@ struct Fixture {
     bool key(const std::string& name, uint8_t mods = 0) {
         std::vector<std::string> contexts = {"window:main", "area:viewport", "view:perspective", "view:fly", "tool:select"};
         if (window.clipperActive()) contexts.push_back("brush:clipper");
+        if (window.uvMode()) contexts.push_back("tool:uv");
         window.router().contexts().set(contexts);
         ui::UiEnv env{&window, nullptr};
         actions::ActionEnv ae{&env};
@@ -585,4 +586,62 @@ TEST_CASE("tool line: the clipper replaces the select hint while it runs and the
     CHECK(f.window.hintText().rfind("Clipper: click 2 or 3 points", 0) == 0);
     f.window.stopClipper();
     CHECK(f.window.hintText().rfind("Select:", 0) == 0);
+}
+
+TEST_CASE("UV mode (BR.6): U in and out, one undo step per drag, Escape gives a drag up, other tools end the mode") {
+    Fixture f;
+    namespace tex = native::tools::tex;
+    CHECK(f.key("U"));
+    REQUIRE(f.window.uvMode());
+    CHECK(f.window.hintText().find("UV:") == 0);
+    CHECK_FALSE(f.window.uvFace());   // nothing selected yet
+    f.window.selection().select(SelRef::brush("w", "room"));
+    REQUIRE(f.window.uvFace());
+    CHECK_FALSE(f.window.faceHandle());
+    f.window.selection().select(SelRef::face("w", "room", 3));   // +X
+    CHECK_FALSE(f.window.faceHandle());   // the manipulator, not the face arrow
+    const tex::FaceRef face{"w", "room", 3};
+    CHECK(f.window.uvFace() == face);
+    const auto before = f.window.document();
+
+    REQUIRE(f.window.uvBeginDrag(face, {tex::UvGrabKind::Shift, 0, 0}, {10, 5, 5}));
+    CHECK(f.window.uvDragTo({10, 6, 5}, {true, false, false}));
+    CHECK(f.window.uvDragTo({10, 6, 6}, {true, false, false}));
+    CHECK(f.window.statusBar()->currentMessage().contains(QStringLiteral("shift")));
+    f.window.uvEndDrag(false);
+    CHECK(f.window.document() != before);
+    f.window.history().undo();
+    CHECK(f.window.document() == before);   // one step for the whole drag
+
+    REQUIRE(f.window.uvBeginDrag(face, {tex::UvGrabKind::Rotate, 0, 0}, {10, 5, 8}));
+    CHECK(f.window.uvDragTo({10, 8, 5}));
+    CHECK(f.window.document() != before);
+    f.window.uvEndDrag(true);   // Escape
+    CHECK(f.window.document() == before);
+    CHECK_FALSE(f.window.uvDragging());
+
+    REQUIRE(f.window.uvBeginDrag(face, {tex::UvGrabKind::Scale, 1, 1}, {10, 10, 10}));
+    CHECK(f.window.uvDragTo({10, 5, 5}));
+    CHECK(f.window.uvDragTo({10, 10, 10}));   // back where it began: nothing to undo
+    const bool couldUndo = f.window.canUndo();
+    f.window.uvEndDrag(false);
+    CHECK(f.window.document() == before);
+    CHECK(f.window.canUndo() == couldUndo);
+
+    CHECK(f.window.uvPickTexture(face));
+    CHECK(f.window.activeTexture() == "dev/grey");
+    CHECK(f.key("Escape"));
+    CHECK_FALSE(f.window.uvMode());
+    CHECK(f.key("U"));
+    CHECK(f.key("U"));
+    CHECK_FALSE(f.window.uvMode());
+    CHECK(f.key("U"));
+    f.window.setTool(ui::MainWindow::Tool::Select);   // Q
+    CHECK_FALSE(f.window.uvMode());
+    CHECK(f.key("U"));
+    CHECK(f.window.startClipper());
+    CHECK_FALSE(f.window.uvMode());
+    CHECK(f.key("U"));   // and the other way round
+    CHECK_FALSE(f.window.clipperActive());
+    CHECK(f.window.uvMode());
 }

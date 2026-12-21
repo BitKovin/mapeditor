@@ -122,6 +122,7 @@ bool MainWindow::selectByVolume(tools::VolumeMode mode) {
 
 bool MainWindow::startClipper() {
     if (!document_ || clip_ || transform_ || knife_ || box_ || meshMode()) return false;
+    stopUvMode();
     if (tools::selectedBrushes(*document_, selection_->items()).empty()) {
         statusBar()->showMessage(QStringLiteral("Clipper: select a brush first"), 5000);
         return false;

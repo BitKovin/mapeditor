@@ -206,6 +206,8 @@ void MainWindow::drainCompleted() {
 
 void MainWindow::setDocument(std::shared_ptr<const doc::DocumentVersion> version, bool saved) {
     if (saved && version) savedVersion_ = version->version;
+    uvEndDrag(false);
+    if (uv_) uv_ = UvState{};   // the faces belonged to the old document
     history_->reset(std::move(version));   // the listener makes it current, updates the title and menus and tells the panels
 }
 
