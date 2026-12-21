@@ -6,28 +6,28 @@
 #include <QWidget>
 
 #ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
 #include <windows.h>
 #endif
 
 namespace native::ui {
 
+// The window is changed where it stands. QWidget::setWindowFlag would destroy the native window and make a new one, and the
+// viewports are native windows of the main window: moving the graph out of its tab broke them (GB.3).
 void makeStandaloneWindow(QWidget* top) {
     if (!top) return;
-    const bool wasVisible = top->isVisible();
-    top->setWindowFlag(Qt::WindowMinimizeButtonHint, true);   // changing a window flag hides the window: show it again
-    if (wasVisible) top->show();
+    top->overrideWindowFlags(top->windowFlags() | Qt::WindowMinimizeButtonHint);   // recorded by Qt; nothing is recreated
 #ifdef _WIN32
     if (QGuiApplication::platformName() != QLatin1String("windows")) return;
     const HWND hwnd = reinterpret_cast<HWND>(top->winId());
     if (!hwnd) return;
-    const LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_APPWINDOW);
-    if (wasVisible) {   // the taskbar only picks the window up when it is shown again
-        top->hide();
-        top->show();
+    SetWindowLongPtrW(hwnd, GWL_STYLE, GetWindowLongPtrW(hwnd, GWL_STYLE) | WS_MINIMIZEBOX | WS_SYSMENU);
+    SetWindowLongPtrW(hwnd, GWL_EXSTYLE, GetWindowLongPtrW(hwnd, GWL_EXSTYLE) | WS_EX_APPWINDOW);   // a taskbar entry on later shows
+    SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    // The taskbar reads the style when a window is shown: the window already on screen is hidden and shown again by Windows itself
+    // (not by Qt, which would tell the dock it was closed, and nothing is destroyed).
+    if (IsWindowVisible(hwnd)) {
+        ShowWindow(hwnd, SW_HIDE);
+        ShowWindow(hwnd, SW_SHOW);
     }
 #endif
 }

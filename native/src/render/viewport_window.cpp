@@ -1,6 +1,8 @@
 // render/viewport_window -- see viewport_window.h.
 #include "render/viewport_window.h"
 
+#include "base/log.h"
+
 #include <QCoreApplication>
 #include <QCursor>
 #include <QGuiApplication>
@@ -125,8 +127,10 @@ CapturedImage ViewportWindow::capture() {
 bool ViewportWindow::event(QEvent* e) {
     if (e->type() == QEvent::PlatformSurface) {
         // Qt destroys the VkSurfaceKHR with the native window (re-docking, closing): release the swapchain first.
-        if (static_cast<QPlatformSurfaceEvent*>(e)->surfaceEventType() == QPlatformSurfaceEvent::SurfaceAboutToBeDestroyed)
+        if (static_cast<QPlatformSurfaceEvent*>(e)->surfaceEventType() == QPlatformSurfaceEvent::SurfaceAboutToBeDestroyed) {
+            if (id_ != 0) base::logInfo("viewport: its native window is being destroyed, the swapchain goes with it");
             dropViewport();
+        }
     }
     return QWindow::event(e);
 }

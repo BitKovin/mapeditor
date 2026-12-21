@@ -10,6 +10,7 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QTemporaryDir>
+#include <QWindow>
 
 #include <filesystem>
 #include <fstream>
@@ -21,6 +22,7 @@
 #include "doc/io.h"
 #include "doc/selection.h"
 #include "graph/graph_panel.h"
+#include "ui/graph_window.h"
 #include "ui/main_window.h"
 
 using namespace native;
@@ -183,4 +185,17 @@ TEST_CASE("graph window: one logic_graph selected turns Place in level into Assi
     CHECK(graphKeyOf(*f.window, "g1") == "scripts/a.rgraph.json");
     f.window->undo();   // the one undo step "Assign graph" puts the old value back
     CHECK(graphKeyOf(*f.window, "g1") == "scripts/old.rgraph.json");
+}
+
+TEST_CASE("graph window: becoming an application window does not recreate or hide it (GB.3)") {
+    QWidget top;
+    top.resize(300, 200);
+    top.show();
+    const WId before = top.winId();
+    const QWindow* handle = top.windowHandle();
+    ui::makeStandaloneWindow(&top);
+    CHECK(top.winId() == before);
+    CHECK(top.windowHandle() == handle);
+    CHECK(top.isVisible());
+    CHECK(top.windowFlags().testFlag(Qt::WindowMinimizeButtonHint));
 }
