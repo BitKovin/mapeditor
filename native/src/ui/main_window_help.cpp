@@ -52,7 +52,7 @@ tools::ToolStep MainWindow::toolStep() const {
     if (meshMode()) return tools::ToolStep::Mesh;
     if (tool_ == Tool::Box) {
         if (!box_) return tools::ToolStep::BoxStart;
-        return !box_->faces.empty() ? tools::ToolStep::Extrude : box_->phase == BoxDrawing::Phase::Rect ? tools::ToolStep::BoxRect : tools::ToolStep::BoxHeight;
+        return box_->phase == BoxDrawing::Phase::Outline ? tools::ToolStep::Outline : box_->phase == BoxDrawing::Phase::Hull ? tools::ToolStep::Hull : !box_->faces.empty() ? tools::ToolStep::Extrude : box_->phase == BoxDrawing::Phase::Rect ? tools::ToolStep::BoxRect : tools::ToolStep::BoxHeight;
     }
     if (tool_ == Tool::Decal) return tools::ToolStep::Decal;
     return tools::ToolStep::Select;
@@ -71,6 +71,8 @@ tools::ToolLineInfo MainWindow::toolLineInfo() const {
         info.points = static_cast<int>(measure_->pts.size());
     } else if (meshMode()) {
         info.element = meshElement();
+    } else if (tool_ == Tool::Box && box_ && (box_->phase == BoxDrawing::Phase::Outline || box_->phase == BoxDrawing::Phase::Hull)) {
+        info.points = static_cast<int>(box_->points.size());
     } else if (tool_ == Tool::Box && box_ && !box_->faces.empty()) {
         info.points = static_cast<int>(box_->faces.size());
         info.h = box_->height;

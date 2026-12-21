@@ -333,16 +333,17 @@ void boxActions(actions::Registry& r) {
         d.id = "shape.set";
         d.label = "Shape";
         d.category = "Tools";
-        d.description = "The solid the box tool draws: a box, cylinder, wedge, arch, stairs or sphere (selecting one switches to the box tool).";
+        d.description = "The solid the box tool draws: a box, cylinder, wedge, arch, stairs or sphere, or one drawn point by point (selecting one switches to the box tool).";
         d.kind = ActionKind::Toggle;
         d.menu = "&Tools/S&hape";
         d.params = json{{"shape", "box"}};
         d.variants = {{"&Box", {{"shape", "box"}}},     {"&Cylinder", {{"shape", "cylinder"}}}, {"&Wedge", {{"shape", "wedge"}}},
-                      {"&Arch", {{"shape", "arch"}}},   {"S&tairs", {{"shape", "stairs"}}},     {"&Sphere", {{"shape", "sphere"}}}};
+                      {"&Arch", {{"shape", "arch"}}},   {"S&tairs", {{"shape", "stairs"}}},     {"&Sphere", {{"shape", "sphere"}}},
+                      {"&Polygon (points)", {{"shape", "polygon"}}}, {"Poin&ts (hull)", {{"shape", "points"}}}};
         d.enabled = [windowOf](const ActionEnv& env, const json&) { return windowOf(env) != nullptr; };
         const auto shapeOf = [](const json& p) {
             const std::string s = p.value("shape", std::string("box"));
-            for (const auto id : {tools::ShapeId::Cylinder, tools::ShapeId::Wedge, tools::ShapeId::Arch, tools::ShapeId::Stairs, tools::ShapeId::Sphere})
+            for (const auto id : {tools::ShapeId::Cylinder, tools::ShapeId::Wedge, tools::ShapeId::Arch, tools::ShapeId::Stairs, tools::ShapeId::Sphere, tools::ShapeId::Polygon, tools::ShapeId::Points})
                 if (s == tools::shapeName(id)) return id;
             return tools::ShapeId::Box;
         };

@@ -2,6 +2,7 @@
 // Press on a surface (or on the ground when the ray hits nothing) and drag: a rectangle on that plane. Release, move the pointer to set the height, click to
 // finish (Shift = square, then cube; Esc or the right button cancel). The result is one undo step ("Draw box", "Draw stairs" ...) and gets selected.
 #include <QKeyEvent>
+#include <QApplication>
 #include <QGuiApplication>
 #include <QStatusBar>
 
@@ -16,10 +17,12 @@
 #include "render/viewport_window.h"
 #include <core/entity_class.h>
 #include "tools/face_prism.h"
+#include "tools/outline.h"
 #include "tools/entity_edit.h"
 #include "tools/gizmo.h"
 #include "tools/shapes.h"
 #include "ui/box_drawing.h"
+#include "ui/input_adapter.h"
 #include "ui/main_window.h"
 #include "tools/parametric.h"
 #include "ui/view_helpers.h"
@@ -122,6 +125,12 @@ void MainWindow::boxInput(render::ViewportWindow* vp, const actions::InputEvent&
             if (!hit) statusBar()->showMessage(QStringLiteral("Point at a brush face to extrude it"), 4000);
             return;
         }
+        if (shape_ == tools::ShapeId::Polygon || shape_ == tools::ShapeId::Points) {   // drawn point by point (BR.4); Shift: free points for a hull
+            const tools::DrawPlane points = hit ? tools::planeThrough(hit->point, hit->normal) : tools::fallbackPlane(ray);
+            if (beginPoints(vp, points, shape_ == tools::ShapeId::Points || (e.mods & actions::kShift) != 0))
+                if (const auto first = drawPointAt(vp, p)) addDrawPoint(*first);
+            return;
+        }
         const tools::DrawPlane plane = hit ? tools::planeThrough(hit->point, hit->normal) : tools::fallbackPlane(ray);
         // the start point lies on the world grid (measured along the surface), never where the click landed
         const render::Vec3 p0 = tools::snapToPlane(hit ? hit->point : tools::rayPlane(ray, plane).value_or(plane.origin), plane, render::snapStep(vp->rig().settings()));
@@ -173,7 +182,9 @@ void MainWindow::boxMove(QPointF p) {
 
 bool MainWindow::boxMouse(size_t index, const actions::InputEvent& e) {
     using Type = actions::InputEvent::Type;
-    if (!box_ || index >= panels_.size() || panels_[index].window != box_->viewport) return false;
+    if (!box_ || index >= panels_.size()) return false;
+    if (box_->phase == BoxDrawing::Phase::Outline || box_->phase == BoxDrawing::Phase::Hull) return pointsMouse(panels_[index].window, e);   // any view
+    if (panels_[index].window != box_->viewport) return false;
     if (box_->phase != BoxDrawing::Phase::Height || box_->dragging) return false;   // an Alt-drag belongs to the router's hold
     if (e.type == Type::MouseMove) {
         boxMove(QPointF(e.x, e.y));
@@ -256,9 +267,39 @@ bool MainWindow::commitBox() {
 // The lines of the drawing in progress (the rectangle, then the shape or the box), for the viewport it is drawn in.
 std::vector<render::LineVertex> MainWindow::boxPreviewLines(size_t panelIndex) const {
     std::vector<render::LineVertex> out;
-    if (!box_ || panelIndex >= panels_.size() || panels_[panelIndex].window != box_->viewport) return out;
+    const bool everywhere = box_ && (box_->phase == BoxDrawing::Phase::Outline || box_->phase == BoxDrawing::Phase::Hull || !box_->points.empty());
+    if (!box_ || panelIndex >= panels_.size() || (!everywhere && panels_[panelIndex].window != box_->viewport)) return out;
     std::vector<float> flat;
-    if (!box_->faces.empty()) {
+    if (box_->phase == BoxDrawing::Phase::Outline || box_->phase == BoxDrawing::Phase::Hull) {
+        const auto line = [&flat](const render::Vec3& a, const render::Vec3& b) {
+            for (const render::Vec3* q : {&a, &b}) {
+                flat.push_back(static_cast<float>(q->x));
+                flat.push_back(static_cast<float>(q->y));
+                flat.push_back(static_cast<float>(q->z));
+            }
+        };
+        const auto cross = [&](const render::Vec3& q, double size) {   // the marker of a point, and of where it snaps (DX.3)
+            line({q.x - size, q.y, q.z}, {q.x + size, q.y, q.z});
+            line({q.x, q.y - size, q.z}, {q.x, q.y + size, q.z});
+            line({q.x, q.y, q.z - size}, {q.x, q.y, q.z + size});
+        };
+        const render::ViewportWindow* view = panels_[panelIndex].window;
+        const auto sized = [&](const render::Vec3& q) { return 0.015 * std::max(0.5, view->rig().active().distanceTo(q)); };
+        const std::vector<render::Vec3>& pts = box_->points;
+        for (size_t i = 0; i < pts.size(); ++i) {
+            cross(pts[i], sized(pts[i]));
+            if (box_->phase == BoxDrawing::Phase::Outline && i + 1 < pts.size()) line(pts[i], pts[i + 1]);
+            if (box_->phase == BoxDrawing::Phase::Hull)
+                for (size_t j = i + 1; j < pts.size(); ++j) line(pts[i], pts[j]);
+        }
+        if (box_->hover) {
+            cross(*box_->hover, sized(*box_->hover));
+            if (box_->phase == BoxDrawing::Phase::Outline && !pts.empty()) {
+                line(pts.back(), *box_->hover);
+                if (pts.size() > 1) line(*box_->hover, pts.front());
+            }
+        }
+    } else if (!box_->faces.empty()) {
         for (const BoxDrawing::Face& face : box_->faces) {
             const std::vector<float> one = tools::prismLines(face.outline, face.normal, box_->height);
             flat.insert(flat.end(), one.begin(), one.end());
@@ -358,14 +399,36 @@ double MainWindow::extrudeHeight() const { return box_ && !box_->faces.empty() ?
 size_t MainWindow::extrudeFaces() const { return box_ ? box_->faces.size() : 0; }
 
 bool MainWindow::boxKey(const QKeyEvent& e, bool press) {
-    if (!box_ || box_->faces.empty() || !press) return false;
-    if (e.key() == Qt::Key_Return || e.key() == Qt::Key_Enter) {
+    if (!box_ || !press || isTextInput(QApplication::focusWidget())) return false;   // typing in a field stays there
+    const bool enter = e.key() == Qt::Key_Return || e.key() == Qt::Key_Enter;
+    if (box_->phase == BoxDrawing::Phase::Outline || box_->phase == BoxDrawing::Phase::Hull) {
+        if (enter) {
+            if (box_->phase == BoxDrawing::Phase::Hull) commitHull();
+            else closeOutline(e.modifiers().testFlag(Qt::ControlModifier));
+            return true;
+        }
+        if (e.key() != Qt::Key_Backspace) return false;
+        if (!box_->points.empty()) box_->points.pop_back();
+        if (box_->points.empty()) cancelBox();
+        else updateBoxPreview();
+        emit toolLineChanged();
+        return true;
+    }
+    if (box_->faces.empty()) return false;
+    if (enter) {
         commitBox();
         return true;
     }
     if (e.key() == Qt::Key_Backspace) {
-        if (box_->typed.empty()) {   // back to a flat base: pick another face
-            cancelBox();
+        if (box_->typed.empty()) {   // back: to the outline's points, or to a flat base to pick another face
+            if (!box_->points.empty()) {
+                box_->faces.clear();
+                box_->phase = BoxDrawing::Phase::Outline;
+                updateBoxPreview();
+                emit toolLineChanged();
+            } else {
+                cancelBox();
+            }
             return true;
         }
         box_->typed.pop_back();
@@ -394,6 +457,15 @@ bool MainWindow::commitExtrude(const BoxDrawing& d) {
     const core::texplan::InfoFn info = texEnv_ ? texEnv_->infoFn() : core::texplan::InfoFn{};
     doc::VersionEditor ed(document_);
     std::vector<doc::SelRef> refs;
+    if (d.faces.front().entityId.empty()) {   // an outline drawn point by point: the world, several pieces as one group
+        std::vector<core::Brush> drawn;
+        for (const BoxDrawing::Face& face : d.faces) {
+            const auto b = tools::prismFromOutline(tools::newId("b"), face.outline, face.normal, d.height, activeTexture_);
+            if (!b) return refuse("Give the new brush a height");
+            drawn.push_back(*b);
+        }
+        return addDrawnBrushes(drawn, "Draw polygon");
+    }
     for (const BoxDrawing::Face& face : d.faces) {
         const int ei = document_->findEntity(face.entityId);
         const int bi = document_->findBrush(face.entityId, face.brushId);

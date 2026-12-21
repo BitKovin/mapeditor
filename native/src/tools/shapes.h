@@ -14,7 +14,7 @@
 
 namespace native::tools {
 
-enum class ShapeId { Box, Cylinder, Wedge, Arch, Stairs, Sphere };
+enum class ShapeId { Box, Cylinder, Wedge, Arch, Stairs, Sphere, Polygon, Points };   // the last two are placed point by point (ui/main_window_draw)
 const char* shapeName(ShapeId s);   // "box", "cylinder", ...
 // Quarter turns about the height axis: which way a ramp rises, stairs climb, an arch spans.
 using Turn = int;   // 0..3

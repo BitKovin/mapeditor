@@ -24,6 +24,10 @@ std::string toolStepText(ToolStep step, const ToolLineInfo& info) {
     case ToolStep::Extrude:
         return "Extrude face: move for the height, type it or click to finish (" + shortNumber(info.h) + " m" +
                (info.points > 1 ? ", " + std::to_string(info.points) + " faces" : "") + ")";
+    case ToolStep::Outline:
+        return "Polygon: click the corners (" + std::to_string(info.points) + " placed), the first point or Enter closes, Backspace removes";
+    case ToolStep::Hull:
+        return "Points: click 4 or more in space (" + std::to_string(info.points) + " placed), Enter makes the brush, drag a point to move it";
     case ToolStep::Decal:
         return "Decal: click a surface to place a " + shortNumber(info.decalW) + " x " + shortNumber(info.decalH) + " m decal";
     case ToolStep::Clipper:
@@ -55,6 +59,8 @@ std::string toolStepContext(ToolStep step) {
     case ToolStep::BoxRect:
     case ToolStep::BoxHeight: return "tool:box";
     case ToolStep::Extrude: return "tool:box";
+    case ToolStep::Outline: return "tool:box";
+    case ToolStep::Hull: return "tool:box";
     case ToolStep::Decal: return "tool:decal";
     case ToolStep::Select: return "tool:select";
     }

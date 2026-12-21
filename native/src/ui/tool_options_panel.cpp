@@ -29,7 +29,8 @@ struct ShapeEntry {
     const char* label;
 };
 const ShapeEntry kShapes[] = {{tools::ShapeId::Box, "Box"},   {tools::ShapeId::Cylinder, "Cylinder"}, {tools::ShapeId::Wedge, "Wedge"},
-                              {tools::ShapeId::Arch, "Arch"}, {tools::ShapeId::Stairs, "Stairs"},     {tools::ShapeId::Sphere, "Sphere"}};
+                              {tools::ShapeId::Arch, "Arch"}, {tools::ShapeId::Stairs, "Stairs"},     {tools::ShapeId::Sphere, "Sphere"},
+                              {tools::ShapeId::Polygon, "Polygon (points)"}, {tools::ShapeId::Points, "Points (hull)"}};
 
 QString num(double v) { return QString::fromStdString(tools::shortNumber(v)); }
 

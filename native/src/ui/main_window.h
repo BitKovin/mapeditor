@@ -474,6 +474,9 @@ public:
     // The second click (or a call from a test) finishes the drawing: one undo step, the new brushes selected. False when nothing was built.
     bool commitBox();
     bool commitExtrude(const BoxDrawing& drawing);
+    std::optional<render::Vec3> drawPointAt(render::ViewportWindow* vp, QPointF p) const;
+    bool pointsMouse(render::ViewportWindow* vp, const actions::InputEvent& e);
+    bool addDrawnBrushes(const std::vector<core::Brush>& brushes, const std::string& label);
     void cancelBox();
     // The lines of the drawing in progress for a viewport (the rectangle, then the shape); empty when it is drawn elsewhere.
     std::vector<render::LineVertex> boxPreviewLines(size_t panelIndex) const;
@@ -870,6 +873,12 @@ public:
     bool setExtrudeHeight(double height);          // the height of the running extrude (a typed value, tests)
     double extrudeHeight() const;
     size_t extrudeFaces() const;                   // 0 = no face is being extruded
+    // BR.4: brushes from placed points (shapes "polygon" / "points"). Without a viewport the points are given directly (tests).
+    bool beginPoints(render::ViewportWindow* vp, const tools::DrawPlane& plane, bool hull);
+    bool addDrawPoint(const render::Vec3& point);
+    size_t drawPoints() const;
+    bool closeOutline(bool split);                 // Enter / the first point; `split` (Ctrl+Enter) cuts a concave outline into convex brushes
+    bool commitHull();
     // The reference pipette (PG.7): the next click on an entity in a viewport gives `picked` its path ("entity" or "instance/.../entity").
     void startPipette(std::function<void(const std::string&)> picked);
     void cancelPipette();

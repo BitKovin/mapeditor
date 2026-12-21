@@ -88,6 +88,8 @@ const char* shapeName(ShapeId s) {
         case ShapeId::Arch: return "arch";
         case ShapeId::Stairs: return "stairs";
         case ShapeId::Sphere: return "sphere";
+        case ShapeId::Polygon: return "polygon";
+        case ShapeId::Points: return "points";
     }
     return "box";
 }
@@ -143,6 +145,10 @@ ShapeOutcome buildInFrame(ShapeId shape, const Frame& f, const std::string& text
         return result;
     }
     std::vector<core::Brush>& out = result.brushes;
+    if (shape == ShapeId::Polygon || shape == ShapeId::Points) {
+        result.error = "This shape is drawn point by point";
+        return result;
+    }
     switch (shape) {
         case ShapeId::Box: {
             const double x = f.du, y = f.dv, z = f.h;

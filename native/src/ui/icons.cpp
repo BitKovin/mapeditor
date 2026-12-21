@@ -59,6 +59,8 @@ const Def kDefs[] = {
     {"wedge", R"(<path d="M3 19h18V6z"/><path d="M3 19 8 15"/>)"},
     {"arch", R"(<path d="M4 20V11a8 8 0 0 1 16 0v9"/><path d="M9 20v-8a3 3 0 0 1 6 0v8"/>)"},
     {"stairs", R"(<path d="M3 20v-4h4v-4h4V8h4V4h6v16z"/>)"},
+    {"polygon", R"(<path d="M12 3 21 10l-3.5 10h-11L3 10z"/><circle cx="12" cy="3" r="1.5" fill="currentColor"/><circle cx="21" cy="10" r="1.5" fill="currentColor"/><circle cx="3" cy="10" r="1.5" fill="currentColor"/>)"},
+    {"points", R"(<circle cx="5" cy="18" r="2" fill="currentColor"/><circle cx="19" cy="17" r="2" fill="currentColor"/><circle cx="12" cy="4" r="2" fill="currentColor"/><circle cx="13" cy="13" r="2" fill="currentColor"/><path d="M5 18 12 4l7 13z"/>)"},
     {"sphere", R"(<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="9" ry="3.5"/><ellipse cx="12" cy="12" rx="3.5" ry="9"/>)"},
     {"folder", R"(<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/>)"},
 };

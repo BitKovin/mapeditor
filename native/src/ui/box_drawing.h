@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -16,7 +17,7 @@ namespace native::render { class ViewportWindow; }
 namespace native::ui {
 
 struct BoxDrawing {
-    enum class Phase { Rect, Height };
+    enum class Phase { Rect, Height, Outline, Hull };   // Outline / Hull: points are being placed (BR.4)
     // A face being extruded into a new brush (BR.3 Alt-drag, BR.5 double click): the drawing is then in the Height phase from the start.
     struct Face {
         std::string entityId, brushId;
@@ -29,6 +30,11 @@ struct BoxDrawing {
     double startT = 0;             // where along the normal the pointer was at the start
     render::Vec3 centre;           // of the first face
     std::string typed;             // a typed height
+    std::vector<render::Vec3> points;          // placed points (Outline / Hull); kept in Height so Backspace goes back
+    std::optional<render::Vec3> hover;         // where the next click would put a point
+    int dragPoint = -1;                        // Hull: the point being dragged
+    render::Vec3 dragOrigin;
+    double dragDepth = 0, dragY = 0;
     render::ViewportWindow* viewport = nullptr;
     Phase phase = Phase::Rect;
     tools::DrawPlane plane;

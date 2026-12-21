@@ -488,6 +488,37 @@ TEST_CASE("face extrude: a face becomes a new brush of its entity, several selec
     CHECK(f.window.extrudeFaces() == 0);
 }
 
+TEST_CASE("point drawing: an outline becomes a prism, a concave one splits into a group, free points make their hull (BR.4)") {
+    Fixture f;
+    f.window.setShape(tools::ShapeId::Polygon);
+    const tools::DrawPlane ground = tools::planeThrough({0, 0, 0}, {0, 1, 0});
+    REQUIRE(f.window.beginPoints(nullptr, ground, false));
+    CHECK(f.window.hintText().find("Polygon") != std::string::npos);
+    const auto put = [&](std::initializer_list<render::Vec3> points) {
+        for (const render::Vec3& q : points) f.window.addDrawPoint(q);
+    };
+    put({{30, 0, 0}, {34, 0, 0}, {34, 0, -1}, {31, 0, -1}, {31, 0, -3}, {30, 0, -3}});   // an L
+    CHECK(f.window.drawPoints() == 6);
+    CHECK_FALSE(f.window.addDrawPoint({30, 0, 0}));   // the same point twice
+    CHECK_FALSE(f.window.closeOutline(false));         // concave
+    REQUIRE(f.window.closeOutline(true));
+    CHECK(f.window.extrudeFaces() >= 2);
+    const size_t before = f.brushCount();
+    REQUIRE(f.window.setExtrudeHeight(2));
+    REQUIRE(f.window.commitBox());
+    CHECK(f.brushCount() >= before + 2);
+    CHECK(f.window.selection().items().size() >= 1);
+    f.window.undo();   // one step
+    CHECK(f.brushCount() == before);
+
+    REQUIRE(f.window.beginPoints(nullptr, ground, true));
+    put({{40, 0, 0}, {42, 0, 0}, {40, 0, 2}});
+    CHECK_FALSE(f.window.commitHull());   // three points are flat
+    put({{40, 2, 0}});
+    REQUIRE(f.window.commitHull());
+    CHECK(f.brushCount() == before + 1);
+}
+
 TEST_CASE("cursor: the state hook behind the viewport cursor follows the tool") {
     Fixture f;   // no viewport window in this fixture (no GPU): refreshCursor is checked through the state it feeds to tools::cursorFor
     f.window.setTool(ui::MainWindow::Tool::Box);
