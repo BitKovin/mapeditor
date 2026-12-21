@@ -5,6 +5,7 @@
 // Spec: 08_MILESTONES.md T4.3, DESIGN section 8.
 #pragma once
 
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -26,7 +27,16 @@ struct EditResult {
 // Removes the selected brushes, whole entities and prefab instances. A brush whose entity is selected as a whole goes with the entity.
 EditResult deleteSelection(const std::shared_ptr<const doc::DocumentVersion>& base, const std::vector<doc::SelRef>& sels);
 // Copies the selection with fresh ids (brushes into their entity, whole entities as new entities, instances with a new name); the copies are selected.
-EditResult duplicateSelection(const std::shared_ptr<const doc::DocumentVersion>& base, const std::vector<doc::SelRef>& sels);
+// `entityIds` (when given) receives old id -> new id of the copied whole entities.
+EditResult duplicateSelection(const std::shared_ptr<const doc::DocumentVersion>& base, const std::vector<doc::SelRef>& sels,
+                              std::map<std::string, std::string>* entityIds = nullptr);
+// Clone unique (Shift+Space): duplicate, then the copies are tied to each other instead of to the originals: a copied entity's reference to another
+// copied entity points at that one's copy, and a copied targetname that is used elsewhere gets a free suffix (door -> door_2).
+EditResult duplicateUnique(const std::shared_ptr<const doc::DocumentVersion>& base, const std::vector<doc::SelRef>& sels);
+// Move primitives to the last entity (Ctrl+M): the other selected brushes move into the brush entity selected last.
+EditResult moveSelectionToEntity(const std::shared_ptr<const doc::DocumentVersion>& base, const std::vector<doc::SelRef>& sels);
+// Connect entities (Ctrl+K): the first selected entity's `target` points at the other selected ones.
+EditResult connectEntities(const std::shared_ptr<const doc::DocumentVersion>& base, const std::vector<doc::SelRef>& sels);
 // Group: the selected brushes (also those of selected entities) move into a new entity of `classname` (func_group) whose origin is the centre of their bounds.
 EditResult makeEntityFromSelection(const std::shared_ptr<const doc::DocumentVersion>& base, const std::vector<doc::SelRef>& sels, const std::string& classname);
 // Ungroup: the brushes of the selected func_group entities go back into worldspawn. Also "Move to world" for any selected brushes.

@@ -140,7 +140,7 @@ TEST_CASE("clipper: three points make the plane, Enter keeps the back side as on
     CHECK(f.window.document() == before);
 }
 
-TEST_CASE("clipper: Shift+Enter splits into two brushes, Ctrl+Enter keeps the front; two points use the view direction") {
+TEST_CASE("clipper: Shift+Enter splits into two brushes, Ctrl+Enter flips the side; two points use the view direction") {
     Fixture f;
     f.window.selection().select(SelRef::brush("w", "room"));
     REQUIRE(f.window.startClipper());
@@ -153,7 +153,9 @@ TEST_CASE("clipper: Shift+Enter splits into two brushes, Ctrl+Enter keeps the fr
     f.window.selection().select(SelRef::brush("w", "room"));
     REQUIRE(f.window.startClipper());
     f.place({5, 0, 0}, {5, 1, 0}, {5, 0, 1});
-    CHECK(f.key("Enter", actions::kCtrl));
+    CHECK(f.key("Enter", actions::kCtrl));   // flipped: Enter now keeps the other side
+    CHECK(f.window.clipperActive());
+    CHECK(f.key("Enter"));
     CHECK(volume(f.brush("room")) == doctest::Approx(500));
     const core::Brush* room = f.brush("room");
     REQUIRE(room);

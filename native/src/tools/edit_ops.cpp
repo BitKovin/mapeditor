@@ -9,6 +9,8 @@
 
 #include "doc/edit.h"
 #include "tools/box_tool.h"
+#include "tools/entity_edit.h"
+#include "tools/select_ops.h"
 
 namespace native::tools {
 
@@ -26,14 +28,14 @@ core::Brush translated(core::Brush b, const core::Vec3& d) {
 }
 
 // What a list of selections stands for. Face selections stand for their brush; selections inside prefab instances are left alone.
-struct Targets {
+struct EditTargets {
     std::vector<std::string> entities;                                  // whole entities, in selection order
     std::vector<std::pair<std::string, std::string>> brushes;           // (entity, brush) whose entity is not selected as a whole
     std::vector<std::string> instances;                                 // top-level prefab instances
 };
 
-Targets targetsOf(const std::vector<SelRef>& sels) {
-    Targets t;
+EditTargets targetsOf(const std::vector<SelRef>& sels) {
+    EditTargets t;
     std::set<std::string> whole;
     for (const SelRef& s : sels)
         if (s.instancePath.empty() && !s.entityId.empty() && s.brushId.empty()) whole.insert(s.entityId);
@@ -59,7 +61,7 @@ struct BrushTarget {
     std::shared_ptr<const doc::BrushNode> node;
 };
 std::vector<BrushTarget> brushTargets(const doc::DocumentVersion& d, const std::vector<SelRef>& sels) {
-    const Targets t = targetsOf(sels);
+    const EditTargets t = targetsOf(sels);
     std::vector<BrushTarget> out;
     for (const std::string& id : t.entities) {
         const int ei = d.findEntity(id);
@@ -194,7 +196,7 @@ std::vector<std::string> instanceDisplayNames(const doc::DocumentVersion& d) {
 
 EditResult deleteSelection(const Base& base, const std::vector<SelRef>& sels) {
     if (!base) return refused("no document");
-    const Targets t = targetsOf(sels);
+    const EditTargets t = targetsOf(sels);
     const size_t count = t.entities.size() + t.brushes.size() + t.instances.size();
     if (!count) return {};
     doc::VersionEditor ed(base);
@@ -208,9 +210,9 @@ EditResult deleteSelection(const Base& base, const std::vector<SelRef>& sels) {
     return r;
 }
 
-EditResult duplicateSelection(const Base& base, const std::vector<SelRef>& sels) {
+EditResult duplicateSelection(const Base& base, const std::vector<SelRef>& sels, std::map<std::string, std::string>* entityIds) {
     if (!base) return refused("no document");
-    const Targets t = targetsOf(sels);
+    const EditTargets t = targetsOf(sels);
     const size_t count = t.entities.size() + t.brushes.size() + t.instances.size();
     if (!count) return {};
     doc::VersionEditor ed(base);
@@ -233,7 +235,9 @@ EditResult duplicateSelection(const Base& base, const std::vector<SelRef>& sels)
         core::Entity copy = entityWithBrushes(n);
         copy.id = newId("e");
         for (core::Brush& b : copy.brushes) b.id = newId("b");
-        if (ed.addEntity(copy, n.raw, brushRaws(n))) r.select.push_back(SelRef::entity(copy.id));
+        if (!ed.addEntity(copy, n.raw, brushRaws(n))) continue;
+        r.select.push_back(SelRef::entity(copy.id));
+        if (entityIds) (*entityIds)[id] = copy.id;
     }
     for (const auto& [eid, bid] : t.brushes) {
         const int bi = base->findBrush(eid, bid);
@@ -248,6 +252,98 @@ EditResult duplicateSelection(const Base& base, const std::vector<SelRef>& sels)
     r.version = ed.finish();
     if (!r.version) r.error = ed.error();
     else if (r.version == base) r.version = nullptr;
+    return r;
+}
+
+EditResult duplicateUnique(const Base& base, const std::vector<SelRef>& sels) {
+    std::map<std::string, std::string> ids;
+    EditResult r = duplicateSelection(base, sels, &ids);
+    if (!r.ok() || ids.empty()) return r;
+    std::set<std::string> names;
+    for (const auto& e : r.version->entities) {
+        const auto t = e->typed.keyvalues.find("targetname");
+        if (t != e->typed.keyvalues.end()) names.insert(t->second);
+    }
+    std::map<std::string, std::string> renamed;   // copies sharing a name keep sharing the new one
+    doc::VersionEditor ed(r.version);
+    bool changed = false;
+    for (const auto& [oldId, newEntity] : ids) {
+        const int ei = r.version->findEntity(newEntity);
+        if (ei < 0) continue;
+        core::Entity e = r.version->entities[static_cast<size_t>(ei)]->typed;
+        bool dirty = false;
+        for (auto& [key, targets] : e.refs)
+            for (std::string& path : targets.paths) {
+                const auto to = ids.find(path);
+                if (to != ids.end()) path = to->second, dirty = true;
+            }
+        const auto t = e.keyvalues.find("targetname");
+        if (t != e.keyvalues.end() && !t->second.empty()) {
+            std::string& fresh = renamed[t->second];
+            if (fresh.empty()) {
+                std::string stem = t->second;
+                const size_t bar = stem.find_last_of('_');
+                if (bar != std::string::npos && bar + 1 < stem.size() && stem.find_first_not_of("0123456789", bar + 1) == std::string::npos) stem.erase(bar);
+                for (int n = 2; fresh.empty() || names.count(fresh); ++n) fresh = stem + "_" + std::to_string(n);
+                names.insert(fresh);
+            }
+            t->second = fresh;
+            dirty = true;
+        }
+        if (dirty) {
+            core::Entity whole = e;
+            whole.brushes.clear();
+            for (const auto& b : r.version->entities[static_cast<size_t>(ei)]->brushes) whole.brushes.push_back(b->brush);
+            changed = ed.replaceEntity(whole) || changed;
+        }
+    }
+    if (changed) {
+        r.version = ed.finish();
+        if (!r.version) r.error = ed.error();
+    }
+    r.label = "Clone unique";
+    return r;
+}
+
+EditResult moveSelectionToEntity(const Base& base, const std::vector<SelRef>& sels) {
+    if (!base) return refused("no document");
+    std::string target;
+    for (const SelRef& s : sels) {
+        const int ei = s.instancePath.empty() ? base->findEntity(s.entityId) : -1;
+        if (ei < 0) continue;
+        const doc::EntityNode& n = *base->entities[static_cast<size_t>(ei)];
+        if (n.typed.classname != "worldspawn" && !n.brushes.empty()) target = s.entityId;
+    }
+    if (target.empty()) return refused("Move to entity: select the brushes, then a brush of the entity they should join");
+    std::vector<BrushTarget> targets = brushTargets(*base, sels);
+    targets.erase(std::remove_if(targets.begin(), targets.end(), [&](const BrushTarget& t) { return t.entityId == target; }), targets.end());
+    if (targets.empty()) return refused("Move to entity: the selected brushes are already in it");
+    const std::string classname = base->entities[static_cast<size_t>(base->findEntity(target))]->typed.classname;
+    if (core::EntityClassRegistry::requiresConvexBrushes(classname))
+        for (const BrushTarget& t : targets)
+            if (t.node->brush.op != core::BrushOp::Subtract && t.node->brush.checkConvexSolid())
+                return refused("Move to entity: " + classname + " needs convex brushes");
+    doc::VersionEditor ed(base);
+    for (const BrushTarget& t : targets) ed.removeBrush(t.entityId, t.node->brush.id);
+    for (const BrushTarget& t : targets) ed.addBrush(target, t.node->brush, t.node->raw);
+    EditResult r;
+    r.label = "Move to " + classname;
+    r.version = ed.finish();
+    if (!r.version) return refused(ed.error());
+    const int ei = r.version->findEntity(target);
+    if (ei >= 0)
+        for (const auto& b : r.version->entities[static_cast<size_t>(ei)]->brushes) r.select.push_back(SelRef::brush(target, b->brush.id));
+    return r;
+}
+
+EditResult connectEntities(const Base& base, const std::vector<SelRef>& sels) {
+    if (!base) return refused("no document");
+    const std::vector<std::string> ids = selectedEntityIds(*base, sels);
+    if (ids.size() < 2) return refused("Connect: select the entity that triggers, then the one it targets");
+    const std::vector<std::string> targets(ids.begin() + 1, ids.end());
+    EditResult r = setRef(base, ids.front(), "target", targets);
+    r.select = sels;
+    r.label = "Connect entities";
     return r;
 }
 
@@ -304,7 +400,7 @@ EditResult moveSelectionToWorld(const Base& base, const std::vector<SelRef>& sel
 // ---- the clipboard ----------------------------------------------------------------------------------------------------------------
 
 std::optional<ClipboardPayload> buildClipboard(const doc::DocumentVersion& d, const std::vector<SelRef>& sels) {
-    const Targets t = targetsOf(sels);
+    const EditTargets t = targetsOf(sels);
     ClipboardPayload p;
     for (const std::string& id : t.instances)
         for (const auto& inst : d.instances)

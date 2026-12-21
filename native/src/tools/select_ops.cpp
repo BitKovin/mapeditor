@@ -1,6 +1,7 @@
 // tools/select_ops -- see select_ops.h.
 #include "tools/select_ops.h"
 
+#include <algorithm>
 #include <cmath>
 #include <set>
 #include <string>
@@ -123,6 +124,87 @@ SimilarSelect selectSimilar(const doc::DocumentVersion& d, const std::vector<Sel
                 }
     out.message = "Selected " + plural(out.found.size()) + " with the same texture";
     return out;
+}
+
+std::vector<std::string> selectedEntityIds(const doc::DocumentVersion& d, const std::vector<SelRef>& selected) {
+    std::vector<std::string> out;
+    for (const SelRef& s : selected) {
+        if (!s.instancePath.empty() || s.entityId.empty()) continue;
+        const int ei = d.findEntity(s.entityId);
+        if (ei < 0 || d.entities[static_cast<size_t>(ei)]->typed.classname == "worldspawn") continue;
+        if (std::find(out.begin(), out.end(), s.entityId) == out.end()) out.push_back(s.entityId);
+    }
+    return out;
+}
+
+namespace {
+
+// `selected` plus everything of the entities in `ids` (their brushes, or the point entity itself).
+std::vector<SelRef> withEntities(const doc::DocumentVersion& d, const std::vector<SelRef>& selected, const std::set<std::string>& ids) {
+    std::vector<SelRef> out;
+    std::set<std::string> have;
+    for (const SelRef& s : selected) {
+        if (s.instancePath.empty() && ids.count(s.entityId)) continue;   // listed with its entity below
+        SelRef item = s;
+        item.faceId.reset();
+        if (have.insert(keyOf(item)).second) out.push_back(item);
+    }
+    for (const SelRef& item : selectableItems(d))
+        if (item.instancePath.empty() && ids.count(item.entityId) && have.insert(keyOf(item)).second) out.push_back(item);
+    return out;
+}
+
+} // namespace
+
+std::vector<SelRef> expandedToEntities(const doc::DocumentVersion& d, const std::vector<SelRef>& selected) {
+    const std::vector<std::string> ids = selectedEntityIds(d, selected);
+    return withEntities(d, selected, std::set<std::string>(ids.begin(), ids.end()));
+}
+
+std::vector<SelRef> connectedItems(const doc::DocumentVersion& d, const std::vector<SelRef>& selected) {
+    const std::vector<std::string> start = selectedEntityIds(d, selected);
+    std::set<std::string> ids(start.begin(), start.end());
+    for (bool grew = true; grew;) {
+        grew = false;
+        for (const auto& e : d.entities)
+            for (const auto& [key, targets] : e->typed.refs)
+                for (const std::string& path : targets.paths) {
+                    if (path.find('/') != std::string::npos || d.findEntity(path) < 0) continue;
+                    if (ids.count(e->typed.id)) grew = ids.insert(path).second || grew;
+                    else if (ids.count(path)) grew = ids.insert(e->typed.id).second || grew;
+                }
+    }
+    return withEntities(d, selected, ids);
+}
+
+bool itemBounds(const doc::DocumentVersion& d, const std::vector<SelRef>& selected, V3& lo, V3& hi) {
+    lo = {1e300, 1e300, 1e300};
+    hi = {-1e300, -1e300, -1e300};
+    bool any = false;
+    const auto add = [&](const core::Vec3& p) {
+        any = true;
+        lo = {std::min(lo[0], p.x), std::min(lo[1], p.y), std::min(lo[2], p.z)};
+        hi = {std::max(hi[0], p.x), std::max(hi[1], p.y), std::max(hi[2], p.z)};
+    };
+    for (const SelRef& s : selected) {
+        if (s.isInstance()) {
+            for (const auto& i : d.instances)
+                if (i->typed.id == s.instancePath[0]) add(i->typed.origin);
+            continue;
+        }
+        const int ei = d.findEntity(s.entityId);
+        if (ei < 0) continue;
+        const doc::EntityNode& n = *d.entities[static_cast<size_t>(ei)];
+        if (n.brushes.empty()) {
+            add(n.typed.origin);
+            continue;
+        }
+        for (const auto& b : n.brushes) {
+            if (!s.brushId.empty() && b->brush.id != s.brushId) continue;
+            for (const core::Vec3& v : b->brush.vertices) add(v);
+        }
+    }
+    return any;
 }
 
 V3 nudgeDirection(const std::string& key, const V3& right, const V3& forward) {

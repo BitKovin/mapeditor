@@ -121,7 +121,7 @@ TEST_CASE("select all / invert / none: the actions and their keys") {
     CHECK(f.window.selection().empty());
 
     f.window.selection().select(SelRef::brush("w", "a"));
-    CHECK(f.key("I", actions::kCtrl));
+    CHECK(f.key("I"));
     std::vector<std::string> ids;
     for (const SelRef& s : f.window.selection().items()) ids.push_back(s.brushId.empty() ? s.entityId : s.brushId);
     std::sort(ids.begin(), ids.end());
@@ -138,18 +138,18 @@ TEST_CASE("select all leaves hidden things out") {
     for (const SelRef& s : f.window.selection().items()) CHECK(s.entityId != "g");
 }
 
-TEST_CASE("arrows nudge the selection by a grid step, PageUp / PageDown move it up / down, each one undo step") {
+TEST_CASE("Alt+arrows nudge the selection by a grid step, Numpad + / - move it up / down, each one undo step") {
     Fixture f;
-    CHECK_FALSE(f.key("Right"));   // nothing selected
+    CHECK_FALSE(f.key("Right", actions::kAlt));   // nothing selected
     f.window.selection().select(SelRef::brush("w", "a"));
     const double x0 = f.minOf("a", 0), y0 = f.minOf("a", 1);
-    CHECK(f.key("Right"));
+    CHECK(f.key("Right", actions::kAlt));
     CHECK(f.minOf("a", 0) == doctest::Approx(x0 + 0.25));   // no viewport: looking along -Z, screen right = +X, a grid step of 0.25
-    CHECK(f.key("Left"));
+    CHECK(f.key("Left", actions::kAlt));
     CHECK(f.minOf("a", 0) == doctest::Approx(x0));
-    CHECK(f.key("PageUp"));
+    CHECK(f.key("Numpad +"));
     CHECK(f.minOf("a", 1) == doctest::Approx(y0 + 0.25));
-    CHECK(f.key("PageDown"));
+    CHECK(f.key("Numpad -"));
     CHECK(f.minOf("a", 1) == doctest::Approx(y0));
     CHECK(f.minOf("b", 0) == doctest::Approx(4));   // the rest stays
     // fine = an eighth of the step, through the action's parameter
@@ -159,7 +159,7 @@ TEST_CASE("arrows nudge the selection by a grid step, PageUp / PageDown move it 
     CHECK(f.minOf("a", 0) == doctest::Approx(x0));
     // a point entity moves its origin (forward = -Z)
     f.window.selection().select(SelRef::entity("p"));
-    CHECK(f.key("Up"));
+    CHECK(f.key("Up", actions::kAlt));
     CHECK(f.window.document()->entities.back()->typed.origin.z == doctest::Approx(-0.25));
 }
 

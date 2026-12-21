@@ -10,6 +10,7 @@
 #include "tools/texturing/face_edit.h"
 #include "ui/main_window.h"
 #include "ui/brush_actions.h"
+#include "ui/nrc_actions.h"
 #include "ui/select_actions.h"
 #include "ui/snap_actions.h"
 #include "ui/texture_actions.h"
@@ -276,6 +277,8 @@ void transformActions(actions::Registry& r) {
         d.run = [modeOf](ActionEnv& env, const Invocation& inv) {
             auto* vp = viewportOf(env);
             if (!vp) return;
+            // the gizmo belongs to the select tool: asking for it leaves the drawing tools (W is also NetRadiant Custom's way back)
+            if (const UiEnv* u = env.as<UiEnv>(); u && u->window && u->window->tool() != MainWindow::Tool::Select) u->window->setTool(MainWindow::Tool::Select);
             render::ViewportSettings s = vp->rig().settings();
             s.gizmo = modeOf(inv.params);
             vp->rig().applySettings(s);
@@ -1201,6 +1204,7 @@ void registerAppActions(actions::Registry& r) {
     registerBrushActions(r);
     registerTextureActions(r);
     registerSelectActions(r);
+    registerNrcActions(r);
     registerSnapActions(r);
 }
 

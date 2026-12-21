@@ -30,6 +30,20 @@ struct SimilarSelect {
 };
 SimilarSelect selectSimilar(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>& selected, SimilarKind kind);
 
+// Expand selection (NetRadiant Custom Ctrl+E / Shift+E): every brush of each brush entity a selected brush or face belongs to is selected (which selects
+// the entity). World brushes, point entities and instances stay as they are.
+std::vector<doc::SelRef> expandedToEntities(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>& selected);
+
+// Select connected (Ctrl+Shift+E): the selection plus every entity linked to a selected one through reference keys (target, killtarget, ...), in either
+// direction and over any number of links. References into prefab instances are not followed.
+std::vector<doc::SelRef> connectedItems(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>& selected);
+
+// The ids of the document entities the selection names (brush, face or whole), in selection order, each once; worldspawn left out.
+std::vector<std::string> selectedEntityIds(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>& selected);
+
+// The box of everything selected: brush vertices, point entity and instance origins. False when there is nothing.
+bool itemBounds(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>& selected, V3& lo, V3& hi);
+
 // The Radiant arrow nudge: the way a key moves the selection in the world. `right` / `forward` are the camera's axes; the horizontal one of the two that is
 // dominant on the ground (+-X or +-Z; Y is up) is taken. key: left, right, up (forward), down (back), pageup (world up), pagedown (world down).
 // Empty (zero) for an unknown key.

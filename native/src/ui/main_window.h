@@ -224,6 +224,20 @@ public:
     // The viewport header's commands: make a viewport the active one; show only it (or all again); move it into its own window.
     void setActiveViewport(size_t index);
     void toggleMaximizeViewport(size_t index);
+    // ---- NetRadiant Custom commands (BR.2, ui/main_window_nrc.cpp) ----
+    void toggleBrushTool();                             // the box tool on, or back to Select
+    bool componentMode(tools::mesh::SelMode element);   // mesh mode with that element; the same one again leaves mesh mode
+    bool flipClipper();                                 // turns the clip plane round
+    bool selectRelated(bool connected);                 // the whole entities of the selection, or everything linked to them
+    bool duplicateUniqueSelected();
+    bool moveSelectedToLastEntity();
+    bool connectSelected();
+    bool moveSelectionToCamera();
+    bool pasteAtCamera();
+    bool frameItems(bool selectedOnly);                 // every view frames the selection, or the map
+    void nextViewport();
+    void cycleCameraMode(int step);
+    void toggleFullScreen();
     int maximisedViewport() const { return maximised_; }   // the index shown alone, or -1
     void floatViewport(size_t index);
 
@@ -806,6 +820,7 @@ public:
     std::vector<std::string> keymapNames() const;
     // Each returns "" or why it failed. Switching saves the current layer first; the new one applies at once (menus and hints follow).
     std::string switchKeymap(const std::string& name);
+    std::string shippedProfilePath(const std::string& name) const;   // "" when no profile of that name is shipped
     std::string newKeymap(const std::string& name);       // empty layer, becomes the active one
     std::string deleteKeymap(const std::string& name);    // deleting the active one falls back to "default"
     std::string importKeymap(const std::string& file, const std::string& name);   // validated, stored under `name`, becomes the active one

@@ -223,7 +223,7 @@ TEST_CASE("key help sections: the most specific context first, global last, each
     for (const HelpLine& l : viewport->lines)
         if (l.label == "Delete") {
             ++deletes;
-            CHECK(l.input == "Delete / Backspace");
+            CHECK(l.input == "Delete / Backspace / Z");
         }
     CHECK(deletes == 1);
     // contexts that are not active do not appear

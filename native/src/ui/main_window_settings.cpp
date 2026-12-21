@@ -63,11 +63,24 @@ std::string MainWindow::activeKeymapPath() const {
     return actions::KeymapStore(keymapDir_).pathOf(keymapName_).generic_string();
 }
 
+std::string MainWindow::shippedProfilePath(const std::string& name) const {
+    namespace fs = std::filesystem;
+    if (services_.keymapPresetPath.empty()) return {};
+    const fs::path p = fs::path(services_.keymapPresetPath).parent_path() / "profiles" / (name + ".json");
+    std::error_code ec;
+    return fs::is_regular_file(p, ec) ? p.generic_string() : std::string();
+}
+
 std::vector<std::string> MainWindow::keymapNames() const {
     if (keymapDir_.empty()) return {};
     std::vector<std::string> names = actions::KeymapStore(keymapDir_).names();
-    if (std::find(names.begin(), names.end(), keymapName_) == names.end()) names.push_back(keymapName_);
+    names.push_back(keymapName_);
+    // the profiles shipped next to the preset (keymaps/profiles/*.json: "blender" = the keys before the NetRadiant Custom ones)
+    std::error_code ec;
+    for (const auto& f : std::filesystem::directory_iterator(std::filesystem::path(services_.keymapPresetPath).parent_path() / "profiles", ec))
+        if (f.path().extension() == ".json") names.push_back(f.path().stem().string());
     std::sort(names.begin(), names.end());
+    names.erase(std::unique(names.begin(), names.end()), names.end());
     return names;
 }
 
@@ -82,6 +95,13 @@ std::string MainWindow::switchKeymap(const std::string& name) {
     if (const std::string bad = actions::KeymapStore::checkName(name); !bad.empty()) return bad;
     if (name == keymapName_) return {};
     const actions::KeymapStore store(keymapDir_);
+    // a shipped profile that was never used: its copy in the keymap folder is the one that is edited
+    std::error_code ec;
+    if (const std::string shipped = shippedProfilePath(name); !shipped.empty() && !std::filesystem::exists(store.pathOf(name), ec)) {
+        std::filesystem::create_directories(keymapDir_, ec);
+        std::filesystem::copy_file(shipped, store.pathOf(name), ec);
+        if (ec) return "Cannot copy the keymap profile \"" + name + "\": " + ec.message();
+    }
     actions::Keymap probe = keymap_;
     if (const std::string err = store.load(name, probe); !err.empty()) return err;   // a broken file is refused, the current layer stays
     if (!keymap_.userEmpty() || std::filesystem::exists(store.pathOf(keymapName_))) saveUserKeymap();
@@ -97,7 +117,7 @@ std::string MainWindow::newKeymap(const std::string& name) {
     if (keymapDir_.empty()) return "There is no keymap folder.";
     if (const std::string bad = actions::KeymapStore::checkName(name); !bad.empty()) return bad;
     const actions::KeymapStore store(keymapDir_);
-    if (std::filesystem::exists(store.pathOf(name)) || name == keymapName_) return "A keymap named \"" + name + "\" exists already.";
+    if (std::filesystem::exists(store.pathOf(name)) || name == keymapName_ || !shippedProfilePath(name).empty()) return "A keymap named \"" + name + "\" exists already.";
     if (!keymap_.userEmpty() || std::filesystem::exists(store.pathOf(keymapName_))) saveUserKeymap();
     keymap_.clearUser();
     keymapName_ = name;

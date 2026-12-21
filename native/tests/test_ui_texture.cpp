@@ -121,7 +121,7 @@ TEST_CASE("apply texture: the active texture goes on the selected brush as one u
     CHECK_FALSE(f.window.textureCommand("apply"));   // nothing changes now: no step
 }
 
-TEST_CASE("texture keys: Shift+arrows shift, Ctrl+Shift+arrows scale, Shift+PageUp rotates, Alt makes it fine; without a selection they do nothing") {
+TEST_CASE("texture keys: Shift+arrows shift, Ctrl+arrows scale, Shift+PageUp rotates, Alt makes it fine; without a selection they do nothing") {
     Fixture f;
     CHECK_FALSE(f.key("Right", actions::kShift));
     f.window.selection().select(SelRef::face("w", "a", 0));
@@ -141,7 +141,7 @@ TEST_CASE("texture keys: Shift+arrows shift, Ctrl+Shift+arrows scale, Shift+Page
     CHECK(small < big);
     // scale and rotate change the mapping too
     CHECK(f.window.textureCommand("reset"));
-    CHECK(f.key("Up", actions::kShift | actions::kCtrl));
+    CHECK(f.key("Up", actions::kCtrl));
     CHECK_FALSE(same(uvsOf(f.brush("a")), base));
     CHECK(f.window.textureCommand("reset"));
     CHECK(f.key("PageUp", actions::kShift));
