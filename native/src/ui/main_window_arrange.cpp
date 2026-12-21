@@ -9,6 +9,10 @@
 #include <QComboBox>
 
 #include "tools/arrange.h"
+#include "tools/entity_links.h"
+#include "tools/select_ops.h"
+#include "ui/links_dialog.h"
+#include <QStatusBar>
 
 namespace native::ui {
 
@@ -104,6 +108,41 @@ QDialog* MainWindow::openArrayDialog(bool radial, bool show) {
     });
     if (show) d->open();
     return d;
+}
+
+LinksDialog* MainWindow::openEntityLinks(bool show) {
+    if (!linksDialog_) linksDialog_ = new LinksDialog(*this);
+    linksDialog_->refresh();
+    if (show) {
+        linksDialog_->show();
+        linksDialog_->raise();
+    }
+    return linksDialog_;
+}
+
+bool MainWindow::jumpToEntity(const std::string& entityId) {
+    if (!document_ || document_->findEntity(entityId) < 0) return false;
+    selection_->select(doc::SelRef::entity(entityId));
+    frameItems(true);
+    return true;
+}
+
+bool MainWindow::copyEntityKeys() {
+    if (!document_) return false;
+    const std::vector<std::string> ids = tools::selectedEntityIds(*document_, selection_->items());
+    const int ei = ids.empty() ? -1 : document_->findEntity(ids.back());
+    if (ei < 0) {
+        statusBar()->showMessage(QStringLiteral("Copy keys: select an entity"), 4000);
+        return false;
+    }
+    keyClipboard_ = tools::copiedKeys(document_->entities[static_cast<size_t>(ei)]->typed);
+    statusBar()->showMessage(QStringLiteral("Copied %1 key%2").arg(keyClipboard_.size()).arg(keyClipboard_.size() == 1 ? "" : "s"), 4000);
+    return !keyClipboard_.empty();
+}
+
+bool MainWindow::pasteEntityKeys() {
+    if (!document_) return false;
+    return applyEdit(tools::pasteKeys(document_, selection_->items(), keyClipboard_), false);
 }
 
 } // namespace native::ui

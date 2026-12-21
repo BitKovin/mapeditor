@@ -129,6 +129,7 @@ class QDialog;
 namespace native::ui {
 
 class AssetPicker;
+class LinksDialog;
 class TextureUsageDialog;
 struct BoxDrawing;
 struct TransformSession;
@@ -759,6 +760,11 @@ public:
     bool distributeSelected(int axis);
     bool originToCentreSelected();
     QDialog* openArrayDialog(bool radial, bool show = true);
+    // Entity links (what targets what) and key values copied from one entity to others.
+    LinksDialog* openEntityLinks(bool show = true);
+    bool jumpToEntity(const std::string& entityId);   // selects and frames it
+    bool copyEntityKeys();                            // of the primary entity
+    bool pasteEntityKeys();                           // onto every selected entity (not the targetname)
     bool hideUnselected();   // hides everything that is not selected (a view setting, like Hide)
     void unhideAll();
     void setHideRules(const std::vector<tools::HideRule>& rules);
@@ -1173,6 +1179,8 @@ private:
     std::map<std::string, std::string> bookmarks_;   // used when there are no settings (tests): key -> JSON
     HideDialog* hideDialog_ = nullptr;
     TextureUsageDialog* textureUsage_ = nullptr;
+    LinksDialog* linksDialog_ = nullptr;
+    std::map<std::string, std::string> keyClipboard_;
     ads::CDockWidget* levelDock_ = nullptr;
     ads::CDockWidget* historyDock_ = nullptr;
     ads::CDockWidget* messagesDock_ = nullptr;

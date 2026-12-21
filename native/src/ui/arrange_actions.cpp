@@ -86,6 +86,26 @@ void registerArrangeActions(actions::Registry& r) {
     r.add(arrange("brush.origin_to_centre", "Origin to centre", "Puts the origin of the selected brush entities in the middle of their brushes.",
                   [](MainWindow& w, const json&) { w.originToCentreSelected(); }, true));
     {
+        ActionDef d = arrange("edit.copy_keys", "Copy entity keys", "Remembers the key values of the selected entity (not its targetname).",
+                              [](MainWindow& w, const json&) { w.copyEntityKeys(); }, true);
+        d.menu = "&Edit";
+        r.add(std::move(d));
+    }
+    {
+        ActionDef d = arrange("edit.paste_keys", "Paste entity keys", "Writes the remembered key values on every selected entity.",
+                              [](MainWindow& w, const json&) { w.pasteEntityKeys(); });
+        d.menu = "&Edit";
+        r.add(std::move(d));
+    }
+    {
+        ActionDef d = arrange("view.links", "Entity links...", "What the selected entity targets and what targets it; a double click goes there.",
+                              [](MainWindow& w, const json&) { w.openEntityLinks(true); });
+        d.category = "View";
+        d.menu = "&View";
+        d.enabled = [](const ActionEnv& env, const json&) { return windowOf(env) != nullptr; };
+        r.add(std::move(d));
+    }
+    {
         ActionDef d = arrange("edit.paste_in_place", "Paste in place", "Pastes the copied items exactly where they were copied from.",
                               [](MainWindow& w, const json&) { w.pasteClipboard(); });
         d.enabled = [](const ActionEnv& env, const json&) {
