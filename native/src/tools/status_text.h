@@ -3,6 +3,7 @@
 // Spec: 08_MILESTONES.md T4.5.
 #pragma once
 
+#include <array>
 #include <string>
 
 #include "doc/document.h"
@@ -22,6 +23,8 @@ std::string folderText(const std::string& assetsRoot);
 std::string mapText(const doc::DocumentVersion* doc, bool dirty);
 // The number as short text: 0.5, 2, 22.5 (no trailing zeros).
 std::string shortNumber(double v);
+// "12.48 0 -3.02  >  12.5 0 -3": the position under the pointer and, when the grid snaps (step > 0) to somewhere else, the snapped one.
+std::string coordsText(const std::array<double, 3>& world, double step);
 // "+X", "-X", "+Y", "-Y", "+Z", "-Z" when one component of the unit normal is > 0.99 in absolute value, else "slanted".
 std::string faceDirectionLabel(double nx, double ny, double nz);
 // The line shown while Alt is held over a face that can be dragged: "Alt + drag: resize the brush by this face (+X)".

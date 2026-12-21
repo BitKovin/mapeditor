@@ -40,8 +40,16 @@ bool Registry::run(const std::string& id, ActionEnv& env, const nlohmann::json& 
     if (!isEnabled(*def, env, p)) return false;
     Invocation inv;
     inv.params = p;
-    def->run(env, inv);
+    invoke(*def, env, inv);
     return true;
 }
+
+void Registry::invoke(const ActionDef& def, ActionEnv& env, const Invocation& inv) const {
+    if (observer_) observer_(def, env, inv, true);
+    def.run(env, inv);
+    if (observer_) observer_(def, env, inv, false);
+}
+
+ActionDef* Registry::edit(const std::string& id) { return const_cast<ActionDef*>(find(id)); }
 
 } // namespace native::actions

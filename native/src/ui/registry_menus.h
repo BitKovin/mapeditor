@@ -30,6 +30,8 @@ public:
 
     // Creates the menus and entries from the registry (call once, after every action is registered).
     void build();
+    // Why a greyed entry cannot run (shown as its tooltip, DX.5).
+    void setWhyNot(std::function<std::string(const actions::ActionDef&, const actions::ActionEnv&, const nlohmann::json&)> why) { why_ = std::move(why); }
     // Re-reads enabled / checked / binding text of every entry (done automatically when a menu opens).
     void refresh();
     // The menu at a path ("&View/&Layout"); null when no action put an entry there.
@@ -38,6 +40,7 @@ public:
     QAction* entry(const std::string& actionId, const nlohmann::json& params = nullptr) const;
 
 private:
+    std::function<std::string(const actions::ActionDef&, const actions::ActionEnv&, const nlohmann::json&)> why_;
     struct Entry {
         QAction* qaction = nullptr;
         std::string actionId;

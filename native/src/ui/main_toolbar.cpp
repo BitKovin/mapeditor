@@ -209,6 +209,7 @@ void MainToolBar::refresh() {
         QString tip = qs(label);
         if (!keys.empty()) tip += qs(" (" + keys + ")");
         if (!def->description.empty()) tip += QStringLiteral("\n") + qs(def->description);
+        if (!it.qaction->isEnabled()) tip += QStringLiteral("\nNot now: ") + qs(win_.whyNot(*def, env, it.params));
         it.qaction->setToolTip(tip);
     }
     const bool mesh = win_.meshMode();

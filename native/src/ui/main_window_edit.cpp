@@ -51,7 +51,10 @@ QString qs(const std::string& s) { return QString::fromStdString(s); }
 
 bool MainWindow::applyEdit(const tools::EditResult& r, bool selectResult) {
     if (!r.ok()) {
-        if (!r.error.empty()) statusBar()->showMessage(qs(r.error), 6000);
+        if (!r.error.empty()) {
+            statusBar()->showMessage(qs(r.error), 6000);
+            toast(qs(r.error), true);
+        }
         return false;
     }
     if (!commitEdit(r.label, r.version)) return false;

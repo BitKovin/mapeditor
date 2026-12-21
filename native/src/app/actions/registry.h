@@ -73,6 +73,11 @@ struct ActionDef {
     // The command palette can run it with a typed argument: "grid 0.25" runs this action with {paletteParam: 0.25} (a number when paletteNumeric, else the text).
     std::string paletteKeyword, paletteParam;
     bool paletteNumeric = false;
+    // Feedback (DX.15b): every action either changes something the user sees or gets a toast. silentOk = it may change nothing (a mode that is already on);
+    // toastResult = its result is not in the picture (copy, save, the grid): it always toasts; whyDisabled = the reason shown when it cannot run.
+    bool silentOk = false;
+    bool toastResult = false;
+    std::function<std::string(const ActionEnv&, const nlohmann::json&)> whyDisabled;
 };
 
 class Registry {
@@ -90,11 +95,17 @@ public:
     bool isChecked(const ActionDef& def, const ActionEnv& env, const nlohmann::json& params) const;
     // Runs an action by id as a menu / palette / panel button would (no key involved). False when unknown or disabled.
     bool run(const std::string& id, ActionEnv& env, const nlohmann::json& params = nullptr);
+    // Every run of an action goes through here (keys, mouse bindings, menus, the palette): the observer is told before and after.
+    void invoke(const ActionDef& def, ActionEnv& env, const Invocation& inv) const;
+    using Observer = std::function<void(const ActionDef&, ActionEnv&, const Invocation&, bool before)>;
+    void setObserver(Observer observer) { observer_ = std::move(observer); }
+    ActionDef* edit(const std::string& id);   // to set the feedback fields after registration; null when unknown
 
 private:
     std::vector<ActionDef> actions_;
     std::map<std::string, size_t> index_;
     std::map<std::string, std::string> aliases_;
+    Observer observer_;
 };
 
 } // namespace native::actions

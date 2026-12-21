@@ -144,6 +144,7 @@ class LightingPanel;
 class ToolOptionsPanel;
 class MeshPanel;
 class MessagesPanel;
+class Notifications;
 }
 namespace native::graph { class GraphPanel; }
 namespace native::ui {
@@ -548,6 +549,12 @@ public:
     bool invertSelectionItems();
     bool deselectAll();
     bool nudgeSelected(const std::string& key, bool fine = false);
+    // ---- feedback (DX.5 / DX.15b; main_window_feedback.cpp): toasts at the active viewport, and no action is silent ----
+    void toast(const QString& text, bool error = false);
+    QStringList toasts() const;   // the ones on screen, oldest first
+    int toastsPosted() const;
+    std::string whyNot(const actions::ActionDef& def, const actions::ActionEnv& env, const nlohmann::json& params) const;   // why it is greyed
+
     // ---- the UV mode (U, BR.6; main_window_uv.cpp): a manipulator on the selected faces -- drag inside = shift, ring = rotate, handle = scale ----
     bool uvMode() const { return uv_.has_value(); }
     bool startUvMode();
@@ -1215,6 +1222,40 @@ private:
         std::string readout;   // the numbers of the running drag
     };
     std::optional<UvState> uv_;
+    struct ObservedView {
+        render::ViewportSettings settings;
+        render::Vec3 eye, target;
+        bool shown = false;
+        bool operator==(const ObservedView& o) const {
+            const auto same = [](const render::Vec3& a, const render::Vec3& b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
+            return settings == o.settings && same(eye, o.eye) && same(target, o.target) && shown == o.shown;
+        }
+    };
+    struct Observed {   // what the user can see of the editor's state
+        const void* document = nullptr;
+        std::vector<doc::SelRef> selection;
+        int tool = 0, mesh = 0, modes = 0, toasts = 0;
+        size_t points = 0, hidden = 0;
+        std::string originSel, texture;
+        std::vector<ObservedView> views;
+        const void* activeView = nullptr;
+        std::vector<int> docks;
+        bool fullScreen = false;
+        QString title;
+        bool operator==(const Observed&) const = default;
+    };
+    Observed observe() const;
+    void setupFeedback();
+    void actionObserved(const actions::ActionDef& def, actions::ActionEnv& env, const actions::Invocation& inv, bool before);
+    void actionRefused(const actions::ActionDef& def, const actions::ActionEnv& env, const nlohmann::json& params);
+    Notifications* notifications_ = nullptr;
+    int feedbackDepth_ = 0, dialogsBefore_ = 0;
+    bool feedbackJudged_ = false;
+    Observed feedbackBefore_;
+    QString feedbackStatus_;
+    QObject* dialogWatch_ = nullptr;
+    QPointF coordsAt_{-1e9, -1e9};
+    void updatePointerCoords(size_t panelIndex, QPointF p);
     std::vector<tools::tex::FaceRef> uvTargets() const;
     std::optional<tools::tex::FaceRef> uvFaceIn(render::ViewportWindow* viewport) const;
     std::optional<tools::tex::FaceRef> uvFaceUnder(render::ViewportWindow* viewport, QPointF p) const;

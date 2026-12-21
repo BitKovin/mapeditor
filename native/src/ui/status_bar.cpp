@@ -39,6 +39,11 @@ StatusFields::StatusFields(MainWindow& window) : QObject(&window), win_(window) 
     hint_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);   // long hints are cut instead of widening the window
     hint_->setTextInteractionFlags(Qt::NoTextInteraction);
     bar->addPermanentWidget(hint_, 1);
+    coords_ = new QLabel(bar);
+    coords_->setObjectName(QStringLiteral("status:pointer"));
+    coords_->setToolTip(QStringLiteral("The world position under the pointer, and where the grid snaps it"));
+    coords_->hide();
+    bar->addPermanentWidget(coords_);
     tool_ = field(bar, "status:tool");
     grid_ = field(bar, "status:grid");
     grid_->setToolTip(QStringLiteral("Click for the Snapping menu (snap, grid size, rotation, scale)."));
@@ -131,5 +136,13 @@ void StatusFields::refreshNow() {
         ++updates_;
     }
 }
+
+void StatusFields::setPointer(const QString& text) {
+    if (coords_->text() == text) return;
+    coords_->setText(text);
+    coords_->setVisible(!text.isEmpty());
+}
+
+QString StatusFields::pointerText() const { return coords_->text(); }
 
 } // namespace native::ui

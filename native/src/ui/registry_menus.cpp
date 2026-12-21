@@ -104,7 +104,12 @@ void RegistryMenus::refresh() {
     for (const Entry& e : entries_) {
         const actions::ActionDef* def = registry_.find(e.actionId);
         if (!def) continue;
-        e.qaction->setEnabled(registry_.isEnabled(*def, env, e.params));
+        const bool enabled = registry_.isEnabled(*def, env, e.params);
+        e.qaction->setEnabled(enabled);
+        if (why_) {
+            if (auto* menu = qobject_cast<QMenu*>(e.qaction->parent())) menu->setToolTipsVisible(true);
+            e.qaction->setToolTip(enabled ? QString() : QString::fromStdString(why_(*def, env, e.params)));
+        }
         if (e.qaction->isCheckable()) e.qaction->setChecked(registry_.isChecked(*def, env, e.params));
         // The binding is shown right-aligned after a tab; it is only text (no Qt shortcut is registered).
         const std::string keys = keymap_.displayText(e.actionId, def->variants.empty() ? nlohmann::json(nullptr) : e.params);

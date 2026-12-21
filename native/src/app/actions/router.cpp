@@ -47,7 +47,7 @@ void Router::run(const ActionDef& def, const Binding& b, ActionEnv& env, const I
     Invocation inv;
     inv.event = e;
     inv.params = b.params.is_null() ? def.params : b.params;
-    def.run(env, inv);
+    registry_.invoke(def, env, inv);
 }
 
 void Router::startHold(const ActionDef& def, const Binding& b, ActionEnv& env, const InputEvent& e) {
@@ -63,7 +63,7 @@ void Router::startHold(const ActionDef& def, const Binding& b, ActionEnv& env, c
     Invocation inv;
     inv.event = e;
     inv.params = h.params;
-    def.run(env, inv);
+    registry_.invoke(def, env, inv);
 }
 
 void Router::endHold(size_t index, ActionEnv& env, const InputEvent& e) {
@@ -74,7 +74,7 @@ void Router::endHold(size_t index, ActionEnv& env, const InputEvent& e) {
     Invocation inv;
     inv.event = rel;
     inv.params = h.params;
-    h.def->run(env, inv);
+    registry_.invoke(*h.def, env, inv);
     // The holds that only exist inside this hold's context (the fly keys inside the look drag) end with it: nothing may stay "held" without its owner.
     if (!h.context.empty()) {
         for (size_t i = holds_.size(); i-- > 0;) {
@@ -158,7 +158,7 @@ Router::Result Router::handle(const InputEvent& e, ActionEnv& env) {
             inv.event = e;
             inv.params = holds_[i].params;
             const ActionDef* def = holds_[i].def;
-            def->run(env, inv);
+            registry_.invoke(*def, env, inv);
             result.handled = true;
             result.action = def->id;
         }
@@ -223,6 +223,8 @@ Router::Result Router::handle(const InputEvent& e, ActionEnv& env) {
         seqActive_ = false;
     }
 
+    const ActionDef* refused = nullptr;   // the first binding that matched but whose action is disabled
+    nlohmann::json refusedParams;
     for (size_t level = stack.size(); level-- > 0;) {
         bool prefix = false;
         for (const Binding& b : all) {
@@ -230,7 +232,16 @@ Router::Result Router::handle(const InputEvent& e, ActionEnv& env) {
             const InputStep& s0 = b.chord.steps[0];
             if (!stepMatches(s0, e, b.ignoreShift)) continue;
             const ActionDef* def = usable(b.action, b.params, env);
-            if (!def) continue;
+            if (!def) {
+                if (!refused && b.chord.steps.size() == 1 && b.chord.mode == ChordMode::Press) {
+                    const ActionDef* d = registry_.find(b.action);
+                    if (d && d->run && available(*d)) {
+                        refused = d;
+                        refusedParams = b.params.is_null() ? d->params : b.params;
+                    }
+                }
+                continue;
+            }
             if (b.chord.steps.size() == 2) {
                 if (!repeat && keyEvent) prefix = true;
                 continue;
@@ -274,6 +285,7 @@ Router::Result Router::handle(const InputEvent& e, ActionEnv& env) {
         tapMods_ = e.mods;
         tapTime_ = e.timeMs;
     }
+    if (refused && refused_ && e.type == InputEvent::Type::KeyPress && !repeat && !e.textFieldFocused) refused_(*refused, refusedParams, env);
     return result;
 }
 

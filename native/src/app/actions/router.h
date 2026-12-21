@@ -9,6 +9,7 @@
 // Spec: 10_UI_AND_INPUT.md §3 and §4, 08_MILESTONES.md T1.6.
 #pragma once
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -43,6 +44,10 @@ public:
     // The action `event` would run in the current contexts, without running anything (reverse lookup, key help, tests).
     std::string resolve(const InputEvent& event, const ActionEnv& env) const;
 
+    // A key press matched a binding whose action cannot run now and nothing else took it: the application says why (DX.15b).
+    using Refused = std::function<void(const ActionDef&, const nlohmann::json&, ActionEnv&)>;
+    void setRefused(Refused refused) { refused_ = std::move(refused); }
+
     bool holding() const { return !holds_.empty(); }
     bool holding(const std::string& actionId) const;
     bool sequencePending() const { return seqActive_; }
@@ -69,6 +74,7 @@ private:
 
     const Registry& registry_;
     const Keymap& keymap_;
+    Refused refused_;
     ContextStack contexts_;           // set by the application
     std::vector<Hold> holds_;
     bool seqActive_ = false;

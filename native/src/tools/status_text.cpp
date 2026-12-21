@@ -87,4 +87,17 @@ std::string altFaceRefusal(bool pointEntity, bool inInstance, bool hasFace) {
     return "";
 }
 
+std::string coordsText(const std::array<double, 3>& world, double step) {
+    const auto three = [](const std::array<double, 3>& v) {
+        return shortNumber(std::round(v[0] * 100) / 100) + " " + shortNumber(std::round(v[1] * 100) / 100) + " " + shortNumber(std::round(v[2] * 100) / 100);
+    };
+    std::string out = three(world);
+    if (step > 0) {
+        std::array<double, 3> snapped{};
+        for (size_t i = 0; i < 3; ++i) snapped[i] = std::round(world[i] / step) * step;
+        if (three(snapped) != out) out += "  \xe2\x86\x92  " + three(snapped);
+    }
+    return out;
+}
+
 } // namespace native::tools

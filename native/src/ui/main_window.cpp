@@ -246,10 +246,12 @@ MainWindow::MainWindow(const Services& services, QWidget* parent) : QMainWindow(
     updateTitle();
 
     registerAppActions(registry_);
+    setupFeedback();
     initKeymapFiles();
     loadKeymap();
     menus_ = new RegistryMenus(menuBar(), registry_, keymap_, [this] { return currentUiEnv(); }, this);
     menus_->build();
+    menus_->setWhyNot([this](const actions::ActionDef& def, const actions::ActionEnv& env, const nlohmann::json& params) { return whyNot(def, env, params); });
     toolbar_ = new MainToolBar(*this);   // under the menu bar: the frequent actions as grouped icon buttons (14_UI_REDESIGN.md 6.2)
     addToolBar(Qt::TopToolBarArea, toolbar_);
     statusFields_->refreshNow();   // the hints need the registry and the keymap
@@ -655,6 +657,7 @@ bool MainWindow::routeViewportEvent(size_t index, QEvent* e, QPointF delta) {
         if (index < panels_.size() && panels_[index].window) {   // DX.1: the cursor follows what a click here will do
             const auto* me = static_cast<const QMouseEvent*>(e);
             refreshCursor(panels_[index].window, QPointF(me->position()));
+            if (e->type() == QEvent::MouseMove && !router_.holding()) updatePointerCoords(index, QPointF(me->position()));
         }
     }
     return handled;

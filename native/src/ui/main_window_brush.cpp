@@ -34,7 +34,10 @@ render::Vec3 toRender(const core::Vec3& v) { return {v.x, v.y, v.z}; }
 
 bool MainWindow::applyBrushEdit(const tools::BrushEdit& edit) {
     if (!edit.ok()) {
-        if (!edit.message.empty()) statusBar()->showMessage(qs(edit.message), 6000);
+        if (!edit.message.empty()) {
+            statusBar()->showMessage(qs(edit.message), 6000);
+            toast(qs(edit.message), true);
+        }
         return false;
     }
     if (!commitEdit(edit.label, edit.version)) return false;
