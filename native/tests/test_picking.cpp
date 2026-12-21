@@ -229,3 +229,27 @@ TEST_CASE("picking: a turned point entity is picked where its box really is, a d
         CHECK_FALSE(b.picker.pick(ray(1.5, 5, 0, 0, -1, 0)));
     }
 }
+
+// PG.T (Shell tests/hideRules.test.ts)
+TEST_CASE("picking: a ray goes through a hidden entity to what is behind it, and a cut wall whose subtractor is hidden is skipped") {
+    core::Entity trigger;
+    trigger.id = "t1";
+    trigger.classname = "trigger_once";
+    trigger.brushes.push_back(box("tb", {0, 0, 6}, {10, 10, 7}));
+    Built b(versionOf({box("wall", {0, 0, 0}, {10, 10, 4}), box("hole", {4, 4, -1}, {6, 6, 5}, core::BrushOp::Subtract)}, {trigger}));
+    const auto first = b.picker.pick(ray(2, 2, 10, 0, 0, -1));
+    REQUIRE(first);
+    CHECK(first->brushId == "tb");
+    std::unordered_set<scene::ObjectKey, scene::ObjectKey::Hash> hidden{{"", "t1", "tb"}};
+    render::PickOptions o;
+    o.hidden = &hidden;
+    const auto behind = b.picker.pick(ray(2, 2, 10, 0, 0, -1), o);
+    REQUIRE(behind);
+    CHECK(behind->brushId == "wall");
+    // inside the hole the side wall belongs to the subtractor: hidden with it
+    o.includeSubtractive = false;
+    REQUIRE(b.picker.pick(ray(5, 5, 2, 1, 0, 0), o));
+    hidden.insert({"", "w", "hole"});
+    const auto skipped = b.picker.pick(ray(5, 5, 2, 1, 0, 0), o);
+    CHECK_FALSE((skipped && skipped->brushId == "hole"));
+}

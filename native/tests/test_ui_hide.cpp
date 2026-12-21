@@ -5,9 +5,11 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QStatusBar>
 
 #include "doc/edit.h"
 #include "doc/io.h"
+#include "doc/selection.h"
 #include "tools/visibility.h"
 #include "ui/app_actions.h"
 #include "ui/hide_dialog.h"
@@ -144,4 +146,32 @@ TEST_CASE("hide dialog: the View > Hide menu opens it and a map without volumes 
     window.setDocument(mapWithVolumes(), true);   // the open dialog follows the document
     CHECK(d->part("empty") == nullptr);
     CHECK(box(*d, "class:trigger_hurt") != nullptr);
+}
+
+// PG.T (Shell tests/hideRules.test.ts, tests/outlinerEye.test.ts)
+TEST_CASE("hide: rules are a view setting - no undo step, the map keeps the entity, the selection drops what got hidden") {
+    ui::MainWindow window(services());
+    window.setDocument(mapWithVolumes(), true);
+    const auto before = window.document();
+    window.selection().selectMany(*window.document(), {doc::SelRef::brush("e1", "b"), doc::SelRef::brush("e3", "b")});
+    window.setHideRules({{"trigger_*", true, true}});
+    CHECK(window.document() == before);
+    CHECK_FALSE(window.canUndo());
+    REQUIRE(window.selection().items().size() == 1);
+    CHECK(window.selection().items()[0].entityId == "e3");
+    window.setHideRules({{"trigger_*", true, true}, {"func_door", true, true}});
+    CHECK(window.selection().empty());
+    // a hidden outliner row cannot be selected: the click says how to get it back
+    CHECK_FALSE(window.selectFromOutliner(doc::SelRef::brush("e3", "b"), true, false));
+    CHECK(window.selection().empty());
+    CHECK(window.statusBar()->currentMessage().contains(QStringLiteral("idden")));
+    window.setHideRules({});
+    CHECK(window.selectFromOutliner(doc::SelRef::brush("e3", "b"), false, false));
+    CHECK_FALSE(window.selection().empty());
+    // one brush hidden by its eye, Unhide all brings it back
+    const std::vector<std::string> keys = tools::hideKeys(window.selection().items());
+    window.setHiddenKeys({keys.begin(), keys.end()});
+    CHECK(window.selection().empty());
+    window.unhideAll();
+    CHECK(window.hideState().keys.empty());
 }
