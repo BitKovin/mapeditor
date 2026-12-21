@@ -72,6 +72,31 @@ void registerSelectActions(actions::Registry& r) {
 
     {
         ActionDef d;
+        d.id = "edit.select_coplanar";
+        d.label = "Select coplanar faces";
+        d.category = "Edit";
+        d.description = "Adds every face that lies in the plane of the selected face (or the one under the pointer), in its entity or the whole map; the faces then drag together.";
+        d.menu = "&Edit/Select &similar";
+        d.contexts = {"area:viewport"};
+        d.params = json{{"scope", "entity"}};
+        d.variants = {{"Coplanar faces in the &entity", {{"scope", "entity"}}}, {"Coplanar faces in the &map", {{"scope", "map"}}}};
+        d.enabled = [](const ActionEnv& env, const json&) {
+            MainWindow* w = windowOf(env);
+            return w && w->canSelectItems();
+        };
+        d.run = [](ActionEnv& env, const Invocation& inv) {
+            const UiEnv* u = env.as<UiEnv>();
+            if (!u || !u->window) return;
+            const json p = inv.params.is_object() ? inv.params : json::object();
+            std::optional<doc::SelRef> clicked;
+            if (p.contains("faceId")) clicked = doc::SelRef::face(p.value("entityId", std::string()), p.value("brushId", std::string()), p.value("faceId", 0u));
+            u->window->selectCoplanar(p.value("scope", std::string("entity")) == "map", clicked, u->viewport);
+        };
+        r.add(std::move(d));
+    }
+
+    {
+        ActionDef d;
         d.id = "view.measure";
         d.label = "Measure distance";
         d.category = "View";

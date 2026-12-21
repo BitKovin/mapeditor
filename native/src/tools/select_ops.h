@@ -38,6 +38,10 @@ std::vector<doc::SelRef> expandedToEntities(const doc::DocumentVersion& doc, con
 // direction and over any number of links. References into prefab instances are not followed.
 std::vector<doc::SelRef> connectedItems(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>& selected);
 
+// Select coplanar (PG.3): every brush face whose plane is that of one of the selected faces (normals within 1e-4, 1 mm apart at most), in the seed's entity or in
+// the whole map. The seeds are part of the result; empty when the selection names no face.
+std::vector<doc::SelRef> coplanarFaces(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>& seeds, bool wholeMap);
+
 // The ids of the document entities the selection names (brush, face or whole), in selection order, each once; worldspawn left out.
 std::vector<std::string> selectedEntityIds(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>& selected);
 

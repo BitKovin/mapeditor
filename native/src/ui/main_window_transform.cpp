@@ -314,7 +314,8 @@ void MainWindow::showTransformStatus() {
     }
     char buf[96];
     if (t.face.active) {
-        std::snprintf(buf, sizeof buf, "Drag face: %.3f m", t.value);
+        if (t.face.faces.size() > 1) std::snprintf(buf, sizeof buf, "Drag %zu faces: %.3f m", t.face.faces.size(), t.value);
+        else std::snprintf(buf, sizeof buf, "Drag face: %.3f m", t.value);
         statusBar()->showMessage(QString::fromUtf8(buf));
         return;
     }
@@ -356,8 +357,10 @@ void MainWindow::toggleTransformAxis(int axis) {
 // ---- input ------------------------------------------------------------------------------------------------------------------------------
 
 bool MainWindow::transformKey(const QKeyEvent& e, bool press) {
-    if (!transform_ || transform_->source != TransformSession::Source::Modal || !press) return false;
-    if (e.modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) return false;
+    if (!transform_ || (transform_->source != TransformSession::Source::Modal && !transform_->face.active) || !press) return false;
+    const Qt::KeyboardModifiers refused = transform_->face.active ? Qt::ControlModifier | Qt::MetaModifier   // Alt is held through an Alt + drag
+                                                                  : Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier;
+    if (e.modifiers() & refused) return false;
     std::string key;
     switch (e.key()) {
         case Qt::Key_0: case Qt::Key_1: case Qt::Key_2: case Qt::Key_3: case Qt::Key_4:

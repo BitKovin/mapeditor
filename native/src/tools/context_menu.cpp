@@ -163,6 +163,14 @@ std::vector<MenuEntry> meshContextMenu() {
     };
 }
 
+std::vector<MenuEntry> coplanarContextMenu(const std::string& entityId, const std::string& brushId, unsigned faceId) {
+    const auto face = [&](const char* scope) { return nlohmann::json{{"entityId", entityId}, {"brushId", brushId}, {"faceId", faceId}, {"scope", scope}}; };
+    return {
+        item("Select coplanar faces", "edit.select_coplanar", face("entity")),
+        item("Select coplanar faces in the whole map", "edit.select_coplanar", face("map")),
+    };
+}
+
 std::vector<MenuEntry> surfaceContextMenu(const std::string& entityId, const std::string& brushId, unsigned faceId) {
     const nlohmann::json face = {{"entityId", entityId}, {"brushId", brushId}, {"faceId", faceId}};
     return {

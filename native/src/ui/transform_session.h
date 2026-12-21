@@ -57,6 +57,7 @@ struct FaceDragSession {
     bool active = false;
     std::string entityId, brushId;
     uint32_t faceId = 0;
+    std::vector<doc::SelRef> faces;   // every face that moves (PG.3: several with one common normal)
     render::Vec3 dir{0, 0, 0};     // the face's outward normal at the start
 };
 

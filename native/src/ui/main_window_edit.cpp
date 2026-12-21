@@ -1,6 +1,7 @@
 // ui/main_window_edit -- delete, duplicate, group, the clipboard and hiding in the main window (T4.3): the document edits come from tools/edit_ops (one undo step each),
 // the hide state from tools/visibility. The OS clipboard carries the Shell's clipboard JSON, so both editors paste each other's copies.
 #include <QClipboard>
+#include <QCursor>
 #include <QGuiApplication>
 #include <DockWidget.h>
 
@@ -35,6 +36,7 @@
 #include "render/render_thread.h"
 #include "ui/hide_dialog.h"
 #include "ui/main_window.h"
+#include "ui/view_helpers.h"
 #include "graph/graph_panel.h"
 
 namespace native::ui {
@@ -91,6 +93,33 @@ bool MainWindow::selectSimilar(const std::string& kind) {
     if (shown.empty()) return false;
     selection_->selectMany(*document_, shown);
     refreshOutline();
+    return true;
+}
+
+bool MainWindow::selectCoplanar(bool wholeMap, const std::optional<doc::SelRef>& clicked, render::ViewportWindow* vp) {
+    if (!document_ || !selection_ || meshMode()) return false;
+    std::vector<doc::SelRef> faces;   // what is selected as faces stays
+    for (const doc::SelRef& s : selection_->items())
+        if (s.isFace() && s.instancePath.empty()) faces.push_back(s);
+    std::vector<doc::SelRef> seeds = faces;
+    if (clicked) {
+        seeds = {*clicked};
+    } else if (seeds.empty() && vp && picker_ && vp->width() > 0 && vp->height() > 0) {
+        const QPointF p = QPointF(vp->mapFromGlobal(QCursor::pos()));
+        const auto hit = picker_->pick(rayAt(vp->currentView(), vp->size(), p), pickOptions());
+        if (hit && hit->faceId && hit->instance.empty() && !hit->pointEntity) seeds = {doc::SelRef::face(hit->entityId, hit->brushId, *hit->faceId)};
+    }
+    const std::vector<doc::SelRef> found = tools::pruneHidden(*document_, tools::coplanarFaces(*document_, seeds, wholeMap), hide_);
+    if (found.empty()) {
+        statusBar()->showMessage(QStringLiteral("Select coplanar: select a face (Shift+click) or point at one"), 5000);
+        return false;
+    }
+    for (const doc::SelRef& s : found)
+        if (std::find(faces.begin(), faces.end(), s) == faces.end()) faces.push_back(s);
+    selection_->selectMany(*document_, faces);
+    refreshOutline();
+    refreshGizmos();
+    statusBar()->showMessage(QString("%1 coplanar face%2 selected%3").arg(faces.size()).arg(faces.size() == 1 ? "" : "s").arg(wholeMap ? " (whole map)" : ""), 4000);
     return true;
 }
 
@@ -281,7 +310,10 @@ std::vector<tools::MenuEntry> MainWindow::contextEntries(const std::optional<ren
     if (face && hit && hit->faceId && hit->instance.empty() && !hit->pointEntity &&
         !(hit->entityId == face->entityId && hit->brushId == face->brushId && *hit->faceId == face->faceId)) {
         // a face is selected and another face is right-clicked: offer to copy onto it (the selection stays, so it can be pasted again)
-        return tools::surfaceContextMenu(hit->entityId, hit->brushId, *hit->faceId);
+        std::vector<tools::MenuEntry> surface = tools::surfaceContextMenu(hit->entityId, hit->brushId, *hit->faceId);
+        const std::vector<tools::MenuEntry> more = tools::coplanarContextMenu(hit->entityId, hit->brushId, *hit->faceId);
+        surface.insert(surface.end(), more.begin(), more.end());
+        return surface;
     }
     if (hit) {   // what is under the pointer joins the selection unless it is part of it
         const doc::SelRef ref = doc::wholeEntityIfSole(*document_, hit->toSelRef(false));
@@ -311,6 +343,13 @@ std::vector<tools::MenuEntry> MainWindow::contextEntries(const std::optional<ren
     }
     auto rest = tools::objectContextMenu(groups, hide_.keys.size());
     entries.insert(entries.end(), rest.begin(), rest.end());
+    if (hit && hit->faceId && !hit->brushId.empty() && hit->instance.empty() && !hit->pointEntity) {   // the face under the pointer
+        tools::MenuEntry separator;
+        separator.separator = true;
+        entries.push_back(separator);
+        const std::vector<tools::MenuEntry> more = tools::coplanarContextMenu(hit->entityId, hit->brushId, *hit->faceId);
+        entries.insert(entries.end(), more.begin(), more.end());
+    }
     return entries;
 }
 

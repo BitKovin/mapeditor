@@ -191,6 +191,40 @@ FaceDragEdit dragFaceEdit(const Base& base, const std::string& entityId, const s
     return out;
 }
 
+FaceDragEdit dragFacesEdit(const Base& base, const std::vector<SelRef>& faces, double dist) {
+    FaceDragEdit out;
+    if (!base || faces.empty()) {
+        out.error = "no faces";
+        return out;
+    }
+    doc::VersionEditor ed(base);
+    std::vector<bool> done(faces.size(), false);
+    for (size_t i = 0; i < faces.size(); ++i) {
+        if (done[i]) continue;
+        const std::string &entityId = faces[i].entityId, &brushId = faces[i].brushId;
+        const int ei = base->findEntity(entityId), bi = base->findBrush(entityId, brushId);
+        if (ei < 0 || bi < 0 || !faces[i].faceId) {
+            out.error = "the brush is gone";
+            return out;
+        }
+        core::Brush brush = base->entities[static_cast<size_t>(ei)]->brushes[static_cast<size_t>(bi)]->brush;
+        for (size_t j = i; j < faces.size(); ++j) {   // every picked face of this brush, on the same working copy
+            if (done[j] || faces[j].entityId != entityId || faces[j].brushId != brushId || !faces[j].faceId) continue;
+            done[j] = true;
+            const DragResult r = dragFace(brush, *faces[j].faceId, dist);
+            if (!r.ok()) {
+                out.error = "brush " + brushId + " (" + base->entities[static_cast<size_t>(ei)]->typed.classname + "): " + r.error;
+                return out;
+            }
+            brush = r.brush;
+        }
+        ed.replaceBrush(entityId, brush);
+    }
+    out.version = ed.finish();
+    if (!out.version) out.error = ed.error();
+    return out;
+}
+
 bool selectionBounds(const doc::DocumentVersion& d, const std::vector<SelRef>& sels, V3& lo, V3& hi) {
     lo = {1e300, 1e300, 1e300};
     hi = {-1e300, -1e300, -1e300};

@@ -421,8 +421,11 @@ public:
         std::string entityId, brushId;
         uint32_t faceId = 0;
         render::Vec3 pivot, dir;
+        std::vector<doc::SelRef> faces;   // what the handle drags: that face, or all the selected ones (PG.3)
     };
     std::optional<FaceHandle> faceHandle() const;
+    // PG.3: adds every face in the plane of the selected ones (or of `clicked`, or else of the face under the pointer of `viewport`), in the entity or the whole map.
+    bool selectCoplanar(bool wholeMap, const std::optional<doc::SelRef>& clicked = std::nullopt, render::ViewportWindow* viewport = nullptr);
     // The eight handles on the bounding rectangle of the selected brushes in an orthographic view (select tool, no face handle); none elsewhere.
     struct ResizeInfo {
         tools::V3 min, max;

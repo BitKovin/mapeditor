@@ -48,6 +48,8 @@ struct FaceDragEdit {
     std::string error;
 };
 FaceDragEdit dragFaceEdit(const std::shared_ptr<const doc::DocumentVersion>& base, const std::string& entityId, const std::string& brushId, uint32_t faceId, double dist);
+// Several faces at once (PG.3), each along its own normal by the same distance, as one version. All or nothing: `error` names the brush that would become invalid.
+FaceDragEdit dragFacesEdit(const std::shared_ptr<const doc::DocumentVersion>& base, const std::vector<doc::SelRef>& faces, double dist);
 // The bounding box of the brushes the selection covers; false when there are none.
 bool selectionBounds(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>& sels, V3& lo, V3& hi);
 

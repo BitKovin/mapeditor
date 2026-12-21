@@ -43,6 +43,8 @@
     { "action": "edit.select_expand", "context": "area:viewport", "input": "Shift+E" },
     { "action": "edit.select_connected", "context": "area:viewport", "input": "Ctrl+Shift+E" },
     { "action": "edit.connect", "context": "area:viewport", "input": "Ctrl+K" },
+    { "action": "edit.select_coplanar", "context": "area:viewport", "input": "K", "params": { "scope": "entity" } },
+    { "action": "edit.select_coplanar", "context": "area:viewport", "input": "Shift+K", "params": { "scope": "map" } },
 
     { "action": "texture.shift", "context": "area:viewport", "input": "Shift+Left", "params": { "key": "left" } },
     { "action": "texture.scale", "context": "area:viewport", "input": "Ctrl+Left", "params": { "key": "left" } },

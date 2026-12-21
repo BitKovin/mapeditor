@@ -60,6 +60,22 @@ bool faceFrame(const core::Brush& b, uint32_t faceId, render::Vec3& pivot, rende
     return false;
 }
 
+// The common handle of several faces: the average of their centres and their one normal; false when one is gone or the normals differ.
+bool facesFrame(const doc::DocumentVersion& d, const std::vector<doc::SelRef>& faces, render::Vec3& pivot, render::Vec3& dir) {
+    render::Vec3 sum{0, 0, 0};
+    for (size_t i = 0; i < faces.size(); ++i) {
+        const core::Brush* b = findBrush(d, faces[i].entityId, faces[i].brushId);
+        render::Vec3 c, n;
+        if (!b || !faces[i].faceId || !faceFrame(*b, *faces[i].faceId, c, n)) return false;
+        if (i == 0) dir = n;
+        else if (render::length(n - dir) > 1e-4) return false;
+        sum = sum + c;
+    }
+    if (faces.empty()) return false;
+    pivot = sum * (1.0 / static_cast<double>(faces.size()));
+    return true;
+}
+
 render::Vec3 axisVec(const tools::ScreenAxis& a) {
     render::Vec3 v{0, 0, 0};
     (a.axis == 0 ? v.x : a.axis == 1 ? v.y : v.z) = a.sign;
@@ -73,14 +89,13 @@ render::Vec3 axisVec(const tools::ScreenAxis& a) {
 std::optional<MainWindow::FaceHandle> MainWindow::faceHandle() const {
     if (!document_ || !selection_ || transform_ || tool_ != Tool::Select || box_ || knife_ || clip_ || meshMode()) return std::nullopt;
     const std::vector<doc::SelRef>& items = selection_->items();
-    if (items.size() != 1 || !items[0].isFace() || !items[0].instancePath.empty()) return std::nullopt;
-    const core::Brush* b = findBrush(*document_, items[0].entityId, items[0].brushId);
-    if (!b) return std::nullopt;
+    if (items.empty() || !std::all_of(items.begin(), items.end(), [](const doc::SelRef& s) { return s.isFace() && s.instancePath.empty(); })) return std::nullopt;
     FaceHandle h;
     h.entityId = items[0].entityId;
     h.brushId = items[0].brushId;
     h.faceId = *items[0].faceId;
-    if (!faceFrame(*b, h.faceId, h.pivot, h.dir)) return std::nullopt;
+    h.faces = items;
+    if (!facesFrame(*document_, h.faces, h.pivot, h.dir)) return std::nullopt;   // several faces: only with one common normal
     return h;
 }
 
@@ -264,13 +279,18 @@ bool MainWindow::beginFaceDrag(render::ViewportWindow* vp, QPointF p, bool alt) 
             return false;
         }
         if (!target.face) return false;
+        h = *target.face;
+        h->faces = {doc::SelRef::face(h->entityId, h->brushId, h->faceId)};
+        // one of several selected faces with a common normal: they are all dragged (PG.3)
+        const std::optional<FaceHandle> group = faceHandle();
+        const bool inGroup = group && group->faces.size() > 1 && std::find(group->faces.begin(), group->faces.end(), h->faces.front()) != group->faces.end();
+        if (inGroup) h->faces = group->faces;
         // selected brushes stay selected (the next Alt still looks at them); a face selection, or none, becomes this face
         const bool facesOnly = std::all_of(selection_->items().begin(), selection_->items().end(), [](const doc::SelRef& s) { return s.isFace(); });
-        if (facesOnly) {
+        if (facesOnly && !inGroup) {
             selection_->select(doc::SelRef::face(target.face->entityId, target.face->brushId, target.face->faceId));
             refreshOutline();
         }
-        h = *target.face;
     } else {
         h = faceHandle();
         if (h) {
@@ -296,11 +316,13 @@ bool MainWindow::beginFaceDrag(render::ViewportWindow* vp, QPointF p, bool alt) 
     t->face.entityId = h->entityId;
     t->face.brushId = h->brushId;
     t->face.faceId = h->faceId;
+    t->face.faces = h->faces;
     t->face.dir = h->dir;
     history_->beginInteraction(t->label);
     transform_ = std::move(t);
     refreshGizmos();
-    statusBar()->showMessage(QStringLiteral("Drag the face along its normal"), 4000);
+    const size_t count = transform_->face.faces.size();
+    statusBar()->showMessage(count > 1 ? QStringLiteral("Drag %1 faces along their normal; type a distance").arg(count) : QStringLiteral("Drag the face along its normal; type a distance"), 4000);
     updateAltHover(nullptr, std::nullopt, false);   // the drag owns the pointer now: the preview goes away
     return true;
 }
@@ -355,14 +377,20 @@ bool MainWindow::beginResizeDrag(render::ViewportWindow* vp, QPointF p) {
 void MainWindow::updateFaceDrag(TransformSession& t) {
     render::ViewportWindow* vp = t.viewport;
     const render::Ray ray = rayAt(vp->currentView(), vp->size(), t.mouse);
-    const auto along = tools::lineDistance(ray, t.pivot, t.face.dir);
-    if (!along) return;
-    const double step = render::snapStep(vp->rig().settings());
-    double dist = *along - t.startT;
-    if (step > 0) dist = std::round(dist / step) * step;
+    const std::optional<double> typed = tools::typedValue(t.typed);
+    double dist = 0;
+    if (typed) {
+        dist = *typed;
+    } else {
+        const auto along = tools::lineDistance(ray, t.pivot, t.face.dir);
+        if (!along) return;
+        const double step = render::snapStep(vp->rig().settings());
+        dist = *along - t.startT;
+        if (step > 0) dist = std::round(dist / step) * step;
+    }
     t.value = dist;
-    const tools::FaceDragEdit r = tools::dragFaceEdit(t.base, t.face.entityId, t.face.brushId, t.face.faceId, dist);
-    if (!r.version) {   // the last good version stays
+    const tools::FaceDragEdit r = tools::dragFacesEdit(t.base, t.face.faces, dist);
+    if (!r.version) {   // the last good version stays, for every face
         statusBar()->showMessage(QString::fromStdString("Drag face: " + r.error));
         return;
     }
@@ -402,9 +430,8 @@ std::vector<render::LineVertex> MainWindow::faceDragLines(size_t index) const {
 
     std::optional<FaceHandle> h;
     if (dragFace) {   // the arrow follows the face as it moves
-        const core::Brush* b = findBrush(*document_, transform_->face.entityId, transform_->face.brushId);
         FaceHandle f;
-        if (b && faceFrame(*b, transform_->face.faceId, f.pivot, f.dir)) h = f;
+        if (facesFrame(*document_, transform_->face.faces, f.pivot, f.dir)) h = f;
     } else if (!transform_) {
         h = faceHandle();
     }

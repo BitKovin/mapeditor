@@ -90,6 +90,7 @@ TEST_CASE("context menu: every action a menu names exists in the registry") {
     std::vector<tools::MenuEntry> all = tools::objectContextMenu({}, 0);
     for (const auto& e : tools::meshContextMenu()) all.push_back(e);
     for (const auto& e : tools::surfaceContextMenu("w", "a", 0)) all.push_back(e);
+    for (const auto& e : tools::coplanarContextMenu("w", "a", 0)) all.push_back(e);
     for (size_t i = 0; i < all.size(); ++i) {
         if (!all[i].sub.empty()) all.insert(all.end(), all[i].sub.begin(), all[i].sub.end());
         if (all[i].separator || !all[i].sub.empty()) continue;
@@ -141,7 +142,9 @@ TEST_CASE("context menu: with a face selected, another face offers the surface m
     window.selection().select(hitOn("a", 0).toSelRef(true));
     REQUIRE(window.selectedFaceRef().has_value());
     const auto entries = window.contextEntries(hitOn("b", 2));
-    REQUIRE(entries.size() == 2);
+    REQUIRE(entries.size() == 4);   // copy, flow, and the two "Select coplanar faces" (PG.3)
+    CHECK(entries[2].action == "edit.select_coplanar");
+    CHECK(entries[3].params["scope"] == "map");
     CHECK(entries[0].action == "context.copy_surface");
     CHECK(entries[0].params["brushId"] == "b");
     CHECK(entries[0].params["faceId"] == 2);

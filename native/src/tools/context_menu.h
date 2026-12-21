@@ -39,5 +39,7 @@ MenuEntry addEntityMenu(const std::vector<std::string>& classes, const std::vect
 
 /// Right-click on another face while one face is selected: copy its texture and UV onto the clicked face, or flow the texture onto it. The two actions take {entityId, brushId, faceId}.
 std::vector<MenuEntry> surfaceContextMenu(const std::string& entityId, const std::string& brushId, unsigned faceId);
+/// "Select coplanar faces" of the face that was right-clicked (in its entity, in the whole map).
+std::vector<MenuEntry> coplanarContextMenu(const std::string& entityId, const std::string& brushId, unsigned faceId);
 
 } // namespace native::tools

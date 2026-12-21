@@ -15,6 +15,7 @@
 #include "tools/brush_edit.h"
 #include "tools/cursor_rule.h"
 #include "tools/resize2d.h"
+#include "tools/select_ops.h"
 #include "ui/app_actions.h"
 #include "ui/main_window.h"
 #include "ui/status_bar.h"
@@ -267,6 +268,34 @@ double minCoord(const core::Brush* b, int axis) {
     return m;
 }
 } // namespace
+
+TEST_CASE("coplanar faces: they are selected together, share one handle and move by the same distance, all or nothing (PG.3)") {
+    Fixture f;
+    const auto version = f.window.document();
+    const std::vector<SelRef> found = tools::coplanarFaces(*version, {SelRef::face("w", "room", 4)}, false);   // -Y: the floor
+    REQUIRE(found.size() == 2);
+    CHECK(found[0].brushId == "room");
+    CHECK(found[1].brushId == "out");
+    CHECK(tools::coplanarFaces(*version, {SelRef::brush("w", "room")}, true).empty());
+    const tools::FaceDragEdit down = tools::dragFacesEdit(version, found, 1);
+    REQUIRE(down.version);
+    const tools::FaceDragEdit flat = tools::dragFacesEdit(version, found, -2);   // "out" is 1 m high: nothing moves
+    CHECK_FALSE(flat.version);
+    CHECK(flat.error.find("brush out") != std::string::npos);
+
+    f.window.selection().select(SelRef::face("w", "room", 4));
+    REQUIRE(f.window.selectCoplanar(false));
+    CHECK(f.window.selection().items().size() == 2);
+    const auto h = f.window.faceHandle();
+    REQUIRE(h);
+    CHECK(h->faces.size() == 2);
+    CHECK(h->pivot.x == doctest::Approx((5 + 20.5) / 2));
+    CHECK(h->dir.y == doctest::Approx(-1));
+    f.window.selection().selectMany(*f.window.document(), {SelRef::face("w", "room", 3), SelRef::face("w", "out", 3)});   // one normal, two planes
+    CHECK(f.window.faceHandle());
+    f.window.selection().select(SelRef::brush("w", "room"));
+    CHECK_FALSE(f.window.selectCoplanar(false));   // no face and no pointer
+}
 
 TEST_CASE("face handle: one selected face in object mode has an arrow along its outward normal from its centre") {
     Fixture f;

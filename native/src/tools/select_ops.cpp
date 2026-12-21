@@ -217,4 +217,39 @@ V3 nudgeDirection(const std::string& key, const V3& right, const V3& forward) {
     return {0, 0, 0};
 }
 
+std::vector<SelRef> coplanarFaces(const doc::DocumentVersion& d, const std::vector<SelRef>& seeds, bool wholeMap) {
+    struct Plane {
+        std::string entityId;
+        core::Vec3 normal, point;
+    };
+    std::vector<Plane> planes;
+    for (const SelRef& s : seeds) {
+        if (!s.faceId || !s.instancePath.empty()) continue;
+        const int ei = d.findEntity(s.entityId), bi = d.findBrush(s.entityId, s.brushId);
+        if (ei < 0 || bi < 0) continue;
+        const core::Brush& b = d.entities[static_cast<size_t>(ei)]->brushes[static_cast<size_t>(bi)]->brush;
+        for (const core::BrushFace& f : b.faces)
+            if (f.id == *s.faceId && f.loop.size() >= 3) planes.push_back({s.entityId, b.faceNormal(f), b.vertices[f.loop[0]]});
+    }
+    std::vector<SelRef> out;
+    if (planes.empty()) return out;
+    for (const auto& e : d.entities)
+        for (const auto& node : e->brushes) {
+            const core::Brush& b = node->brush;
+            for (const core::BrushFace& f : b.faces) {
+                if (f.loop.size() < 3) continue;
+                const core::Vec3 n = b.faceNormal(f), v = b.vertices[f.loop[0]];
+                for (const Plane& p : planes) {
+                    if (!wholeMap && p.entityId != e->typed.id) continue;
+                    const double dx = n.x - p.normal.x, dy = n.y - p.normal.y, dz = n.z - p.normal.z;
+                    const double offset = p.normal.x * (v.x - p.point.x) + p.normal.y * (v.y - p.point.y) + p.normal.z * (v.z - p.point.z);
+                    if (dx * dx + dy * dy + dz * dz > 1e-8 || offset > 1e-3 || offset < -1e-3) continue;
+                    out.push_back(SelRef::face(e->typed.id, b.id, f.id));
+                    break;
+                }
+            }
+        }
+    return out;
+}
+
 } // namespace native::tools
