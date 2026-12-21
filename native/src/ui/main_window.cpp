@@ -982,6 +982,7 @@ void MainWindow::pickAt(render::ViewportWindow* vp, QPointF p, PickOp op) {
             if (hit) selection_->select(hit->faceId && hit->instance.empty() ? hit->toSelRef(true) : objectRef(*document_, hit->toSelRef(false)));
             else selection_->clear();
             break;
+        case PickOp::Lasso:   // a click without a drag
         case PickOp::Toggle:
             if (hit) selection_->toggle(*document_, objectRef(*document_, hit->toSelRef(false)));
             break;
@@ -1006,24 +1007,45 @@ void MainWindow::boxSelectIn(render::ViewportWindow* vp, QPointF a, QPointF b, P
     selection_->selectMany(*document_, list);
 }
 
+void MainWindow::lassoSelectIn(render::ViewportWindow* vp, const std::vector<QPointF>& outline) {
+    if (!vp || !picker_ || !document_) return;
+    const QSizeF size = vp->size();
+    if (size.width() < 1 || size.height() < 1) return;
+    std::vector<std::array<double, 2>> ndc;
+    for (const QPointF& p : outline) ndc.push_back({p.x() / size.width() * 2.0 - 1.0, p.y() / size.height() * 2.0 - 1.0});
+    std::vector<doc::SelRef> all = selection_->items();
+    for (const doc::SelRef& r : picker_->lassoSelect(vp->currentView().viewProj, ndc, selectOptions()))
+        if (std::find(all.begin(), all.end(), r) == all.end()) all.push_back(r);
+    selection_->selectMany(*document_, all);
+}
+
 void MainWindow::pickInput(render::ViewportWindow* vp, const actions::InputEvent& e, PickOp op) {
     using Type = actions::InputEvent::Type;
     const QPointF p(e.x, e.y);
     if (e.type == Type::MousePress) {
-        pickDrag_ = {vp, p, p, false, e.doubleClick};
+        pickDrag_ = {vp, p, p, false, e.doubleClick, {}};
+        if (op == PickOp::Lasso) pickDrag_.lasso.push_back(p);
         return;
     }
     if (pickDrag_.viewport != vp) return;
     if (e.type == Type::MouseMove) {
         pickDrag_.current = p;
         if (!pickDrag_.dragging && (p - pickDrag_.start).manhattanLength() >= 4) pickDrag_.dragging = true;
-        if (pickDrag_.dragging) vp->setRubberBand(true, pickDrag_.start, p);
+        if (!pickDrag_.lasso.empty()) {
+            if ((p - pickDrag_.lasso.back()).manhattanLength() >= 3) pickDrag_.lasso.push_back(p);
+            refreshGizmos();   // the outline is drawn with the gizmo lines
+        } else if (pickDrag_.dragging) {
+            vp->setRubberBand(true, pickDrag_.start, p);
+        }
         return;
     }
     if (e.type == Type::MouseRelease) {
         const PickDrag drag = pickDrag_;
         pickDrag_ = {};
-        if (drag.dragging) {
+        if (!drag.lasso.empty()) refreshGizmos();
+        if (drag.dragging && !drag.lasso.empty()) {
+            lassoSelectIn(vp, drag.lasso);
+        } else if (drag.dragging) {
             vp->setRubberBand(false);
             boxSelectIn(vp, drag.start, p, op);
         } else {

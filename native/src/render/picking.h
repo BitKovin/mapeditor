@@ -10,6 +10,7 @@
 // Spec: 05_RENDERER.md section 6, 08_MILESTONES.md T3.5.
 #pragma once
 
+#include <array>
 #include <memory>
 #include <optional>
 #include <string>
@@ -62,6 +63,8 @@ public:
     // Everything whose bounds lie completely inside the screen rectangle [x0, x1] x [y0, y1] (Vulkan NDC) of `viewProj`: solid brushes, subtractive
     // brushes (when included) and point entities. Brushes of prefab instances give their instance once. Sorted by document order of the keys.
     std::vector<doc::SelRef> boxSelect(const Mat4& viewProj, double x0, double y0, double x1, double y1, const PickOptions& opts = {}) const;
+    // The same for a free outline (lasso): everything whose bounds' corners all land inside the closed polygon (NDC points, at least three).
+    std::vector<doc::SelRef> lassoSelect(const Mat4& viewProj, const std::vector<std::array<double, 2>>& outline, const PickOptions& opts = {}) const;
 
 private:
     struct Item {
@@ -72,6 +75,7 @@ private:
         bool subtractive = false;
         std::optional<scene::OrientedBox> oriented;   // point entities: the box in its own frame
     };
+    static std::vector<doc::SelRef> refsOf(std::vector<const Item*>& inside);   // the selection those items stand for, in document order
     struct Node {
         double mn[3], mx[3];
         int left = -1, right = -1;            // children, or -1

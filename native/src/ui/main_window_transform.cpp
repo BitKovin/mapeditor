@@ -520,10 +520,24 @@ void MainWindow::leaveOrigin() {
 
 std::vector<render::LineVertex> MainWindow::gizmoLinesFor(size_t index) {
     std::vector<render::LineVertex> lines = gizmoLinesOnly(index);
+    if (index >= panels_.size()) return lines;
     if (snapMarker_ && snapMarker_->panel == index && snapMarkerWanted()) {   // DX.3
         const uint32_t color = render::packColor(0.45f, 0.85f, 1.0f, 1.0f);
         const std::vector<float>& flat = snapMarker_->lines;
         for (size_t i = 0; i + 2 < flat.size(); i += 3) lines.push_back({{flat[i], flat[i + 1], flat[i + 2]}, color});
+    }
+    if (pickDrag_.viewport == panels_[index].window && pickDrag_.lasso.size() > 1 && panels_[index].window) {   // the lasso being drawn, closed
+        render::ViewportWindow* vp = panels_[index].window;
+        const uint32_t color = render::packColor(1.0f, 1.0f, 1.0f, 0.9f);
+        const auto at = [&](const QPointF& p) {   // one metre along the ray: just in front of the camera
+            const render::Ray ray = rayAt(vp->currentView(), vp->size(), p);
+            const render::Vec3 q = ray.origin + ray.dir * 1.0;
+            return render::LineVertex{{static_cast<float>(q.x), static_cast<float>(q.y), static_cast<float>(q.z)}, color};
+        };
+        for (size_t i = 0; i < pickDrag_.lasso.size(); ++i) {
+            lines.push_back(at(pickDrag_.lasso[i]));
+            lines.push_back(at(pickDrag_.lasso[(i + 1) % pickDrag_.lasso.size()]));
+        }
     }
     if (meshMode() && !box_) {   // the vertex markers of mesh mode are drawn with the gizmo
         const std::vector<render::LineVertex> verts = meshVertexLines(index);

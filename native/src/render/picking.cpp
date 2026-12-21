@@ -298,6 +298,26 @@ std::optional<PickHit> Picker::pick(const Ray& ray, const PickOptions& opts) con
     return best;
 }
 
+std::vector<doc::SelRef> Picker::refsOf(std::vector<const Item*>& inside) {
+    std::sort(inside.begin(), inside.end(), [](const Item* a, const Item* b) {
+        if (a->pointEntity != b->pointEntity) return a->pointEntity < b->pointEntity;
+        return a->key < b->key;
+    });
+    std::vector<doc::SelRef> out;
+    std::set<std::string> instances;
+    for (const Item* it : inside) {
+        if (!it->pointEntity.empty()) {
+            out.push_back(doc::SelRef::entity(it->pointEntity));
+        } else if (!it->key.instance.empty()) {
+            const std::string id = firstSegment(it->key.instance);
+            if (instances.insert(id).second) out.push_back(doc::SelRef::instance(id));
+        } else {
+            out.push_back(doc::SelRef::brush(it->key.entityId, it->key.brushId));
+        }
+    }
+    return out;
+}
+
 std::vector<doc::SelRef> Picker::boxSelect(const Mat4& m, double x0, double y0, double x1, double y1, const PickOptions& opts) const {
     if (x0 > x1) std::swap(x0, x1);
     if (y0 > y1) std::swap(y0, y1);
@@ -329,23 +349,33 @@ std::vector<doc::SelRef> Picker::boxSelect(const Mat4& m, double x0, double y0, 
         }
         if (all) inside.push_back(&it);
     }
-    std::sort(inside.begin(), inside.end(), [](const Item* a, const Item* b) {
-        if (a->pointEntity != b->pointEntity) return a->pointEntity < b->pointEntity;
-        return a->key < b->key;
-    });
-    std::vector<doc::SelRef> out;
-    std::set<std::string> instances;
-    for (const Item* it : inside) {
-        if (!it->pointEntity.empty()) {
-            out.push_back(doc::SelRef::entity(it->pointEntity));
-        } else if (!it->key.instance.empty()) {
-            const std::string id = firstSegment(it->key.instance);
-            if (instances.insert(id).second) out.push_back(doc::SelRef::instance(id));
-        } else {
-            out.push_back(doc::SelRef::brush(it->key.entityId, it->key.brushId));
+    return refsOf(inside);
+}
+
+std::vector<doc::SelRef> Picker::lassoSelect(const Mat4& m, const std::vector<std::array<double, 2>>& outline, const PickOptions& opts) const {
+    if (outline.size() < 3) return {};
+    const auto within = [&](double x, double y) {   // even-odd rule
+        bool in = false;
+        for (size_t i = 0, k = outline.size() - 1; i < outline.size(); k = i++) {
+            const auto &a = outline[i], &b = outline[k];
+            if ((a[1] > y) != (b[1] > y) && x < a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1])) in = !in;
         }
+        return in;
+    };
+    std::vector<const Item*> inside;
+    for (const Item& it : items_) {
+        if (it.subtractive && !opts.includeSubtractive) continue;
+        if (opts.isHidden(it.pointEntity.empty() ? it.key : scene::ObjectKey{"", it.pointEntity, ""})) continue;
+        bool all = true;
+        for (int corner = 0; corner < 8 && all; ++corner) {
+            const double x = (corner & 1) ? it.mx[0] : it.mn[0], y = (corner & 2) ? it.mx[1] : it.mn[1], z = (corner & 4) ? it.mx[2] : it.mn[2];
+            const auto row = [&](size_t r) { return m[r] * x + m[4 + r] * y + m[8 + r] * z + m[12 + r]; };
+            const double w = row(3);
+            all = w > 1e-9 && within(row(0) / w, row(1) / w);
+        }
+        if (all) inside.push_back(&it);
     }
-    return out;
+    return refsOf(inside);
 }
 
 } // namespace native::render

@@ -85,7 +85,7 @@ void selectAction(actions::Registry& r) {
     d.id = "select.pick";
     d.label = "Select (click / box)";
     d.category = "Selection";
-    d.description = "Click selects what is under the cursor, Ctrl+click toggles it, Shift+click selects the face; dragging a box selects what lies inside it.";
+    d.description = "Click selects what is under the cursor, Ctrl+click toggles it, Shift+click selects the face; dragging a box selects what lies inside it, Ctrl+Shift+drag draws a lasso and adds what is inside.";
     d.kind = ActionKind::Hold;
     d.contexts = {"tool:select"};
     d.params = json{{"op", "replace"}};
@@ -95,7 +95,7 @@ void selectAction(actions::Registry& r) {
         const UiEnv* u = env.as<UiEnv>();
         if (!u || !u->window || !u->viewport) return;
         const std::string op = inv.params.is_object() ? inv.params.value("op", std::string("replace")) : std::string("replace");
-        const MainWindow::PickOp pick = op == "toggle" ? MainWindow::PickOp::Toggle : op == "face" ? MainWindow::PickOp::Face : MainWindow::PickOp::Replace;
+        const MainWindow::PickOp pick = op == "toggle" ? MainWindow::PickOp::Toggle : op == "face" ? MainWindow::PickOp::Face : op == "lasso" ? MainWindow::PickOp::Lasso : MainWindow::PickOp::Replace;
         u->window->pickInput(u->viewport, inv.event, pick);
     };
     add(r, std::move(d));

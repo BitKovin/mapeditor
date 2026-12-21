@@ -253,3 +253,16 @@ TEST_CASE("picking: a ray goes through a hidden entity to what is behind it, and
     const auto skipped = b.picker.pick(ray(5, 5, 2, 1, 0, 0), o);
     CHECK_FALSE((skipped && skipped->brushId == "hole"));
 }
+
+TEST_CASE("picking: a lasso takes what lies completely inside the drawn outline") {
+    std::vector<core::Brush> brushes;
+    for (int i = 0; i < 5; ++i) brushes.push_back(box("b" + std::to_string(i), {i * 4.0, 0, 0}, {i * 4.0 + 2, 2, 2}));
+    Built b(versionOf(brushes));
+    render::Mat4 m = render::mat4Multiply(render::mat4Ortho(10, 10, -50, 50), render::mat4LookAt({10, 5, 20}, {10, 5, 0}, {0, 1, 0}));
+    const double right = (6.5 - 10) / 10;
+    // a box-like outline is what the box select takes
+    CHECK(b.picker.lassoSelect(m, {{-1, -1}, {right, -1}, {right, 1}, {-1, 1}}) == b.picker.boxSelect(m, -1.0, -1.0, right, 1.0));
+    // a notch cut down to the middle of the outline leaves out what sits under it
+    CHECK(b.picker.lassoSelect(m, {{-1.1, -1}, {1.1, -1}, {1.1, 1}, {0.15, 1}, {0.15, -0.99}, {-0.35, -0.99}, {-0.35, 1}, {-1.1, 1}}).size() == 4);
+    CHECK(b.picker.lassoSelect(m, {{-1, -1}, {1, 1}}).empty());   // not an area
+}
