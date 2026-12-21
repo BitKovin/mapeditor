@@ -293,3 +293,26 @@ TEST_CASE("entities.ent: the modern light classes exist, are complete, and their
     // the dimension keys are the only ones a class does not have
     CHECK(defs.find("light_sky")->keys.size() == 5);
 }
+
+TEST_CASE("entdef: a wrong close tag, an unknown key type and a bad choice are warned about, and reading goes on") {
+    const EntityDefinitions d = parseEntityDefinitions(R"(
+<point name="p" color="1 1 1">
+Text of the class.
+<asset key="model_path" name="Model">The model.</string>
+<wobble key="w" name="Wobble">Odd.</wobble>
+<choice key="empty" name="Empty"></choice>
+<choice key="twice" name="Twice"><item name="A" value="1"/><item name="B" value="1"/></choice>
+<string key="after" name="After">Still here.</string>
+</point>)");
+    const EntClass* c = d.find("p");
+    REQUIRE(c);
+    REQUIRE(c->keys.size() == 5);
+    CHECK(c->keys[0].description == "The model.");
+    CHECK(c->keys[4].description == "Still here.");
+    CHECK(c->description == "Text of the class.");
+    REQUIRE(d.warnings.size() == 4);
+    CHECK(d.warnings[0].find("closed by </string>") != std::string::npos);
+    CHECK(d.warnings[1].find("unknown type <wobble>") != std::string::npos);
+    CHECK(d.warnings[2].find("without items") != std::string::npos);
+    CHECK(d.warnings[3].find("two items") != std::string::npos);
+}

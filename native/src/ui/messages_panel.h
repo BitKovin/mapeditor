@@ -33,7 +33,7 @@ public:
     void setProblems(const std::vector<tools::MapProblem>& problems);
     QStringList problemTexts() const;
 
-    void add(const QString& text, const QDateTime& when = QDateTime::currentDateTime());
+    void add(const QString& text, const QDateTime& when = QDateTime::currentDateTime(), bool mayMerge = true);   // false: its own row (a list of warnings)
     void clear();
     /// "12:03:41  text" per row, oldest first.
     QStringList rows() const;

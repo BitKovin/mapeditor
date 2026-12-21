@@ -14,6 +14,7 @@
 #include "tools/properties.h"
 #include "ui/details_panel.h"
 #include "ui/main_window.h"
+#include "ui/messages_panel.h"
 
 using namespace native;
 
@@ -90,4 +91,27 @@ A test point with an array key.
     press("arrayRemove:0");
     press("arrayRemove:0");
     CHECK(stored() == "<unset>");
+}
+
+// DX.11: what the .ent parser warns about is listed in Messages when the definitions load, one row each.
+TEST_CASE("entity definitions: their warnings show in Messages") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const std::string root = dir.path().toStdString();
+    std::ofstream(root + "/entities.ent", std::ios::binary) << R"(<classes>
+<point name="p" color="1 1 1">
+    <asset key="model_path" name="Model">text</string>
+    <wobble key="w" name="Wobble"/>
+</point>
+</classes>
+)";
+    ui::Services sv;
+    ui::MainWindow window(sv);
+    window.setAssetsRoot(root);
+    window.loadEntityDefinitions();
+    REQUIRE(window.messagesPanel());
+    int rows = 0;
+    for (const QString& row : window.messagesPanel()->rows())
+        if (row.contains(QStringLiteral("entities.ent: class 'p'"))) ++rows;
+    CHECK(rows == 2);
 }

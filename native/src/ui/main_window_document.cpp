@@ -47,6 +47,7 @@
 #include "scene/point_box.h"
 #include "ui/asset_picker.h"
 #include "ui/main_window.h"
+#include "ui/messages_panel.h"
 #include "ui/registry_menus.h"
 
 namespace fs = std::filesystem;
@@ -560,6 +561,10 @@ void MainWindow::loadEntityDefinitions() {
         return;   // no profile: no definitions (setupScene reports the broken one)
     }
     entityDefs_ = std::make_shared<core::EntityDefinitions>(core::loadEntityDefinitions(root / file));
+    for (const std::string& warning : entityDefs_->warnings) {   // DX.11: a broken definition is said, not guessed around
+        base::logWarning(file + ": " + warning);
+        if (messagesPanel_) messagesPanel_->add(QString::fromStdString(file + ": " + warning), QDateTime::currentDateTime(), false);
+    }
     if (!picker_) picker_ = std::make_unique<render::Picker>();
     picker_->setBoxOf(scene::classBoxes(entityDefs_.get()));
     {   // the game's default of a key (the .ent's model_path of a class) for entities that do not set it

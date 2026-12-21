@@ -202,6 +202,15 @@ int bitOfValue(long v) {
     return b;
 }
 
+// The element names a key may use (the key's type). Anything else is read as text and warned about.
+bool knownKeyType(const std::string& t) {
+    static const std::unordered_set<std::string> types = {
+        "string", "text", "integer", "int", "real", "float", "angle", "direction", "angles", "real3", "vector", "vec3", "origin",
+        "positionOffset", "positionoffset", "rotationOffset", "rotationoffset", "color", "color1", "color255", "boolean", "bool", "list", "choice", "array",
+        "asset", "model", "sound", "texture", "shader", "skin", "graph", "target", "targetname", "target_destination", "killtarget"};
+    return types.count(t) > 0;
+}
+
 }  // namespace
 
 const EntClass* EntityDefinitions::find(const std::string& classname) const {
@@ -261,7 +270,15 @@ EntityDefinitions parseEntityDefinitions(std::string_view text) {
     bool skipClass = false;        // a class we decided to drop; still consume it up to its close tag
 
     auto finishKey = [&] {
-        if (key && cur) { key->description = cleanDescription(keyText); cur->keys.push_back(std::move(*key)); }
+        if (key && cur) {
+            const std::string where = "class '" + cur->name + "': key '" + key->key + "': ";
+            if (key->type == "choice" && key->items.empty()) warn(where + "a <choice> without items");
+            std::unordered_set<std::string> values;
+            for (const auto& item : key->items)
+                if (!values.insert(item.second).second) warn(where + "two items with the value '" + item.second + "'");
+            key->description = cleanDescription(keyText);
+            cur->keys.push_back(std::move(*key));
+        }
         key.reset(); keyText.clear();
     };
     auto finishFlag = [&] {
@@ -291,6 +308,10 @@ EntityDefinitions parseEntityDefinitions(std::string_view text) {
             if (isClassTag) finishClass();
             else if (key && t.name == key->type) finishKey();
             else if (flag && t.name == "flag") finishFlag();
+            else if (key && knownKeyType(t.name)) {   // <asset ...>text</string>: the key ends here all the same
+                warn("class '" + (cur ? cur->name : std::string()) + "': key '" + key->key + "' opened as <" + key->type + "> is closed by </" + t.name + ">");
+                finishKey();
+            }
             continue;
         }
 
@@ -343,6 +364,7 @@ EntityDefinitions parseEntityDefinitions(std::string_view text) {
             EntKey k;
             k.key = t.attr("key");
             k.type = t.name;
+            if (!knownKeyType(t.name)) warn("class '" + cur->name + "': key '" + k.key + "' has an unknown type <" + t.name + ">");
             k.name = t.has("name") ? t.attr("name") : k.key;
             if (t.has("default")) k.defaultValue = t.attr("default");
             else if (t.has("value")) k.defaultValue = t.attr("value");  // NetRadiant's spelling of the default
