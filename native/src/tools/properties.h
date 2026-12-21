@@ -15,7 +15,7 @@
 namespace native::tools {
 
 // How a key is edited. `Ref` is the entity picker (needs the document, so the panel builds it).
-enum class FieldKind { Ref, Asset, Boolean, List, Color01, Color255, Integer, Real, Vec3, Text, Graph };   // Graph: a .rgraph.json file of the game folder (DX.8a)
+enum class FieldKind { Ref, Asset, Boolean, List, Color01, Color255, Integer, Real, Vec3, Text, Graph, Array };   // Graph: a .rgraph.json file of the game folder (DX.8a)
 
 bool isRefType(const std::string& type);   // target, target_destination, killtarget
 FieldKind fieldKind(const std::string& type, bool hasItems);
@@ -30,6 +30,10 @@ std::string colorToHex(const std::array<double, 3>& c);                       //
 std::optional<std::array<double, 3>> hexToColor(const std::string& hex);
 std::string formatColor(const std::array<double, 3>& c);                      // three numbers, at most 4 decimals, no trailing zeros
 std::string formatColor255(const std::array<double, 3>& c);                   // 0..255 integers
+
+// The value of an `array` key is one line per entry, joined by '\n' (DX.7). Splitting "" gives no lines; joining drops empty lines at the end.
+std::vector<std::string> splitArray(const std::string& value);
+std::string joinArray(std::vector<std::string> lines);
 
 // A typed number inside the .ent's range (integers are rounded); nullopt for junk (NaN, infinity).
 std::optional<double> clampValue(const core::EntKey& k, double raw);

@@ -75,6 +75,7 @@ enum class RowKind {
     Content,    // one entity of a prefab (click toggles its override editor)
     Summary,    // one override: path, what it overrides, Revert / Restore
     Graph,      // a .rgraph.json file: like Asset, plus Choose… / Open and a status line (DX.8a)
+    Array,      // a list of lines: one field per line with add / remove / move (DX.7)
 };
 
 struct DetailsRow {

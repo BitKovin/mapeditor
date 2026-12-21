@@ -191,6 +191,9 @@ DetailsRow typedRow(const core::EntKey& k, const core::Entity& e, bool ro) {
             r.assetType = k.type;
             r.assetKey = k.key;
             return r;
+        case FieldKind::Array:
+            r.kind = RowKind::Array;
+            return r;
         case FieldKind::Graph:
             r.kind = RowKind::Graph;
             r.assetType = k.type;

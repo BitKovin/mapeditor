@@ -61,6 +61,7 @@ FieldKind fieldKind(const std::string& type, bool hasItems) {
     if (isRefType(type)) return FieldKind::Ref;
     if (inSet(asset, type)) return FieldKind::Asset;
     if (type == "graph") return FieldKind::Graph;
+    if (type == "array") return FieldKind::Array;
     if (hasItems) return FieldKind::List;
     if (type == "boolean" || type == "bool") return FieldKind::Boolean;
     if (inSet(color01, type)) return FieldKind::Color01;
@@ -76,6 +77,24 @@ std::vector<const core::EntKey*> propertyKeys(const core::EntClass* def, const s
     if (!def) return out;
     for (const core::EntKey& k : def->keys)
         if (std::find(hidden.begin(), hidden.end(), k.key) == hidden.end()) out.push_back(&k);
+    return out;
+}
+
+std::vector<std::string> splitArray(const std::string& value) {
+    std::vector<std::string> out;
+    if (value.empty()) return out;
+    size_t from = 0;
+    for (size_t to = value.find('\n'); to != std::string::npos; from = to + 1, to = value.find('\n', from)) out.push_back(value.substr(from, to - from));
+    out.push_back(value.substr(from));
+    for (std::string& line : out)
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+    return out;
+}
+
+std::string joinArray(std::vector<std::string> lines) {
+    while (!lines.empty() && lines.back().empty()) lines.pop_back();
+    std::string out;
+    for (size_t i = 0; i < lines.size(); ++i) out += (i ? "\n" : "") + lines[i];
     return out;
 }
 

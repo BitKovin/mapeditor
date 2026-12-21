@@ -36,6 +36,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <functional>
 #include <fstream>
 #include <iterator>
 
@@ -590,6 +591,99 @@ QWidget* DetailsPanel::makeRow(const tools::DetailsRow& row) {
             QWidget* reset = nullptr;
             if (row.reset.kind != tools::DetailsEdit::Kind::None) {
                 auto* b = new QPushButton(QStringLiteral("↺"));
+                b->setObjectName(QStringLiteral("reset:") + qs(row.label));
+                b->setFixedWidth(24);
+                b->setToolTip(qs(row.resetLabel));
+                b->setEnabled(row.resettable);
+                QObject::connect(b, &QPushButton::clicked, b, [this, r] { apply(r.reset, {}); });
+                reset = b;
+            }
+            return rowWidget(row, e, reset);
+        }
+        case RowKind::Array: {
+            // One field per line, each with move up / down and remove, then "+ line" (DX.7). The buttons take no focus, so a line being
+            // typed is read with the others when one is pressed.
+            auto* e = new QWidget;
+            e->setObjectName(objectNameOf(row));
+            auto* v = new QVBoxLayout(e);
+            v->setContentsMargins(0, 0, 0, 0);
+            v->setSpacing(2);
+            auto* lines = new QVBoxLayout;
+            lines->setSpacing(2);
+            v->addLayout(lines);
+            auto* add = new QToolButton;
+            add->setObjectName(QStringLiteral("arrayAdd"));
+            add->setText(QStringLiteral("+ line"));
+            add->setFocusPolicy(Qt::NoFocus);
+            add->setEnabled(!row.readOnly);
+            v->addWidget(add, 0, Qt::AlignLeft);
+            const tools::DetailsRow r = row;
+            const auto fill = std::make_shared<std::function<void(std::vector<std::string>)>>();
+            const auto read = [e] {
+                std::vector<std::string> out;
+                for (const QLineEdit* f : e->findChildren<QLineEdit*>(QStringLiteral("arrayLine"))) out.push_back(f->text().toStdString());
+                return out;
+            };
+            const auto commit = [this, r](std::vector<std::string> next) {
+                tools::EditValue val;
+                val.text = tools::joinArray(std::move(next));
+                if (val.text == r.value) return;
+                apply(r.edit, val);
+            };
+            QPointer<QWidget> box = e;
+            *fill = [this, r, box, lines, read, commit, weak = std::weak_ptr<std::function<void(std::vector<std::string>)>>(fill)](std::vector<std::string> now) {
+                if (!box) return;
+                while (QLayoutItem* item = lines->takeAt(0)) {
+                    if (QWidget* w = item->widget()) {
+                        for (QLineEdit* f : w->findChildren<QLineEdit*>()) f->setObjectName(QString());
+                        w->hide();
+                        w->deleteLater();
+                    }
+                    delete item;
+                }
+                for (size_t i = 0; i < now.size(); ++i) {
+                    auto* w = new QWidget(box);
+                    auto* h = new QHBoxLayout(w);
+                    h->setContentsMargins(0, 0, 0, 0);
+                    h->setSpacing(2);
+                    auto* f = new QLineEdit(qs(now[i]), w);
+                    f->setObjectName(QStringLiteral("arrayLine"));
+                    f->setMinimumWidth(40);
+                    f->setEnabled(!r.readOnly);
+                    h->addWidget(f, 1);
+                    QObject::connect(f, &QLineEdit::editingFinished, f, [read, commit] { commit(read()); });
+                    const auto button = [&](const char* name, const QString& text, const QString& tip, bool on, std::function<void(std::vector<std::string>&)> change) {
+                        auto* b = new QToolButton(w);
+                        b->setObjectName(qs(name) + QStringLiteral(":") + QString::number(i));
+                        b->setText(text);
+                        b->setToolTip(tip);
+                        b->setFocusPolicy(Qt::NoFocus);
+                        b->setEnabled(on && !r.readOnly);
+                        h->addWidget(b);
+                        QObject::connect(b, &QToolButton::clicked, b, [read, commit, weak, change] {
+                            std::vector<std::string> next = read();
+                            change(next);
+                            const auto again = weak.lock();
+                            if (again) (*again)(next);
+                            commit(std::move(next));
+                        });
+                    };
+                    button("arrayUp", QStringLiteral("в†‘"), QStringLiteral("Move up"), i > 0, [i](std::vector<std::string>& n) { std::swap(n[i], n[i - 1]); });
+                    button("arrayDown", QStringLiteral("в†“"), QStringLiteral("Move down"), i + 1 < now.size(), [i](std::vector<std::string>& n) { std::swap(n[i], n[i + 1]); });
+                    button("arrayRemove", QStringLiteral("в€’"), QStringLiteral("Remove this line"), true, [i](std::vector<std::string>& n) { n.erase(n.begin() + static_cast<std::ptrdiff_t>(i)); });
+                    lines->addWidget(w);
+                }
+            };
+            (*fill)(tools::splitArray(row.value));
+            // the widget keeps the rebuild function alive
+            QObject::connect(add, &QToolButton::clicked, add, [fill, read] {
+                std::vector<std::string> next = read();
+                next.emplace_back();
+                (*fill)(next);
+            });
+            QWidget* reset = nullptr;
+            if (row.reset.kind != tools::DetailsEdit::Kind::None) {
+                auto* b = new QPushButton(QStringLiteral("в†є"));
                 b->setObjectName(QStringLiteral("reset:") + qs(row.label));
                 b->setFixedWidth(24);
                 b->setToolTip(qs(row.resetLabel));
