@@ -362,7 +362,8 @@ std::optional<V3> gizmoPivot(const doc::DocumentVersion& doc, const std::vector<
             if (inst->typed.id == s.instancePath.front()) return vec(inst->typed.origin);
         return std::nullopt;
     }
-    if (!s.instancePath.empty() || s.entityId.empty()) return std::nullopt;
+    if (!s.instancePath.empty()) return !s.entityId.empty() && bounds && bounds->inner ? bounds->inner(s) : std::nullopt;
+    if (s.entityId.empty()) return std::nullopt;
     const int ei = doc.findEntity(s.entityId);
     if (ei < 0) return std::nullopt;
     const auto& node = *doc.entities[static_cast<size_t>(ei)];

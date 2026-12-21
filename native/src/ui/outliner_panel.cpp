@@ -1,5 +1,6 @@
 // ui/outliner_panel -- see outliner_panel.h.
 #include "ui/outliner_panel.h"
+#include "tools/prefab_inner.h"
 
 #include <QAbstractListModel>
 #include <QApplication>
@@ -38,7 +39,7 @@ struct RowParts {
 };
 
 RowParts partsOf(const QRect& r, const tools::OutlinerRow& row) {
-    const int x0 = r.left() + 4 + (row.kind == tools::OutlinerRow::Kind::Brush ? kIndent : 0);
+    const int x0 = r.left() + 4 + (row.kind == tools::OutlinerRow::Kind::Brush || row.kind == tools::OutlinerRow::Kind::Inner ? kIndent : 0);
     RowParts p;
     p.fold = QRect(x0, r.top(), kFoldWidth, r.height());
     p.eye = QRect(x0 + kFoldWidth, r.top(), kEyeWidth, r.height());
@@ -89,6 +90,7 @@ public:
         const RowParts parts = partsOf(opt.rect, row);
         QColor text = row.selected ? pal.color(QPalette::HighlightedText) : pal.color(QPalette::Text);
         QColor dim = row.selected ? text : pal.color(QPalette::PlaceholderText);
+        if (row.kind == tools::OutlinerRow::Kind::Inner && !row.overridden && !row.selected) text.setAlphaF(0.6f);   // as the prefab has it
         if (row.hidden()) {
             text.setAlphaF(0.45f);
             dim.setAlphaF(0.45f);
@@ -294,6 +296,7 @@ int OutlinerPanel::rowOfKey(const std::string& key) const {
 doc::SelRef OutlinerPanel::refOf(const tools::OutlinerRow& row) const {
     switch (row.kind) {
         case tools::OutlinerRow::Kind::Instance: return doc::SelRef::instance(row.instanceId);
+        case tools::OutlinerRow::Kind::Inner: return tools::innerRef(row.instanceId, row.brushId);
         case tools::OutlinerRow::Kind::Brush: {
             // a brush that is the only one of its entity IS the entity
             const auto d = win_.document();
@@ -324,14 +327,15 @@ void OutlinerPanel::doubleClickRow(const std::string& key) {
 void OutlinerPanel::clickFold(const std::string& key) {
     const int i = rowOfKey(key);
     if (i < 0 || !model_.rows[static_cast<size_t>(i)].foldable) return;
-    const std::string& id = model_.rows[static_cast<size_t>(i)].entityId;
+    const tools::OutlinerRow& row = model_.rows[static_cast<size_t>(i)];
+    const std::string id = row.kind == tools::OutlinerRow::Kind::Instance ? row.instanceId : row.entityId;
     if (!state_.expanded.erase(id)) state_.expanded.insert(id);
     refreshNow();
 }
 
 void OutlinerPanel::clickEye(const std::string& key) {
     const int i = rowOfKey(key);
-    if (i < 0) return;
+    if (i < 0 || model_.rows[static_cast<size_t>(i)].kind == tools::OutlinerRow::Kind::Inner) return;   // hidden with its instance
     if (tools::eyeLocked(model_.rows[static_cast<size_t>(i)].eye)) return;   // hidden through a rule or its entity: switched there
     win_.toggleHiddenKey(key);
     refreshNow();
@@ -359,7 +363,9 @@ void OutlinerPanel::rebuild() {
     signature_ = sig;
     ++rebuilds_;
 
-    model_ = d ? tools::buildOutliner(*d, sel, win_.hideState(), state_) : tools::OutlinerModel{};
+    std::vector<core::ResolvedEntity> flat;
+    if (const auto exp = win_.prefabExpansion()) flat = exp->flat();
+    model_ = d ? tools::buildOutliner(*d, sel, win_.hideState(), state_, &flat) : tools::OutlinerModel{};
     if (!d) model_.message = "No map open.";
     const int scroll = view_->verticalScrollBar()->value();   // a rebuild (an eye clicked, a fold) must not move the list
     rows_->setRows(model_.rows);

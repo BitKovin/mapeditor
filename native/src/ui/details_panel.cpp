@@ -236,7 +236,7 @@ void DetailsPanel::build() {
     auto* v = new QVBoxLayout(content);
     v->setContentsMargins(6, 6, 6, 6);
     v->setSpacing(3);
-    if (form_.mode == tools::DetailsForm::Mode::Nothing || form_.mode == tools::DetailsForm::Mode::Inside) {
+    if (form_.mode == tools::DetailsForm::Mode::Nothing || (form_.mode == tools::DetailsForm::Mode::Inside && form_.rows.empty())) {
         auto* l = dimLabel(qs(form_.message), content);
         l->setObjectName(QStringLiteral("detailsMessage"));
         v->addWidget(l);

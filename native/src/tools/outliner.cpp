@@ -1,5 +1,6 @@
 // tools/outliner -- see outliner.h.
 #include "tools/outliner.h"
+#include "tools/prefab_inner.h"
 
 #include <algorithm>
 #include <cctype>
@@ -48,7 +49,8 @@ EyeState eyeState(const HideState& hide, const std::string& entityId, const std:
     return EyeState::No;
 }
 
-OutlinerModel buildOutliner(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>& selection, const HideState& hide, const OutlinerState& state) {
+OutlinerModel buildOutliner(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>& selection, const HideState& hide, const OutlinerState& state,
+                            const std::vector<core::ResolvedEntity>* prefab) {
     OutlinerModel m;
     const std::vector<std::string> words = wordsOf(state.query);
     const bool filtering = !words.empty();
@@ -118,7 +120,21 @@ OutlinerModel buildOutliner(const doc::DocumentVersion& doc, const std::vector<d
     const std::vector<std::string> names = instanceDisplayNames(doc);
     for (size_t i = 0; i < doc.instances.size(); ++i) {
         const core::PrefabInstance& p = doc.instances[i]->typed;
-        if (filtering && !hit(names[i] + " " + p.file + " prefab")) continue;
+        // the entities of this instance (its children's too), from the expansion
+        std::vector<std::pair<std::string, const core::ResolvedEntity*>> inside;
+        if (prefab)
+            for (const core::ResolvedEntity& r : *prefab) {
+                if (r.instancePath.size() < 2 || r.instancePath[1] != p.id) continue;
+                std::string path;
+                for (size_t k = 2; k < r.instancePath.size(); ++k) path += r.instancePath[k] + "/";
+                inside.push_back({path + r.sourceEntityId, &r});
+            }
+        const auto innerHit = [&](const std::pair<std::string, const core::ResolvedEntity*>& in) {
+            const auto tn = in.second->entity.keyvalues.find("targetname");
+            return hit(in.second->entity.classname + " " + in.first + " " + (tn == in.second->entity.keyvalues.end() ? std::string() : tn->second));
+        };
+        const bool own = !filtering || hit(names[i] + " " + p.file + " prefab");
+        if (!own && !std::any_of(inside.begin(), inside.end(), innerHit)) continue;
         ++shown;
         OutlinerRow row;
         row.kind = OutlinerRow::Kind::Instance;
@@ -126,10 +142,31 @@ OutlinerModel buildOutliner(const doc::DocumentVersion& doc, const std::vector<d
         row.instanceId = p.id;
         row.label = names[i];
         row.detail = p.file;
+        row.foldable = !inside.empty();
+        row.open = row.foldable && (state.expanded.count(p.id) || (filtering && !own));
         for (const doc::SelRef& s : selection)
             if (s.isInstance() && s.instancePath.size() == 1 && s.instancePath[0] == p.id) row.selected = true;
         row.eye = hide.keys.count(instanceKey(p.id)) ? EyeState::Self : EyeState::No;
+        const bool open = row.open;
         m.rows.push_back(std::move(row));
+        if (!open) continue;
+        for (const auto& in : inside) {
+            if (filtering && !own && !innerHit(in)) continue;
+            OutlinerRow child;
+            child.kind = OutlinerRow::Kind::Inner;
+            child.instanceId = p.id;
+            child.entityId = in.second->sourceEntityId;
+            child.key = "x:" + p.id + "/" + in.first;
+            child.label = in.second->entity.classname.empty() ? "point_entity" : in.second->entity.classname;
+            if (const auto tn = in.second->entity.keyvalues.find("targetname"); tn != in.second->entity.keyvalues.end()) child.target = tn->second;
+            child.overridden = p.overrides.count(in.first) > 0;
+            child.detail = (child.overridden ? "\xE2\x97\x8F " : "") + in.first;
+            child.brushId = in.first;   // the override path (an inner row has no brush)
+            child.eye = hide.keys.count(instanceKey(p.id)) ? EyeState::Rule : EyeState::No;
+            const doc::SelRef ref = innerRef(p.id, in.first);
+            child.selected = std::find(selection.begin(), selection.end(), ref) != selection.end();
+            m.rows.push_back(std::move(child));
+        }
     }
 
     if (doc.entities.empty() && doc.instances.empty()) m.message = "Empty map. Add a box from the toolbar.";
@@ -139,7 +176,12 @@ OutlinerModel buildOutliner(const doc::DocumentVersion& doc, const std::vector<d
 
 std::vector<std::string> revealKeys(const doc::SelRef& p) {
     if (p.isInstance()) return {instanceKey(p.instancePath[0])};
-    if (!p.instancePath.empty()) return {instanceKey(p.instancePath[0])};   // something inside an instance: the instance's row
+    if (!p.instancePath.empty()) {   // something inside an instance: its own row when the instance is open, else the instance's
+        std::vector<std::string> keys;
+        if (!p.entityId.empty()) keys.push_back("x:" + p.instancePath[0] + "/" + innerPath(p));
+        keys.push_back(instanceKey(p.instancePath[0]));
+        return keys;
+    }
     std::vector<std::string> keys;
     if (!p.brushId.empty()) keys.push_back(brushKey(p.entityId, p.brushId));
     keys.push_back(entityKey(p.entityId));

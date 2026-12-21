@@ -1,5 +1,7 @@
 // tools/details -- see details.h.
 #include "tools/details.h"
+#include "tools/prefab_inner.h"
+#include "doc/io.h"
 
 #include <algorithm>
 #include <cctype>
@@ -542,6 +544,41 @@ void entityRows(DetailsForm& f, const DetailsContext& ctx, const doc::EntityNode
     f.rows.push_back(std::move(add));
 }
 
+// One picker per reference key of an entity inside an instance; `o` = the override this instance has of it (null: none).
+void overrideRefRows(DetailsForm& f, const DetailsContext& ctx, const core::PrefabInstance& inst, const core::ResolvedEntity& resolved, const std::string& path,
+                     const core::EntityOverride* o, bool ro) {
+    const core::ResolvedEntity* r = &resolved;
+    std::vector<std::string> present;
+    for (const auto& [k, v] : r->entity.refs) present.push_back(k);
+    if (o)
+        for (const auto& [k, v] : o->refs) present.push_back(k);
+    std::sort(present.begin(), present.end());
+    for (const std::string& k : refKeysOf(findDef(ctx.defs, r->entity.classname), present)) {
+        const core::RefTargets* over = nullptr;
+        if (o)
+            if (const auto it = o->refs.find(k); it != o->refs.end()) over = &it->second;
+        const bool overridden = over != nullptr;
+        std::vector<std::string> paths;
+        if (overridden) {
+            paths = over->paths;
+        } else if (const auto fr = r->entity.refs.find(k); fr != r->entity.refs.end()) {
+            // the prefab file's own ref is relative to the entity's own scope: shown in root terms so it matches the list
+            const auto sc = r->refScopes.find(k);
+            const size_t scope = sc == r->refScopes.end() ? r->instancePath.size() - 1 : sc->second;
+            std::string prefix;
+            for (size_t i = 1; i < r->instancePath.size() && i <= scope; ++i) prefix += r->instancePath[i] + "/";
+            for (const std::string& p : fr->second.paths) paths.push_back(prefix + p);
+        }
+        DetailsEdit re;
+        re.kind = Kind::OverrideRef;
+        re.instanceId = inst.id;
+        re.path = path;
+        DetailsRow rr = refRow(k, k, overridden ? "Overridden in this instance" : "From the prefab file", paths, "", ro, re, f.targets);
+        rr.changed = overridden;
+        f.rows.push_back(std::move(rr));
+    }
+}
+
 void instanceRows(DetailsForm& f, const DetailsContext& ctx, const doc::InstanceNode& node) {
     const core::PrefabInstance& inst = node.typed;
     const bool ro = ctx.readOnly;
@@ -611,35 +648,7 @@ void instanceRows(DetailsForm& f, const DetailsContext& ctx, const doc::Instance
             kr.resetLabel = "Revert to the prefab value";
             f.rows.push_back(std::move(kr));
         }
-        std::vector<std::string> present;
-        for (const auto& [k, v] : r->entity.refs) present.push_back(k);
-        if (o)
-            for (const auto& [k, v] : o->refs) present.push_back(k);
-        std::sort(present.begin(), present.end());
-        for (const std::string& k : refKeysOf(findDef(ctx.defs, r->entity.classname), present)) {
-            const core::RefTargets* over = nullptr;
-            if (o)
-                if (const auto it = o->refs.find(k); it != o->refs.end()) over = &it->second;
-            const bool overridden = over != nullptr;
-            std::vector<std::string> paths;
-            if (overridden) {
-                paths = over->paths;
-            } else if (const auto fr = r->entity.refs.find(k); fr != r->entity.refs.end()) {
-                // the prefab file's own ref is relative to the entity's own scope: shown in root terms so it matches the list
-                const auto sc = r->refScopes.find(k);
-                const size_t scope = sc == r->refScopes.end() ? r->instancePath.size() - 1 : sc->second;
-                std::string prefix;
-                for (size_t i = 1; i < r->instancePath.size() && i <= scope; ++i) prefix += r->instancePath[i] + "/";
-                for (const std::string& p : fr->second.paths) paths.push_back(prefix + p);
-            }
-            DetailsEdit re;
-            re.kind = Kind::OverrideRef;
-            re.instanceId = inst.id;
-            re.path = path;
-            DetailsRow rr = refRow(k, k, overridden ? "Overridden in this instance" : "From the prefab file", paths, "", ro, re, f.targets);
-            rr.changed = overridden;
-            f.rows.push_back(std::move(rr));
-        }
+        overrideRefRows(f, ctx, inst, *r, path, o, ro);
         DetailsRow add;
         add.kind = RowKind::AddKey;
         add.readOnly = ro;
@@ -693,6 +702,160 @@ void instanceRows(DetailsForm& f, const DetailsContext& ctx, const doc::Instance
             f.rows.push_back(std::move(s));
         }
     }
+}
+
+// ---- an entity inside an instance (DX.18b) -----------------------------------------------------------------------------------
+
+std::string vecText(const core::Vec3& v) { return formatNumber(v.x) + " " + formatNumber(v.y) + " " + formatNumber(v.z); }
+
+void innerRows(DetailsForm& f, const DetailsContext& ctx, const doc::SelRef& sel, const InnerEntity& in) {
+    const bool ro = ctx.readOnly;
+    const core::Entity& e = in.local;
+    const core::EntClass* def = findDef(ctx.defs, e.classname);
+    f.mode = DetailsForm::Mode::Inside;
+    f.message.clear();
+    f.title = e.classname.empty() ? "point_entity" : e.classname;
+    f.instanceId = in.instanceId;
+    std::string display = in.instanceId;
+    const std::vector<std::string> names = instanceDisplayNames(*ctx.doc);
+    for (size_t i = 0; i < ctx.doc->instances.size(); ++i)
+        if (ctx.doc->instances[i]->typed.id == in.instanceId) display = names[i];
+    f.rows.push_back(staticRow("inside", display));
+    f.rows.push_back(staticRow("id", in.path));
+    f.rows.push_back(note("Changes are stored in this instance; the prefab file is not touched."));
+
+    DetailsEdit base;
+    base.instanceId = in.instanceId;
+    base.path = in.path;
+    base.classname = e.classname;
+    base.inner.insert(e.keyvalues.begin(), e.keyvalues.end());
+    const auto keyEdit = [&](DetailsRow& r, const std::string& key) {
+        const auto file = in.file.keyvalues.find(key);
+        r.edit.instanceId = in.instanceId;
+        r.edit.path = in.path;
+        r.edit.classname = e.classname;
+        r.edit.inner = base.inner;
+        if (file != in.file.keyvalues.end()) r.edit.prefabValue = file->second;
+        else if (def)   // unset in the prefab: the class default is what it has
+            for (const core::EntKey& k : def->keys)
+                if (k.key == key) r.edit.prefabValue = k.defaultValue;
+        r.changed = in.own.keyvalues.count(key) > 0;
+        r.resettable = !ro && r.changed;
+        r.reset = base;
+        r.reset.kind = Kind::OverrideKeyvalue;
+        r.reset.key = key;
+        r.reset.remove = true;
+        r.resetLabel = "Revert to the prefab value";
+    };
+    for (int field = 0; field < 2; ++field) {
+        DetailsEdit v = base;
+        v.kind = Kind::OverrideVec;
+        v.field = field;
+        v.shown = arr(field == 0 ? e.origin : e.angles);
+        v.file = arr(field == 0 ? in.file.origin : in.file.angles);
+        DetailsRow r = vecRow(field == 0 ? "origin" : "angles (\xC2\xB0)", arr(field == 0 ? e.origin : e.angles), field == 0 ? 0.05 : 5, v, ro);
+        r.changed = field == 0 ? in.own.origin.has_value() : in.own.angles.has_value();
+        r.resettable = !ro && r.changed;
+        r.reset = v;
+        r.reset.remove = true;
+        r.resetLabel = "Revert to the prefab value";
+        f.rows.push_back(std::move(r));
+    }
+    {
+        DetailsEdit t = base;
+        t.kind = Kind::Keyvalue;
+        t.entityId = sel.entityId;
+        t.key = "targetname";
+        t.emptyRemoves = true;
+        DetailsRow r = textRow("targetname", kv(e, "targetname"), t, ro);
+        keyEdit(r, "targetname");
+        f.rows.push_back(std::move(r));
+    }
+    std::vector<std::string> hidden = {"classname", "targetname", "origin", "angle", "angles"};
+    const std::vector<const core::EntKey*> typed = propertyKeys(def, hidden);
+    std::set<std::string> shown(hidden.begin(), hidden.end());
+    if (!typed.empty()) f.rows.push_back(section("Properties"));
+    for (const core::EntKey* k : typed) {
+        shown.insert(k->key);
+        if (fieldKind(*k) == FieldKind::Ref) continue;   // below, with the other references
+        DetailsRow r = typedRow(*k, e, ro);
+        keyEdit(r, k->key);
+        f.rows.push_back(std::move(r));
+    }
+    std::vector<std::string> others;
+    for (const auto& [k, v] : e.keyvalues)
+        if (!shown.count(k)) others.push_back(k);
+    std::sort(others.begin(), others.end());
+    if (!others.empty()) f.rows.push_back(section("Keyvalues"));
+    for (const std::string& k : others) {
+        DetailsRow r;
+        r.kind = RowKind::KeyValue;
+        r.label = k;
+        r.value = e.keyvalues.at(k);
+        r.readOnly = ro;
+        r.edit = base;
+        r.edit.kind = Kind::OverrideKeyvalue;
+        r.edit.key = k;
+        r.reset = r.edit;
+        r.reset.remove = true;
+        r.changed = in.own.keyvalues.count(k) > 0;
+        r.resettable = !ro && r.changed;
+        r.resetLabel = "Revert to the prefab value";
+        f.rows.push_back(std::move(r));
+    }
+    if (ctx.prefab)
+        for (const core::ResolvedEntity& r : *ctx.prefab) {
+            if (r.sourceEntityId != sel.entityId || r.instancePath.size() != sel.instancePath.size() + 1 ||
+                !std::equal(sel.instancePath.begin(), sel.instancePath.end(), r.instancePath.begin() + 1))
+                continue;
+            f.targets = refTargets(*ctx.doc, *ctx.prefab, ctx.library);
+            for (const auto& n : ctx.doc->instances)
+                if (n->typed.id == in.instanceId) {
+                    const auto it = n->typed.overrides.find(in.path);
+                    overrideRefRows(f, ctx, n->typed, r, in.path, it == n->typed.overrides.end() ? nullptr : &it->second, ro);
+                }
+        }
+    DetailsRow add;
+    add.kind = RowKind::AddKey;
+    add.readOnly = ro;
+    add.edit = base;
+    add.edit.kind = Kind::OverrideKeyvalue;
+    f.rows.push_back(std::move(add));
+    DetailsRow del;
+    del.kind = RowKind::Summary;
+    del.label = "Delete in instance";
+    del.tip = "Remove this entity from this instance only";
+    del.path = in.path;
+    del.readOnly = ro;
+    del.reset = base;
+    del.reset.kind = Kind::OverrideDelete;
+    del.resetLabel = "Delete in instance";
+    f.rows.push_back(std::move(del));
+}
+
+// A keyvalue edit of an inner entity: run it on a copy of the entity alone, then store what changed as the instance's override.
+EditResult applyInnerEdit(const std::shared_ptr<const doc::DocumentVersion>& base, const core::EntityDefinitions* defs, const DetailsEdit& edit, const EditValue& value) {
+    const doc::LoadResult empty = doc::loadDocumentText(R"({"schemaVersion": "0.2", "entities": []})");
+    if (!empty.version) return {};
+    doc::VersionEditor ed(empty.version);
+    core::Entity copy;
+    copy.id = "inner";
+    copy.classname = edit.classname.empty() ? "point_entity" : edit.classname;
+    for (const auto& [k, v] : edit.inner) copy.keyvalues[k] = v;
+    if (!ed.addEntity(copy)) return {};
+    DetailsEdit local = edit;
+    local.instanceId.clear();
+    local.path.clear();
+    local.entityId = "inner";
+    local.emptyRemoves = edit.emptyRemoves;
+    const EditResult r = applyDetailsEdit(ed.finish(), defs, local, value);
+    if (!r.version) return r;
+    const std::string key = edit.kind == Kind::Spawnflag ? "spawnflags" : edit.kind == Kind::VertexLit ? "_vertex_lit" : edit.key;
+    const auto& kvs = r.version->entities.front()->typed.keyvalues;
+    std::optional<std::string> now;
+    if (const auto it = kvs.find(key); it != kvs.end()) now = it->second;
+    if (now == edit.prefabValue) now.reset();   // back to what the prefab says: nothing to store
+    return setOverrideKeyvalue(base, edit.instanceId, edit.path, key, now);
 }
 
 std::vector<std::string> pathsOf(const EditValue& v) { return v.paths; }
@@ -790,6 +953,12 @@ DetailsForm buildDetails(const DetailsContext& ctx) {
     const doc::SelRef& sel = *ctx.selection;
     if (!sel.instancePath.empty() && !sel.entityId.empty()) {
         f.mode = DetailsForm::Mode::Inside;
+        if (ctx.library && isInner(sel)) {
+            if (const std::optional<InnerEntity> in = innerEntity(*ctx.doc, *ctx.library, sel)) {
+                innerRows(f, ctx, sel, *in);
+                return f;
+            }
+        }
         f.message = "Part of a prefab instance: select the instance to edit its overrides.";
         return f;
     }
@@ -869,6 +1038,10 @@ EditResult applyDetailsEdit(const std::shared_ptr<const doc::DocumentVersion>& b
         return i < 0 ? nullptr : base->entities[static_cast<size_t>(i)].get();
     };
     const std::string text = value.text ? *value.text : std::string();
+    if (!edit.instanceId.empty() && !edit.path.empty() &&
+        (edit.kind == Kind::Keyvalue || edit.kind == Kind::KeyvalueBool || edit.kind == Kind::KeyvalueNumber || edit.kind == Kind::KeyvalueVec ||
+         edit.kind == Kind::KeyvalueColor || edit.kind == Kind::Spawnflag || edit.kind == Kind::VertexLit))
+        return applyInnerEdit(base, defs, edit, value);
     switch (edit.kind) {
         case Kind::None: return {};
         case Kind::Classname: return setClassname(base, edit.entityId, trimmed(text));
@@ -942,6 +1115,15 @@ EditResult applyDetailsEdit(const std::shared_ptr<const doc::DocumentVersion>& b
         case Kind::OverrideDelete:
             return setOverrideField(base, edit.instanceId, edit.path, OverrideField::Deleted, std::array<double, 3>{0, 0, 0});
         case Kind::OverrideRevert: return revertOverride(base, edit.instanceId, edit.path);
+        case Kind::OverrideVec: {
+            const OverrideField field = edit.field == 0 ? OverrideField::Origin : OverrideField::Angles;
+            if (edit.remove) return setOverrideField(base, edit.instanceId, edit.path, field, std::nullopt);
+            if (!std::isfinite(value.number) || edit.axis < 0 || edit.axis > 2) return {};
+            std::array<double, 3> now = edit.shown;
+            now[static_cast<size_t>(edit.axis)] = value.number;
+            if (now == edit.file) return setOverrideField(base, edit.instanceId, edit.path, field, std::nullopt);
+            return setOverrideField(base, edit.instanceId, edit.path, field, now);
+        }
         case Kind::MultiKeyvalue: {
             std::optional<std::string> v = value.text;
             if (edit.remove) v.reset();

@@ -706,6 +706,7 @@ public:
     std::vector<tools::MenuEntry> contextEntries(const std::optional<render::PickHit>& hit);
     std::unique_ptr<QMenu> contextMenuOf(const std::vector<tools::MenuEntry>& entries, render::ViewportWindow* viewport);
     void selectHit(const render::PickHit& hit);   // a click on a hit: the object (the whole shape of a parametric part)
+    bool selectInside(const render::PickHit& hit);   // the entity under the pointer inside its prefab instance (DX.18b); false outside one
     // Shift + right-click: the texture of the face under the pointer becomes the active texture (Lift Material). False when there is no face there. `p` in pixels of the viewport.
     bool liftMaterialAt(render::ViewportWindow* viewport, QPointF p);
     void openContextMenu(render::ViewportWindow* viewport, QPointF p);   // builds it and shows it at the pointer (does not block)
@@ -1197,6 +1198,7 @@ private:
         render::ViewportWindow* viewport = nullptr;
         QPointF start, current;
         bool dragging = false;
+        bool doubleClick = false;
     } pickDrag_;
     struct MeshDrag {
         render::ViewportWindow* viewport = nullptr;

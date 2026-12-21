@@ -78,6 +78,8 @@ struct PivotBounds {
     scene::BoxOf boxOf;
     // an instance's box relative to its origin, in world axes
     std::function<std::optional<scene::Box>(const std::string& instanceId)> instance;
+    // where an entity inside an instance stands (DX.18b); nullopt when it cannot be moved
+    std::function<std::optional<V3>(const doc::SelRef&)> inner;
 };
 
 // Where the gizmo sits and what a turn or scale is about: for one selection the entity origin of a point / custom-origin entity or the bounds centre of a

@@ -19,6 +19,7 @@
 #include "tools/mesh/ops.h"
 #include "tools/transform.h"
 #include "ui/main_window.h"
+#include "tools/prefab_inner.h"
 #include "ui/transform_session.h"
 #include "ui/view_helpers.h"
 
@@ -59,7 +60,7 @@ std::vector<doc::SelRef> MainWindow::transformSelection() const {
 
 bool MainWindow::canStartTransform() const {
     if (meshMode()) return !transform_ && meshTarget() && !meshSelection().verts.empty();
-    return !transform_ && document_ && !transformSelection().empty() && tools::gizmoPivot(*document_, transformSelection()).has_value();
+    return !transform_ && document_ && !transformSelection().empty() && pivotOf(transformSelection()).has_value();
 }
 
 size_t MainWindow::panelIndexOf(const render::ViewportWindow* vp) const {
@@ -76,6 +77,10 @@ bool MainWindow::startTransform(render::ViewportWindow* vp, tools::ModalKind kin
     if (kind != tools::ModalKind::Grab && kind != tools::ModalKind::Rotate && kind != tools::ModalKind::Scale) return false;
     const std::vector<doc::SelRef> sels = transformSelection();
     if (sels.empty()) return false;
+    if (sels.size() == 1 && tools::isInner(sels[0]) && kind == tools::ModalKind::Scale) {
+        statusBar()->showMessage(QStringLiteral("An entity inside a prefab cannot be scaled: open the prefab to change its size"), 5000);
+        return false;
+    }
     const auto pivot = pivotOf(sels);
     if (!pivot) return false;
     const size_t index = panelIndexOf(vp);
@@ -115,6 +120,10 @@ bool MainWindow::beginGizmoDrag(render::ViewportWindow* vp, QPointF p, bool extr
     const render::Ray ray = rayAt(view, size, p);
     const tools::Axis axis = gizmoAxisAt(vp, g, p);
     if (axis < 0) return false;
+    if (g.mode == render::GizmoMode::Scale && transformSelection().size() == 1 && tools::isInner(transformSelection()[0])) {
+        statusBar()->showMessage(QStringLiteral("An entity inside a prefab cannot be scaled: open the prefab to change its size"), 5000);
+        return false;
+    }
     auto t = std::make_unique<TransformSession>();
     t->source = TransformSession::Source::Gizmo;
     t->kind = g.mode == render::GizmoMode::Rotate ? tools::ModalKind::Rotate : (g.mode == render::GizmoMode::Scale ? tools::ModalKind::Scale : tools::ModalKind::Grab);
@@ -168,6 +177,12 @@ void MainWindow::updateTransform() {
     // the document version a point map gives: the selection's objects, or the picked vertices of the edited brush (with proportional editing when it is on)
     const core::texplan::InfoFn info = texEnv_ ? texEnv_->infoFn() : core::texplan::InfoFn{};
     const auto moved = [&](const tools::Affine& m, bool flipIt) -> std::shared_ptr<const doc::DocumentVersion> {
+        if (!t.mesh.active && t.selection.size() == 1 && tools::isInner(t.selection[0])) {   // DX.18b: an override of the instance
+            const auto inner = tools::innerEntity(*t.base, *prefabLib_, t.selection[0]);
+            if (!inner) return t.base;
+            const tools::EditResult r = t.kind == tools::ModalKind::Rotate ? tools::rotateInner(t.base, *inner, m.m) : tools::moveInner(t.base, *inner, m(inner->worldOrigin()));
+            return r.version ? r.version : t.base;
+        }
         if (!t.mesh.active) return tools::transformSelections(t.base, t.selection, m, flipIt, uvLock_, entityDefinitions());
         const tools::mesh::PointFn fn = [m](const core::Vec3& p, uint32_t) {
             const tools::V3 q = m({p.x, p.y, p.z});
@@ -606,6 +621,13 @@ std::vector<std::pair<std::string, render::Vec3>> MainWindow::originHandles() co
 tools::PivotBounds MainWindow::pivotBounds() const {
     tools::PivotBounds bounds;
     bounds.boxOf = scene::classBoxes(entityDefinitions());
+    bounds.inner = [this](const doc::SelRef& sel) -> std::optional<tools::V3> {
+        if (!document_ || !prefabLib_ || !tools::isInner(sel)) return std::nullopt;
+        const auto inner = tools::innerEntity(*document_, *prefabLib_, sel);
+        // a brush entity's origin override would move its pivot and leave its brushes: not offered
+        if (!inner || !inner->local.brushes.empty()) return std::nullopt;
+        return inner->worldOrigin();
+    };
     bounds.instance = [this](const std::string& id) -> std::optional<scene::Box> {
         const auto snapshot = picker_ ? picker_->snapshot() : nullptr;
         if (!snapshot || !snapshot->doc || !snapshot->prefabs) return std::nullopt;

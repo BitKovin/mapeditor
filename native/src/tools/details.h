@@ -8,6 +8,7 @@
 
 #include <array>
 #include <functional>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -48,6 +49,7 @@ struct DetailsEdit {
         OverrideRef,      // paths; `path`, `key`
         OverrideDelete,   // the entity at `path` is deleted in this instance (checked = on)
         OverrideRevert,   // every override of the entity at `path`
+        OverrideVec,      // number into component `axis` of the origin (`field` 0) / angles (1) override; `remove` reverts (DX.18b)
         MultiKeyvalue,    // text (as Keyvalue) on every entity of `entityIds`: one undo step
     };
     Kind kind = Kind::None;
@@ -55,6 +57,12 @@ struct DetailsEdit {
     std::vector<std::string> entityIds;                      // MultiKeyvalue: the entities that get the value
     int axis = 0, bit = 0, field = 0;
     bool remove = false, emptyRemoves = false, color255 = false;
+    // An edit of an entity inside an instance (DX.18b: `instanceId` and `path` set on a keyvalue kind) carries what it needs of that
+    // entity: its class, its keyvalues as shown, and the prefab's own value of `key` (a value equal to it is no override).
+    std::string classname;
+    std::map<std::string, std::string> inner;
+    std::optional<std::string> prefabValue;
+    std::array<double, 3> shown{}, file{};   // OverrideVec: the three values as shown, and the prefab's
 };
 
 struct EditValue {

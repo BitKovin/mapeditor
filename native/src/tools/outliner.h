@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "core/prefab.h"
 #include "doc/document.h"
 #include "doc/selection.h"
 #include "tools/visibility.h"
@@ -26,7 +27,7 @@ inline bool eyeLocked(EyeState s) { return s == EyeState::Rule || s == EyeState:
 EyeState eyeState(const HideState& hide, const std::string& entityId, const std::string& classname, const std::string& brushId = {});
 
 struct OutlinerRow {
-    enum class Kind { Entity, Brush, Instance };
+    enum class Kind { Entity, Brush, Instance, Inner };   // Inner: an entity inside an instance (DX.18b)
     Kind kind = Kind::Entity;
     std::string key;                 // "e:..." / "b:..." / "i:..."
     std::string entityId, brushId, instanceId;
@@ -36,6 +37,7 @@ struct OutlinerRow {
     bool foldable = false;           // an entity with brushes: has the fold arrow
     bool open = false;               // its brushes are listed
     bool selected = false;
+    bool overridden = false;         // Inner: this instance changed it (drawn normal with a dot; an untouched one is dimmed)
     EyeState eye = EyeState::No;
     bool hidden() const { return eyeHidden(eye); }
 };
@@ -50,7 +52,9 @@ struct OutlinerModel {
     std::string message;             // "Empty map. ..." / "Nothing matches “q”." when there are no rows to show
 };
 
-OutlinerModel buildOutliner(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>& selection, const HideState& hide, const OutlinerState& state);
+// `prefab` = the expanded content of the instances (Expansion::flat()): an instance with content folds open into its entities.
+OutlinerModel buildOutliner(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>& selection, const HideState& hide, const OutlinerState& state,
+                            const std::vector<core::ResolvedEntity>* prefab = nullptr);
 
 // The keys of the rows the outliner scrolls to for the primary selection, best first (a brush: its own row, then its entity's; an instance: its row).
 std::vector<std::string> revealKeys(const doc::SelRef& primary);

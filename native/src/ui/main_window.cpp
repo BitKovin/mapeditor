@@ -1,6 +1,7 @@
 // ui/main_window -- see main_window.h.
 #include "ui/history_panel.h"
 #include "ui/main_window.h"
+#include "tools/prefab_inner.h"
 #include "tools/parametric.h"
 
 #include <DockAreaTitleBar.h>
@@ -919,7 +920,20 @@ namespace {
 doc::SelRef objectRef(const doc::DocumentVersion& d, const doc::SelRef& r) { return doc::wholeEntityIfSole(d, r); }
 } // namespace
 
+bool MainWindow::selectInside(const render::PickHit& hit) {
+    if (hit.instance.empty() || hit.entityId.empty()) return false;
+    selection_->select(tools::innerRef(hit.instance.substr(0, hit.instance.find('/')), [&] {
+        const size_t slash = hit.instance.find('/');
+        return (slash == std::string::npos ? std::string() : hit.instance.substr(slash + 1) + "/") + hit.entityId;
+    }()));
+    return true;
+}
+
 void MainWindow::selectHit(const render::PickHit& hit) {
+    // already inside an instance: a click on another of its parts stays inside (DX.18b)
+    if (const doc::SelRef* primary = selection_->primary(); primary && tools::isInner(*primary) && !hit.instance.empty() &&
+        hit.instance.substr(0, hit.instance.find('/')) == primary->instancePath.front() && selectInside(hit))
+        return;
     const doc::SelRef ref = objectRef(*document_, hit.toSelRef(false));
     // a click on any part of a placed shape selects the whole shape (REQUIREMENTS 22 P1)
     const std::vector<std::string> parts = ref.instancePath.empty() && !ref.brushId.empty() ? tools::parametric::shapeMembers(*document_, ref.entityId, ref.brushId) : std::vector<std::string>{};
@@ -976,7 +990,7 @@ void MainWindow::pickInput(render::ViewportWindow* vp, const actions::InputEvent
     using Type = actions::InputEvent::Type;
     const QPointF p(e.x, e.y);
     if (e.type == Type::MousePress) {
-        pickDrag_ = {vp, p, p, false};
+        pickDrag_ = {vp, p, p, false, e.doubleClick};
         return;
     }
     if (pickDrag_.viewport != vp) return;
@@ -994,6 +1008,13 @@ void MainWindow::pickInput(render::ViewportWindow* vp, const actions::InputEvent
             boxSelectIn(vp, drag.start, p, op);
         } else {
             pickAt(vp, p, op);
+            // the second click of a double click goes inside the instance it selected (DX.18b)
+            if (drag.doubleClick && op == PickOp::Replace && picker_ && document_) {
+                const QSizeF size = vp->size();
+                const render::ViewState view = vp->currentView();
+                const render::Ray ray = render::rayThrough(view.viewProj, p.x() / size.width() * 2.0 - 1.0, p.y() / size.height() * 2.0 - 1.0);
+                if (const std::optional<render::PickHit> hit = picker_->pick(ray, pickOptions())) selectInside(*hit);
+            }
         }
     }
 }

@@ -36,6 +36,7 @@
 #include "render/render_thread.h"
 #include "ui/hide_dialog.h"
 #include "ui/main_window.h"
+#include "tools/prefab_inner.h"
 #include "ui/view_helpers.h"
 #include "graph/graph_panel.h"
 
@@ -77,7 +78,20 @@ bool MainWindow::convertDoorAngles() {
 
 bool MainWindow::deleteSelected() {
     if (!document_ || selection_->empty()) return false;
-    return applyEdit(tools::deleteSelection(document_, selection_->items()));
+    const std::vector<doc::SelRef> items = selection_->items();
+    if (std::all_of(items.begin(), items.end(), tools::isInner)) {   // DX.18b: deleted in this instance only, one undo step
+        tools::EditResult all;
+        all.version = document_;
+        for (const doc::SelRef& s : items) {
+            const tools::EditResult r = tools::deleteInner(all.version, s.instancePath.front(), tools::innerPath(s));
+            if (r.version) all.version = r.version;
+            all.select = {doc::SelRef::instance(s.instancePath.front())};
+        }
+        if (all.version == document_) return false;
+        all.label = "Delete in instance";
+        return applyEdit(all);
+    }
+    return applyEdit(tools::deleteSelection(document_, items));
 }
 
 bool MainWindow::canSelectItems() const {
@@ -152,7 +166,9 @@ bool MainWindow::invertSelectionItems() {
 
 bool MainWindow::deselectAll() {
     if (!selection_ || selection_->empty()) return false;
-    selection_->clear();
+    // from inside an instance, one step out first: back to the instance (DX.18b)
+    if (const doc::SelRef* primary = selection_->primary(); primary && tools::isInner(*primary)) selection_->select(doc::SelRef::instance(primary->instancePath.front()));
+    else selection_->clear();
     return true;
 }
 

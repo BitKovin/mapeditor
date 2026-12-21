@@ -51,6 +51,25 @@ std::vector<LineVertex> selectionOutline(const scene::SceneSnapshot& snap, const
     const uint32_t instanceColor = packColor(0.35f, 0.85f, 1.0f);
 
     for (const doc::SelRef& s : items) {
+        if (!s.instancePath.empty() && !s.entityId.empty()) {
+            // one entity inside an instance (DX.18b): the box around what it made, or its own box when it is a point
+            std::string instance = s.instancePath.front();
+            for (size_t i = 1; i < s.instancePath.size(); ++i) instance += "/" + s.instancePath[i];
+            doc::Box box;
+            for (const auto& [key, p] : snap.objects)
+                if (key.instance == instance && key.entityId == s.entityId && p.bounds.valid()) box.add(p.bounds);
+            if (!box.valid() && snap.prefabs)
+                for (const core::ResolvedEntity& r : snap.prefabs->flat()) {
+                    if (r.sourceEntityId != s.entityId || r.instancePath.size() != s.instancePath.size() + 1 || !r.entity.brushes.empty() ||
+                        !std::equal(s.instancePath.begin(), s.instancePath.end(), r.instancePath.begin() + 1))
+                        continue;
+                    const core::Vec3& at = r.entity.origin;
+                    box.mn = {at.x - kPointBoxHalf, at.y - kPointBoxHalf, at.z - kPointBoxHalf};
+                    box.mx = {at.x + kPointBoxHalf, at.y + kPointBoxHalf, at.z + kPointBoxHalf};
+                }
+            if (box.valid()) addBox(out, box, entityColor);
+            continue;
+        }
         if (!s.instancePath.empty()) {
             // prefab content: the box around everything the instance made
             const std::string& id = s.instancePath.front();
