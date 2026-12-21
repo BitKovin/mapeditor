@@ -745,6 +745,7 @@ public:
     SurfacePanel* surface() const { return surface_; }
     ads::CDockWidget* texturesDock() const { return texturesDock_; }
     TextureBrowserPanel* textureBrowser() const { return textureBrowser_; }
+    void rescanTextures();   // the texture files may have changed on disk: the browser lists them again, the viewports reload them
     GroupsPanel* groupsPanel() const { return groupsPanel_; }
     LevelSettingsPanel* levelPanel() const { return levelPanel_; }
     ads::CDockWidget* levelDock() const { return levelDock_; }

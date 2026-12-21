@@ -34,6 +34,7 @@
 #include "ui/level_settings_panel.h"
 #include "ui/place_panel.h"
 #include "ui/surface_panel.h"
+#include "render/render_thread.h"
 #include "ui/texture_browser_panel.h"
 
 namespace native::ui {
@@ -442,4 +443,9 @@ bool MainWindow::openGraph(const std::string& rel) {
     statusBar()->showMessage(QString::fromStdString("Opened " + rel), 5000);
     return true;
 }
+void MainWindow::rescanTextures() {
+    if (services_.renderThread) services_.renderThread->refreshTextures();
+    if (textureBrowser_) textureBrowser_->reload();
+}
+
 } // namespace native::ui

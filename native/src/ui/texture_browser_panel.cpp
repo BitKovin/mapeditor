@@ -22,6 +22,7 @@
 #include <QPainter>
 #include <QThreadPool>
 #include <QTimer>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include "core/albedo.h"
@@ -101,6 +102,12 @@ TextureBrowserPanel::TextureBrowserPanel(MainWindow& window, QWidget* parent) : 
     search_->setPlaceholderText(QStringLiteral("Search textures"));
     search_->setClearButtonEnabled(true);
     bar->addWidget(search_, 1);
+    auto* rescan = new QToolButton(this);
+    rescan->setObjectName(QStringLiteral("rescan"));
+    rescan->setText(QStringLiteral("\u21BB"));
+    rescan->setToolTip(QStringLiteral("Rescan the texture folder"));
+    QObject::connect(rescan, &QToolButton::clicked, this, [this] { win_.rescanTextures(); });
+    bar->addWidget(rescan);
     count_ = new QLabel(this);
     count_->setObjectName(QStringLiteral("count"));
     bar->addWidget(count_);

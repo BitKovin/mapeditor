@@ -3,6 +3,7 @@
 #include <doctest.h>
 
 #include <QApplication>
+#include <QToolButton>
 #include <QStatusBar>
 
 #include <cmath>
@@ -432,4 +433,16 @@ TEST_CASE("drag from Place: the ghost shows what would land and goes away (PG.12
     CHECK(f.window.placeGhostLines() == 24);   // the twelve edges of the class box
     f.window.endDragPlaceable();
     CHECK(f.window.placeGhostLines() == 0);
+}
+
+TEST_CASE("texture browser: Rescan reads the folder again (a list that is no longer on disk goes away)") {
+    Fixture f;
+    ui::TextureBrowserPanel* b = f.window.textureBrowser();
+    b->setTextures({"dev/stale"});
+    REQUIRE(b->textures().size() == 1);
+    auto* rescan = b->findChild<QToolButton*>(QStringLiteral("rescan"));
+    REQUIRE(rescan);
+    CHECK(rescan->toolTip() == QStringLiteral("Rescan the texture folder"));
+    rescan->click();
+    CHECK(b->textures().empty());   // no game folder in this window: the list it reads is empty
 }
