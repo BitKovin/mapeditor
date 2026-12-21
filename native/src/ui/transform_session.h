@@ -80,6 +80,14 @@ struct AngleSession {
     bool keepPitch = true;   // the plane is horizontal: only the yaw follows
 };
 
+// A drag of a light's handle (tools/light_handles): its radius or its outer cone angle.
+struct LightSession {
+    bool active = false;
+    std::string entityId;
+    bool cone = false;
+    render::Vec3 viewNormal{0, 0, -1};
+};
+
 struct TransformSession {
     enum class Source { Modal, Gizmo };
     Source source = Source::Modal;
@@ -103,6 +111,7 @@ struct TransformSession {
     FaceDragSession face;
     ResizeSession resize;
     AngleSession angle;
+    LightSession light;
 };
 
 } // namespace native::ui

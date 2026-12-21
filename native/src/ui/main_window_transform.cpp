@@ -200,6 +200,10 @@ void MainWindow::updateTransform() {
         updateAngleDrag(t);
         return;
     }
+    if (t.light.active) {
+        updateLightDrag(t);
+        return;
+    }
     if (t.face.active) {
         updateFaceDrag(t);
         return;
@@ -427,6 +431,7 @@ bool MainWindow::transformMouse(size_t index, const actions::InputEvent& e) {
         return false;
     }
     if (e.type == Type::MousePress && e.button == 1 && e.mods == actions::kAlt && beginFaceDrag(vp, QPointF(e.x, e.y), true)) return true;
+    if (e.type == Type::MousePress && e.button == 1 && e.mods == 0 && beginLightDrag(vp, QPointF(e.x, e.y))) return true;
     if (e.type == Type::MousePress && e.button == 1 && (e.mods == 0 || e.mods == actions::kShift) && beginAngleDrag(vp, QPointF(e.x, e.y), e.mods == actions::kShift)) return true;
     const bool shiftExtrude = e.mods == actions::kShift && meshMode() && meshElement() == tools::mesh::SelMode::Face && !meshSelection().faces.empty() && vp->rig().settings().gizmo == render::GizmoMode::Move;
     if (e.type == Type::MousePress && e.button == 1 && (e.mods == 0 || shiftExtrude)) {
@@ -565,6 +570,7 @@ std::vector<render::LineVertex> MainWindow::gizmoLinesOnly(size_t index) {
         const double half = 6.0 * tools::metresPerPixelAt(d, vp->rig().active().fovY, std::max(1, vp->height()));
         return tools::originHandleLines(t.pivot, b.right, b.up, half, true);
     }
+    if (transform_ && transform_->light.active) return lightHandleLinesFor(index);
     if (transform_ && transform_->angle.active) return angleHandleLinesFor(index);   // the entity turns: the diamond follows the arrow
     if (transform_ && (transform_->face.active || transform_->resize.active)) return faceDragLines(index);   // a face drag / 2D resize shows its handles
     GizmoTarget g;
@@ -611,6 +617,8 @@ std::vector<render::LineVertex> MainWindow::gizmoLinesOnly(size_t index) {
         handle.insert(handle.end(), extra.begin(), extra.end());
         const std::vector<render::LineVertex> angle = angleHandleLinesFor(index);   // the diamond of a selected point entity
         handle.insert(handle.end(), angle.begin(), angle.end());
+        const std::vector<render::LineVertex> light = lightHandleLinesFor(index);   // radius / cone of a selected light
+        handle.insert(handle.end(), light.begin(), light.end());
         const std::vector<render::LineVertex> hover = altHoverLines(index);   // the face under the pointer while Alt is held
         handle.insert(handle.end(), hover.begin(), hover.end());
         g = gizmoTarget(vp);

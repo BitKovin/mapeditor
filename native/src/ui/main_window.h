@@ -39,6 +39,7 @@
 #include "render/entity_lights.h"
 #include "render/rt_lights.h"
 #include "scene/snapshot.h"
+#include "tools/light_handles.h"
 #include "tools/texturing/uv_manip.h"
 #include "tools/map_check.h"
 #include "tools/alt_pick.h"
@@ -1139,6 +1140,12 @@ private:
     bool beginAngleDrag(render::ViewportWindow* viewport, QPointF p, bool shift);
     void updateAngleDrag(TransformSession& t);
     std::vector<render::LineVertex> angleHandleLinesFor(size_t panelIndex) const;
+    // The radius / cone handles of the one selected light (main_window_angle.cpp).
+    std::vector<tools::LightHandle> lightHandlesFor(const render::ViewportWindow& viewport, const std::string& entityId) const;
+    std::string lightHandleEntity() const;   // "" when no light offers handles now
+    bool beginLightDrag(render::ViewportWindow* viewport, QPointF p);
+    void updateLightDrag(TransformSession& t);
+    std::vector<render::LineVertex> lightHandleLinesFor(size_t panelIndex) const;
     void updateTransform();
     void showTransformStatus();
     void endTransform(bool confirm);
