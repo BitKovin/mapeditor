@@ -127,6 +127,7 @@ class QMenu;
 namespace native::ui {
 
 class AssetPicker;
+class TextureUsageDialog;
 struct BoxDrawing;
 struct TransformSession;
 class StatsPanel;
@@ -730,6 +731,10 @@ public:
     // What is hidden: a view setting (not saved with the map, not undone). Hidden objects are not drawn, not picked and not selected.
     const tools::HideState& hideState() const { return hide_; }
     // The Hide dialog (rules, classes of the map): made on first use; `show` raises it.
+    // The textures of the map (used / missing / unused) and replacing one by another.
+    TextureUsageDialog* openTextureUsage(bool show = true);
+    bool replaceMapTexture(const std::string& from, const std::string& to, bool onlySelection);   // one undo step
+    bool selectTextureUsers(const std::string& texture);                                          // the faces (and decals) that have it
     HideDialog* openHideDialog(bool show = true);
     HideDialog* hideDialog() const { return hideDialog_; }
     bool hideSelected();
@@ -1152,6 +1157,7 @@ private:
     std::map<std::string, std::string> selectionSets_;   // used when there are no settings (tests): key -> JSON
     std::map<std::string, std::string> bookmarks_;   // used when there are no settings (tests): key -> JSON
     HideDialog* hideDialog_ = nullptr;
+    TextureUsageDialog* textureUsage_ = nullptr;
     ads::CDockWidget* levelDock_ = nullptr;
     ads::CDockWidget* historyDock_ = nullptr;
     ads::CDockWidget* messagesDock_ = nullptr;

@@ -190,6 +190,17 @@ void registerTextureActions(actions::Registry& r) {
     }
     {
         ActionDef d;
+        d.id = "texture.usage";
+        d.label = "Textures in the map...";
+        d.category = "Texture";
+        d.description = "Lists the textures the map uses (and which are missing or unused) and replaces one by another, in the whole map or the selection.";
+        d.menu = "&Texture";
+        d.enabled = [](const ActionEnv& env, const json&) { return windowOf(env) != nullptr; };
+        d.run = [](ActionEnv& env, const Invocation&) { if (auto* w = windowOf(env)) w->openTextureUsage(true); };
+        r.add(std::move(d));
+    }
+    {
+        ActionDef d;
         d.id = "texture.properties";
         d.label = "Texture properties...";
         d.category = "Texture";

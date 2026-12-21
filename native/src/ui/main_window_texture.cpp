@@ -10,6 +10,8 @@
 #include "render/viewport_window.h"
 #include "tools/texturing/face_edit.h"
 #include "ui/main_window.h"
+#include "tools/texture_usage.h"
+#include "ui/texture_usage_dialog.h"
 #include "ui/view_helpers.h"
 
 namespace native::ui {
@@ -288,6 +290,33 @@ bool MainWindow::textureCommand(const std::string& op, const json& params) {
     }
     say("Unknown texture command: " + op);
     return false;
+}
+
+TextureUsageDialog* MainWindow::openTextureUsage(bool show) {
+    if (!textureUsage_) textureUsage_ = new TextureUsageDialog(*this);
+    textureUsage_->refresh();
+    if (show) {
+        textureUsage_->show();
+        textureUsage_->raise();
+    }
+    return textureUsage_;
+}
+
+bool MainWindow::replaceMapTexture(const std::string& from, const std::string& to, bool onlySelection) {
+    if (!document_) return false;
+    const std::vector<doc::SelRef> selected = selection_->items();
+    return applyEdit(tools::replaceTexture(document_, from, to, onlySelection ? &selected : nullptr), false);
+}
+
+bool MainWindow::selectTextureUsers(const std::string& texture) {
+    if (!document_) return false;
+    const std::vector<doc::SelRef> users = tools::pruneHidden(*document_, tools::textureUsers(*document_, texture), hide_);
+    if (users.empty()) {
+        statusBar()->showMessage(QStringLiteral("Nothing to select with that texture"), 3000);
+        return false;
+    }
+    selection_->selectMany(*document_, users);
+    return true;
 }
 
 } // namespace native::ui

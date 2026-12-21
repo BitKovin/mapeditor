@@ -3,6 +3,8 @@
 #include <doctest.h>
 
 #include <QApplication>
+#include <QListWidget>
+#include <QTableWidget>
 #include <QToolButton>
 #include <QStatusBar>
 
@@ -15,7 +17,9 @@
 #include "doc/selection.h"
 #include "tools/texturing/face_edit.h"
 #include "ui/app_actions.h"
+#include "tools/texture_usage.h"
 #include "ui/main_window.h"
+#include "ui/texture_usage_dialog.h"
 #include "ui/surface_panel.h"
 #include "ui/theme.h"
 #include "ui/texture_browser_panel.h"
@@ -445,4 +449,54 @@ TEST_CASE("texture browser: Rescan reads the folder again (a list that is no lon
     CHECK(rescan->toolTip() == QStringLiteral("Rescan the texture folder"));
     rescan->click();
     CHECK(b->textures().empty());   // no game folder in this window: the list it reads is empty
+}
+
+TEST_CASE("textures in the map: counts, missing and unused, replace in the whole map or the selection") {
+    Fixture f;
+    f.window.textureBrowser()->setTextures({"dev/grey", "dev/metal", "dev/wood"});
+    ui::TextureUsageDialog* d = f.window.openTextureUsage(false);
+    auto* table = d->findChild<QTableWidget*>(QStringLiteral("usage"));
+    auto* unused = d->findChild<QListWidget*>(QStringLiteral("unused"));
+    REQUIRE(table);
+    REQUIRE(unused);
+    const std::vector<tools::TextureUse> before = tools::textureUsage(*f.window.document());
+    REQUIRE(before.size() == 1);
+    const std::string old = before[0].texture;
+    const size_t total = before[0].faces;
+    REQUIRE(total == 12);   // two boxes
+    CHECK(table->rowCount() == 1);
+    CHECK(table->item(0, 0)->text().toStdString() == old);
+    CHECK(table->item(0, 1)->text() == QStringLiteral("12"));
+
+    // in the selection: one box
+    const core::Brush& first = f.window.document()->entities[0]->brushes[0]->brush;
+    f.window.selection().select(doc::SelRef::brush(f.window.document()->entities[0]->typed.id, first.id));
+    CHECK(f.window.replaceMapTexture(old, "dev/missing", true));
+    std::vector<tools::TextureUse> now = tools::textureUsage(*f.window.document());
+    REQUIRE(now.size() == 2);
+    d->refresh();
+    CHECK(table->rowCount() == 2);
+    int missingRows = 0;
+    for (int r = 0; r < table->rowCount(); ++r)
+        if (table->item(r, 3)->text() == QStringLiteral("missing")) {
+            ++missingRows;
+            CHECK(table->item(r, 0)->text() == QStringLiteral("dev/missing"));
+            CHECK(table->item(r, 1)->text() == QStringLiteral("6"));
+        }
+    CHECK(missingRows == 1);
+
+    CHECK(f.window.selectTextureUsers("dev/missing"));
+    CHECK(f.window.selection().items().size() == 6);
+    CHECK(f.window.selection().items()[0].isFace());
+
+    // the whole map, and nothing left to replace is refused
+    CHECK(f.window.replaceMapTexture("dev/missing", "dev/wood", false));
+    CHECK_FALSE(f.window.replaceMapTexture("dev/missing", "dev/wood", false));
+    d->refresh();
+    bool woodUnused = false;
+    for (int i = 0; i < unused->count(); ++i) woodUnused = woodUnused || unused->item(i)->text() == QStringLiteral("dev/wood");
+    CHECK_FALSE(woodUnused);
+    f.window.undo();
+    f.window.undo();
+    CHECK(tools::textureUsage(*f.window.document()).size() == 1);
 }
