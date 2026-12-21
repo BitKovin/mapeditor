@@ -98,6 +98,7 @@
     { "action": "shape.turn", "context": "tool:box",      "input": "T" },
     { "action": "box.draw",   "context": "tool:box",      "input": "LMB drag" },
     { "action": "box.draw",   "context": "tool:box",      "input": "Shift+LMB drag" },
+    { "action": "box.draw",   "context": "tool:box",      "input": "Alt+LMB drag" },
     { "action": "box.cancel", "context": "tool:box",      "input": "Escape" },
     { "action": "decal.place", "context": "tool:decal",   "input": "LMB" },
 

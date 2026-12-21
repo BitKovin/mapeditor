@@ -1,6 +1,7 @@
 // ui/main_window_box -- the box / shape tool of the main window (T4.2) and the tool state (select or box, the shape and its parameters).
 // Press on a surface (or on the ground when the ray hits nothing) and drag: a rectangle on that plane. Release, move the pointer to set the height, click to
 // finish (Shift = square, then cube; Esc or the right button cancel). The result is one undo step ("Draw box", "Draw stairs" ...) and gets selected.
+#include <QKeyEvent>
 #include <QGuiApplication>
 #include <QStatusBar>
 
@@ -13,6 +14,8 @@
 #include "render/picking.h"
 #include "render/render_thread.h"
 #include "render/viewport_window.h"
+#include <core/entity_class.h>
+#include "tools/face_prism.h"
 #include "tools/entity_edit.h"
 #include "tools/gizmo.h"
 #include "tools/shapes.h"
@@ -97,12 +100,28 @@ void MainWindow::boxInput(render::ViewportWindow* vp, const actions::InputEvent&
     using Type = actions::InputEvent::Type;
     if (!vp || !document_) return;
     const QPointF p(e.x, e.y);
+    if (box_ && !box_->faces.empty()) {   // a face is being extruded: an Alt-drag ends with the release
+        if (box_->viewport != vp || !box_->dragging) return;
+        if (e.type == Type::MouseMove) {
+            boxMove(p);
+        } else if (e.type == Type::MouseRelease) {
+            box_->dragging = false;
+            if (std::fabs(box_->height) >= tools::kMinSize) commitBox();
+        }
+        return;
+    }
     if (e.type == Type::MousePress) {
         if (box_) return;
         const render::ViewState view = vp->currentView();
         const render::Ray ray = rayAt(view, vp->size(), p);
         std::optional<render::PickHit> hit;
         if (picker_) hit = picker_->pick(ray, pickOptions());
+        const bool alt = (e.mods & actions::kAlt) != 0;
+        if (alt || e.doubleClick) {   // extrude the face under the pointer (BR.3: Alt-drag, BR.5: double click)
+            if (hit && beginFaceExtrude(vp, p, *hit, alt)) return;
+            if (!hit) statusBar()->showMessage(QStringLiteral("Point at a brush face to extrude it"), 4000);
+            return;
+        }
         const tools::DrawPlane plane = hit ? tools::planeThrough(hit->point, hit->normal) : tools::fallbackPlane(ray);
         // the start point lies on the world grid (measured along the surface), never where the click landed
         const render::Vec3 p0 = tools::snapToPlane(hit ? hit->point : tools::rayPlane(ray, plane).value_or(plane.origin), plane, render::snapStep(vp->rig().settings()));
@@ -133,6 +152,10 @@ void MainWindow::boxInput(render::ViewportWindow* vp, const actions::InputEvent&
 // The pointer moved with the drawing in progress: phase 1 follows it on the plane, phase 2 sets the height.
 void MainWindow::boxMove(QPointF p) {
     if (!box_) return;
+    if (!box_->faces.empty()) {
+        boxFaceMove(p);
+        return;
+    }
     render::ViewportWindow* vp = box_->viewport;
     const render::ViewState view = vp->currentView();
     const render::Ray ray = rayAt(view, vp->size(), p);
@@ -151,7 +174,7 @@ void MainWindow::boxMove(QPointF p) {
 bool MainWindow::boxMouse(size_t index, const actions::InputEvent& e) {
     using Type = actions::InputEvent::Type;
     if (!box_ || index >= panels_.size() || panels_[index].window != box_->viewport) return false;
-    if (box_->phase != BoxDrawing::Phase::Height) return false;
+    if (box_->phase != BoxDrawing::Phase::Height || box_->dragging) return false;   // an Alt-drag belongs to the router's hold
     if (e.type == Type::MouseMove) {
         boxMove(QPointF(e.x, e.y));
         return true;
@@ -179,6 +202,7 @@ bool MainWindow::commitBox() {
     const BoxDrawing d = *box_;
     box_.reset();
     emit toolLineChanged();
+    if (!d.faces.empty()) return commitExtrude(d);
     std::vector<core::Brush> brushes;
     std::string label = "Draw box";
     if (shape_ == tools::ShapeId::Box) {
@@ -234,7 +258,12 @@ std::vector<render::LineVertex> MainWindow::boxPreviewLines(size_t panelIndex) c
     std::vector<render::LineVertex> out;
     if (!box_ || panelIndex >= panels_.size() || panels_[panelIndex].window != box_->viewport) return out;
     std::vector<float> flat;
-    if (box_->phase == BoxDrawing::Phase::Rect) {
+    if (!box_->faces.empty()) {
+        for (const BoxDrawing::Face& face : box_->faces) {
+            const std::vector<float> one = tools::prismLines(face.outline, face.normal, box_->height);
+            flat.insert(flat.end(), one.begin(), one.end());
+        }
+    } else if (box_->phase == BoxDrawing::Phase::Rect) {
         flat = tools::previewLines(box_->plane, tools::rectFromDrag(box_->plane, box_->start, box_->current, shiftHeld()), std::nullopt);
     } else if (std::fabs(box_->height) < tools::kMinSize) {
         flat = tools::previewLines(box_->plane, box_->rect, std::nullopt);
@@ -245,6 +274,146 @@ std::vector<render::LineVertex> MainWindow::boxPreviewLines(size_t panelIndex) c
     const uint32_t c = render::packColor(0.45f, 0.85f, 1.0f, 1.0f);
     for (size_t i = 0; i + 2 < flat.size(); i += 3) out.push_back({{flat[i], flat[i + 1], flat[i + 2]}, c});
     return out;
+}
+
+// ---- extruding faces (BR.3, BR.5) ---------------------------------------------------------------------------------------------------------
+
+bool MainWindow::beginFaceExtrude(render::ViewportWindow* vp, QPointF p, const render::PickHit& hit, bool dragging) {
+    if (!document_ || box_) return false;
+    const AltFaceTarget target = altFaceFromHit(hit);
+    if (!target.face) {
+        statusBar()->showMessage(QString::fromStdString(target.refusal.empty() ? "Point at a brush face to extrude it" : target.refusal), 4000);
+        return false;
+    }
+    const auto faceOf = [&](const std::string& entityId, const std::string& brushId, uint32_t faceId) -> std::optional<BoxDrawing::Face> {
+        const int bi = document_->findBrush(entityId, brushId);
+        const int ei = document_->findEntity(entityId);
+        if (ei < 0 || bi < 0) return std::nullopt;
+        const core::Brush& b = document_->entities[static_cast<size_t>(ei)]->brushes[static_cast<size_t>(bi)]->brush;
+        for (const core::BrushFace& f : b.faces) {
+            if (f.id != faceId || f.loop.size() < 3) continue;
+            BoxDrawing::Face out{entityId, brushId, faceId, {}, b.faceNormal(f)};
+            for (uint32_t i : f.loop) out.outline.push_back(b.vertices[i]);
+            return out;
+        }
+        return std::nullopt;
+    };
+    const auto first = faceOf(target.face->entityId, target.face->brushId, target.face->faceId);
+    if (!first) return false;
+    auto d = std::make_unique<BoxDrawing>();
+    d->viewport = vp;
+    d->phase = BoxDrawing::Phase::Height;
+    d->dragging = dragging;
+    d->faces.push_back(*first);
+    // the other selected faces in the same plane, when the one under the pointer is one of the selected (one prism each)
+    const auto same = [&](const doc::SelRef& s) { return s.isFace() && s.entityId == first->entityId && s.brushId == first->brushId && *s.faceId == first->faceId; };
+    const std::vector<doc::SelRef>& items = selection_->items();
+    if (std::any_of(items.begin(), items.end(), same))
+        for (const doc::SelRef& s : items) {
+            if (!s.isFace() || !s.instancePath.empty() || same(s)) continue;
+            const auto other = faceOf(s.entityId, s.brushId, *s.faceId);
+            if (!other) continue;
+            const core::Vec3 off = other->outline[0] - first->outline[0];
+            const core::Vec3& n = first->normal;
+            const bool parallel = other->normal.x * n.x + other->normal.y * n.y + other->normal.z * n.z > 1 - 1e-4;
+            if (parallel && std::fabs(off.x * n.x + off.y * n.y + off.z * n.z) < 1e-3) d->faces.push_back(*other);
+        }
+    core::Vec3 c{0, 0, 0};
+    for (const core::Vec3& v : first->outline) c = c + v;
+    c = c * (1.0 / static_cast<double>(first->outline.size()));
+    d->centre = {c.x, c.y, c.z};
+    d->plane.normal = {first->normal.x, first->normal.y, first->normal.z};
+    if (vp) {
+        const auto t = tools::lineDistance(rayAt(vp->currentView(), vp->size(), p), d->centre, d->plane.normal);
+        d->startT = t.value_or(0);
+    }
+    box_ = std::move(d);
+    updateBoxPreview();
+    emit toolLineChanged();
+    statusBar()->showMessage(QStringLiteral("Extrude: move along the normal, click or Enter to finish, Esc to cancel"), 5000);
+    return true;
+}
+
+void MainWindow::boxFaceMove(QPointF p) {
+    render::ViewportWindow* vp = box_->viewport;
+    if (!vp || !box_->typed.empty()) return;
+    const auto t = tools::lineDistance(rayAt(vp->currentView(), vp->size(), p), box_->centre, box_->plane.normal);
+    if (!t) return;
+    const double raw = *t - box_->startT;
+    const double step = render::snapStep(vp->rig().settings());
+    box_->height = step > 0 && !shiftHeld() ? std::round(raw / step) * step : raw;   // Shift: free of the grid
+    updateBoxPreview();
+    emit toolLineChanged();
+}
+
+bool MainWindow::setExtrudeHeight(double height) {
+    if (!box_ || box_->faces.empty() || !std::isfinite(height)) return false;
+    box_->height = height;
+    updateBoxPreview();
+    emit toolLineChanged();
+    return true;
+}
+
+double MainWindow::extrudeHeight() const { return box_ && !box_->faces.empty() ? box_->height : 0; }
+size_t MainWindow::extrudeFaces() const { return box_ ? box_->faces.size() : 0; }
+
+bool MainWindow::boxKey(const QKeyEvent& e, bool press) {
+    if (!box_ || box_->faces.empty() || !press) return false;
+    if (e.key() == Qt::Key_Return || e.key() == Qt::Key_Enter) {
+        commitBox();
+        return true;
+    }
+    if (e.key() == Qt::Key_Backspace) {
+        if (box_->typed.empty()) {   // back to a flat base: pick another face
+            cancelBox();
+            return true;
+        }
+        box_->typed.pop_back();
+    } else {
+        const QString text = e.text();
+        if (text.size() != 1 || !(text[0].isDigit() || text[0] == QLatin1Char('.') || (text[0] == QLatin1Char('-') && box_->typed.empty()))) return false;
+        box_->typed += text.toStdString();
+    }
+    bool ok = false;
+    const double v = QString::fromStdString(box_->typed).toDouble(&ok);
+    if (ok) setExtrudeHeight(v);
+    statusBar()->showMessage(QStringLiteral("Height: ") + QString::fromStdString(box_->typed), 3000);
+    return true;
+}
+
+bool MainWindow::commitExtrude(const BoxDrawing& d) {
+    updateBoxPreview();
+    if (!document_) return false;
+    const auto refuse = [this](const std::string& why) {
+        statusBar()->showMessage(QString::fromStdString(why), 6000);
+        return false;
+    };
+    std::string worldId;
+    for (const auto& e : document_->entities)
+        if (e->typed.classname == "worldspawn") worldId = e->typed.id;
+    const core::texplan::InfoFn info = texEnv_ ? texEnv_->infoFn() : core::texplan::InfoFn{};
+    doc::VersionEditor ed(document_);
+    std::vector<doc::SelRef> refs;
+    for (const BoxDrawing::Face& face : d.faces) {
+        const int ei = document_->findEntity(face.entityId);
+        const int bi = document_->findBrush(face.entityId, face.brushId);
+        if (ei < 0 || bi < 0) return refuse("That face is gone");
+        const doc::EntityNode& node = *document_->entities[static_cast<size_t>(ei)];
+        const tools::FacePrism r = tools::facePrism(node.brushes[static_cast<size_t>(bi)]->brush, face.faceId, d.height, tools::newId("b"), activeTexture_, info);
+        if (!r.brush) return refuse(r.error);
+        const bool toWorld = prefs_.extrudeToWorld && !worldId.empty();
+        const std::string target = toWorld ? worldId : face.entityId;
+        const std::string classname = toWorld ? std::string("worldspawn") : node.typed.classname;
+        if (core::EntityClassRegistry::requiresConvexBrushes(classname) && r.brush->checkConvexSolid())
+            return refuse("The face is not convex: " + classname + " brushes must be convex");
+        if (!ed.addBrush(target, *r.brush)) return refuse(ed.error());
+        refs.push_back(doc::SelRef::brush(target, r.brush->id));
+    }
+    const auto after = ed.finish();
+    if (!after || !commitEdit("Extrude face", after)) return false;
+    selection_->selectMany(*document_, refs);
+    statusBar()->showMessage(refs.size() == 1 ? QStringLiteral("Extruded a new brush") : QStringLiteral("Extruded %1 brushes").arg(refs.size()), 3000);
+    return true;
 }
 
 void MainWindow::updateBoxPreview() {

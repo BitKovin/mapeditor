@@ -432,6 +432,9 @@ void SettingsDialog::buildEditor(QWidget* page) {
     altRadius_->setRange(4, 200);
     altRadius_->setDecimals(0);
     altRadius_->setToolTip(QStringLiteral("With a brush selected, Alt beside its outline picks the face on that side within this distance"));
+    extrudeWorld_ = new QCheckBox(QStringLiteral("Extruded faces go into the world"), page);
+    extrudeWorld_->setObjectName(QStringLiteral("settings:editor:extrudeWorld"));
+    extrudeWorld_->setToolTip(QStringLiteral("Off: the new brush joins the entity of the face it was extruded from"));
     showGrid_ = new QCheckBox(QStringLiteral("Show grid"), page);
     showGrid_->setObjectName(QStringLiteral("settings:editor:showGrid"));
     form->addRow(QStringLiteral("Grid size"), grid_);
@@ -440,6 +443,7 @@ void SettingsDialog::buildEditor(QWidget* page) {
     form->addRow(QStringLiteral("Scale snap"), scale_);
     form->addRow(QStringLiteral("Fly speed (m/s)"), fly_);
     form->addRow(QStringLiteral("Alt pick radius (px)"), altRadius_);
+    form->addRow(QString(), extrudeWorld_);
     form->addRow(QString(), showGrid_);
     v->addLayout(form);
     auto* use = new QPushButton(QStringLiteral("Use the active viewport's values"), page);
@@ -471,6 +475,7 @@ tools::EditorPrefs SettingsDialog::readEditorPrefs() const {
     p.scaleSnap = scale_->currentData().toDouble();
     p.flySpeed = fly_->value();
     p.altPickRadius = altRadius_->value();
+    p.extrudeToWorld = extrudeWorld_->isChecked();
     p.showGrid = showGrid_->isChecked();
     return tools::sanitize(p);
 }
@@ -483,6 +488,7 @@ void SettingsDialog::reloadEditor() {
     selectNumber(scale_, p.scaleSnap, QString());
     fly_->setValue(p.flySpeed);
     altRadius_->setValue(p.altPickRadius);
+    extrudeWorld_->setChecked(p.extrudeToWorld);
     showGrid_->setChecked(p.showGrid);
     const size_t n = win_.recentFiles().size();
     recentInfo_->setText(n ? QStringLiteral("%1 map%2 in File > Open Recent").arg(n).arg(n == 1 ? "" : "s") : QStringLiteral("No recent maps"));

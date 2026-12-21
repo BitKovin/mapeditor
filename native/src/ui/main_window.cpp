@@ -632,6 +632,7 @@ bool MainWindow::routeKey(const QKeyEvent& e, bool press) {
         cancelPipette();
         return true;
     }
+    if (boxKey(e, press)) return true;
     if (transformKey(e, press)) return true;
     render::ViewportWindow* vp = router_.holding() && holdViewport_ ? holdViewport_ : viewportUnderCursor();
     setContextsFor(vp);

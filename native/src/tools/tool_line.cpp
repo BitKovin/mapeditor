@@ -21,6 +21,9 @@ std::string toolStepText(ToolStep step, const ToolLineInfo& info) {
         return "Box: release to set the footprint (" + shortNumber(info.w) + " x " + shortNumber(info.d) + " m)";
     case ToolStep::BoxHeight:
         return "Box: move for the height, click to finish (" + shortNumber(info.w) + " x " + shortNumber(info.d) + " x " + shortNumber(info.h) + " m)";
+    case ToolStep::Extrude:
+        return "Extrude face: move for the height, type it or click to finish (" + shortNumber(info.h) + " m" +
+               (info.points > 1 ? ", " + std::to_string(info.points) + " faces" : "") + ")";
     case ToolStep::Decal:
         return "Decal: click a surface to place a " + shortNumber(info.decalW) + " x " + shortNumber(info.decalH) + " m decal";
     case ToolStep::Clipper:
@@ -51,6 +54,7 @@ std::string toolStepContext(ToolStep step) {
     case ToolStep::BoxStart:
     case ToolStep::BoxRect:
     case ToolStep::BoxHeight: return "tool:box";
+    case ToolStep::Extrude: return "tool:box";
     case ToolStep::Decal: return "tool:decal";
     case ToolStep::Select: return "tool:select";
     }

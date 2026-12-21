@@ -159,14 +159,20 @@ void MainWindow::updateAltHover(render::ViewportWindow* vp, std::optional<QPoint
             altHoverMessage_.clear();
         }
     };
-    const bool blocked = !altHeld || !vp || !p || tool_ != Tool::Select || meshMode() || transform_ || box_ || knife_ || clip_ || measure_ || router_.holding();
+    const bool boxPick = tool_ == Tool::Box;   // BR.3: any face, to extrude it
+    const bool blocked = !altHeld || !vp || !p || (tool_ != Tool::Select && !boxPick) || meshMode() || transform_ || box_ || knife_ || clip_ || measure_ || router_.holding();
     if (blocked) {
         const bool had = altHover_.has_value();
         clearHover();
         if (had) refreshGizmos();
         return;
     }
-    const AltFaceTarget target = altFaceAt(vp, *p).value_or(AltFaceTarget{});
+    AltFaceTarget target;
+    if (boxPick) {
+        if (const auto hit = picker_ ? picker_->pick(rayAt(vp->currentView(), vp->size(), *p), pickOptions()) : std::nullopt) target = altFaceFromHit(*hit);
+    } else {
+        target = altFaceAt(vp, *p).value_or(AltFaceTarget{});
+    }
     if (target.face) {   // a face can be dragged: the outline, the resize cursor and the hint
         const size_t index = panelIndexOf(vp);
         const bool same = altHover_ && altHover_->panel == index && altHover_->face.entityId == target.face->entityId &&
@@ -180,7 +186,8 @@ void MainWindow::updateAltHover(render::ViewportWindow* vp, std::optional<QPoint
         const auto kind = tools::resizeCursorFor(b.x - a.x, b.y - a.y);
         altCursor_ = kind ? tools::cursorOf(*kind) : tools::CursorId::Move;   // nullopt (the face looks straight at the camera): the move cursor
         refreshCursor(vp, p);
-        const std::string text = tools::altFaceHint(tools::faceDirectionLabel(target.face->dir.x, target.face->dir.y, target.face->dir.z));
+        const std::string direction = tools::faceDirectionLabel(target.face->dir.x, target.face->dir.y, target.face->dir.z);
+        const std::string text = boxPick ? "Alt + drag to extrude the " + direction + " face" : tools::altFaceHint(direction);
         statusBar()->showMessage(QString::fromStdString(text));
         altHoverMessage_ = text;
         if (!same) refreshGizmos();
@@ -195,7 +202,7 @@ void MainWindow::updateAltHover(render::ViewportWindow* vp, std::optional<QPoint
     } else {   // nothing under the pointer, or nothing of the selection near it
         const bool had = altHover_.has_value();
         clearHover();
-        const bool limited = document_ && selection_ && !tools::selectedBrushes(*document_, selection_->items()).empty();
+        const bool limited = !boxPick && document_ && selection_ && !tools::selectedBrushes(*document_, selection_->items()).empty();
         const char* text = limited ? "Alt: faces of the selection only - point at one, or just beside the brush for a hidden side"
                                    : "Alt + drag a brush face to resize the brush";
         statusBar()->showMessage(QString::fromLatin1(text));

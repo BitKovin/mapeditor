@@ -473,6 +473,7 @@ public:
     void boxInput(render::ViewportWindow* viewport, const actions::InputEvent& event);
     // The second click (or a call from a test) finishes the drawing: one undo step, the new brushes selected. False when nothing was built.
     bool commitBox();
+    bool commitExtrude(const BoxDrawing& drawing);
     void cancelBox();
     // The lines of the drawing in progress for a viewport (the rectangle, then the shape); empty when it is drawn elsewhere.
     std::vector<render::LineVertex> boxPreviewLines(size_t panelIndex) const;
@@ -864,6 +865,11 @@ public:
     // The context of the mode that owns the keys now: "modal:transform" while a transform runs, else "tool:box" / "tool:select". Its bindings are the status bar hints.
     std::string modeContext() const;
     std::string hintText() const;
+    // Box tool, BR.3 / BR.5: start extruding the face (and the other selected faces in its plane) under a hit; false when it has no editable face.
+    bool beginFaceExtrude(render::ViewportWindow* vp, QPointF p, const render::PickHit& hit, bool dragging);
+    bool setExtrudeHeight(double height);          // the height of the running extrude (a typed value, tests)
+    double extrudeHeight() const;
+    size_t extrudeFaces() const;                   // 0 = no face is being extruded
     // The reference pipette (PG.7): the next click on an entity in a viewport gives `picked` its path ("entity" or "instance/.../entity").
     void startPipette(std::function<void(const std::string&)> picked);
     void cancelPipette();
@@ -982,6 +988,8 @@ private:
     GizmoTarget gizmoTarget(render::ViewportWindow* vp);
     tools::Axis gizmoAxisAt(render::ViewportWindow* vp, const GizmoTarget& g, QPointF p);
     bool originHit(render::ViewportWindow* vp, QPointF p);
+    bool boxKey(const QKeyEvent& e, bool press);   // typed height, Enter and Backspace while a face is extruded
+    void boxFaceMove(QPointF p);
     bool pipetteMouse(size_t index, const actions::InputEvent& e);
     std::function<void(const std::string&)> pipette_;
     std::vector<std::pair<std::string, render::Vec3>> originHandles() const;   // the selected brush entities with an origin of their own

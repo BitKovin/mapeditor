@@ -10,11 +10,11 @@
 namespace native::tools {
 
 // The step the tool is in: what the next click does.
-enum class ToolStep { Select, Mesh, BoxStart, BoxRect, BoxHeight, Decal, Clipper, Measure, Knife, Transform };
+enum class ToolStep { Select, Mesh, BoxStart, BoxRect, BoxHeight, Extrude, Decal, Clipper, Measure, Knife, Transform };
 
 // The state a step text is made from (only the fields of the step in question are read).
 struct ToolLineInfo {
-    int points = 0;                                  // Clipper / Measure / Knife: points placed so far
+    int points = 0;                                  // Clipper / Measure / Knife: points placed so far; Extrude: faces
     double w = 0, d = 0, h = 0;                      // BoxRect: w, d; BoxHeight: w, d, h (metres, absolute values)
     double decalW = 0, decalH = 0;                   // Decal size
     mesh::SelMode element = mesh::SelMode::Face;     // Mesh

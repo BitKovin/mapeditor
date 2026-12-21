@@ -450,6 +450,44 @@ TEST_CASE("pivots: with several objects selected the tool line says what they tu
     CHECK((*pivot)[0] == doctest::Approx(11));   // 1 .. 21
 }
 
+TEST_CASE("face extrude: a face becomes a new brush of its entity, several selected coplanar faces one each, one undo step (BR.3 / BR.5)") {
+    Fixture f;
+    f.window.setTool(ui::MainWindow::Tool::Box);
+    render::PickHit hit;
+    hit.entityId = "w";
+    hit.brushId = "out";
+    hit.faceId = 3;   // +X of the small box
+    REQUIRE(f.window.beginFaceExtrude(nullptr, QPointF(0, 0), hit, false));
+    CHECK(f.window.extrudeFaces() == 1);
+    CHECK(f.window.hintText().find("Extrude face") != std::string::npos);
+    const size_t before = f.brushCount();
+    CHECK(f.window.setExtrudeHeight(2));
+    CHECK(f.window.commitBox());
+    CHECK(f.brushCount() == before + 1);
+    REQUIRE(f.window.selection().items().size() == 1);
+    const core::Brush* made = f.brush(f.window.selection().items()[0].brushId);
+    REQUIRE(made);
+    core::Vec3 lo, hi;
+    REQUIRE(made->bounds(lo, hi));
+    CHECK(lo.x == doctest::Approx(21));
+    CHECK(hi.x == doctest::Approx(23));
+    f.window.undo();
+    CHECK(f.brushCount() == before);
+
+    // two selected faces in the same plane (the +X sides of two boxes): one prism each
+    f.window.selection().select(SelRef::face("w", "out", 3));
+    f.window.selection().toggle(*f.window.document(), SelRef::face("w", "in1", 3));
+    hit.brushId = "out";
+    REQUIRE(f.window.beginFaceExtrude(nullptr, QPointF(0, 0), hit, false));
+    CHECK(f.window.extrudeFaces() == 1);   // in1's +X face is at x = 2, not in the plane of out's
+    f.window.cancelBox();
+
+    // a prefab hit or a point entity is refused
+    hit.instance = "x";
+    CHECK_FALSE(f.window.beginFaceExtrude(nullptr, QPointF(0, 0), hit, false));
+    CHECK(f.window.extrudeFaces() == 0);
+}
+
 TEST_CASE("cursor: the state hook behind the viewport cursor follows the tool") {
     Fixture f;   // no viewport window in this fixture (no GPU): refreshCursor is checked through the state it feeds to tools::cursorFor
     f.window.setTool(ui::MainWindow::Tool::Box);

@@ -108,6 +108,7 @@ private:
     QCheckBox *snap_ = nullptr, *showGrid_ = nullptr;
     QDoubleSpinBox* fly_ = nullptr;
     QDoubleSpinBox* altRadius_ = nullptr;
+    QCheckBox* extrudeWorld_ = nullptr;
     QLabel* recentInfo_ = nullptr;
     QPushButton* clearRecent_ = nullptr;
     // Lighting (lighting.json of the game folder; one editor per key, each remembers its default)

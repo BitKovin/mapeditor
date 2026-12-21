@@ -39,6 +39,7 @@ std::string prefsToJson(const EditorPrefs& p) {
     j["flySpeed"] = s.flySpeed;
     j["showGrid"] = s.showGrid;
     j["altPickRadius"] = s.altPickRadius;
+    j["extrudeToWorld"] = s.extrudeToWorld;
     return j.dump();
 }
 
@@ -53,6 +54,7 @@ EditorPrefs prefsFromJson(const std::string& text) {
         readNum(j, "flySpeed", p.flySpeed);
         readBool(j, "showGrid", p.showGrid);
         readNum(j, "altPickRadius", p.altPickRadius);
+        readBool(j, "extrudeToWorld", p.extrudeToWorld);
     }
     return sanitize(p);
 }
