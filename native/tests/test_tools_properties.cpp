@@ -108,7 +108,7 @@ TEST_CASE("properties: fieldKind maps .ent types to widgets") {
     CHECK(tools::fieldKind("string", false) == FieldKind::Text);
     CHECK(tools::fieldKind("model", false) == FieldKind::Asset);
     CHECK(tools::fieldKind("asset", false) == FieldKind::Asset);
-    CHECK(tools::fieldKind("array", false) == FieldKind::Text);
+    CHECK(tools::fieldKind("array", false) == FieldKind::Array);
 }
 
 TEST_CASE("properties: vectors and the scale key") {
