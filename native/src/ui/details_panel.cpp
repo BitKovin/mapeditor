@@ -28,6 +28,7 @@
 #include <QStatusBar>
 #include <QStringListModel>
 #include <QTimer>
+#include <QPointer>
 #include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -455,12 +456,36 @@ QWidget* DetailsPanel::refEdit(const tools::DetailsRow& row) {
         h->addWidget(clr);
         v->addWidget(line);
     }
-    v->addWidget(picker("", paths.empty() ? QStringLiteral("— none —") : QStringLiteral("+ add a target"), [paths, commit](const std::string& pick) {
+    auto* addLine = new QWidget;
+    auto* addRow = new QHBoxLayout(addLine);
+    addRow->setContentsMargins(0, 0, 0, 0);
+    addRow->setSpacing(3);
+    addRow->addWidget(picker("", paths.empty() ? QStringLiteral("— none —") : QStringLiteral("+ add a target"), [paths, commit](const std::string& pick) {
         if (pick.empty()) return;
         std::vector<std::string> next = paths;
         next.push_back(pick);
         commit(next);
-    }, objectNameOf(row) + QStringLiteral(":add")));
+    }, objectNameOf(row) + QStringLiteral(":add")), 1);
+    auto* pipette = new QToolButton;
+    pipette->setObjectName(objectNameOf(row) + QStringLiteral(":pipette"));
+    pipette->setText(QStringLiteral("\u2316"));
+    pipette->setToolTip(paths.empty() ? QStringLiteral("Pick an entity in the viewport") : QStringLiteral("Pick another target in the viewport"));
+    pipette->setEnabled(!r.readOnly);
+    QObject::connect(pipette, &QToolButton::clicked, pipette, [this, r, paths] {
+        win_.startPipette([self = QPointer<DetailsPanel>(this), r, paths](const std::string& picked) {
+            if (!self) return;
+            if (picked == r.excludePath || std::find(paths.begin(), paths.end(), picked) != paths.end()) {
+                self->win_.statusBar()->showMessage(QStringLiteral("Pipette: it is this entity itself or already a target"), 4000);
+                return;
+            }
+            tools::EditValue val;
+            val.paths = paths;
+            val.paths.push_back(picked);
+            self->apply(r.edit, val);
+        });
+    });
+    addRow->addWidget(pipette);
+    v->addWidget(addLine);
     if (!r.warning.empty()) {
         auto* warn = dimLabel(qs(r.warning), box);
         warn->setObjectName(objectNameOf(row) + QStringLiteral(":warning"));

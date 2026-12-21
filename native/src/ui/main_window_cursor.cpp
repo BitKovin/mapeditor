@@ -121,7 +121,7 @@ void MainWindow::refreshCursor(render::ViewportWindow* vp, std::optional<QPointF
         cursorShown_.reset();
         cursorPickAt_ = QPointF(-1e9, -1e9);   // the pickable check of the old window says nothing about this one
     }
-    const tools::CursorId id = tools::cursorFor(cursorStateFor(vp, p));
+    const tools::CursorId id = pipette_ ? tools::CursorId::Crosshair : tools::cursorFor(cursorStateFor(vp, p));
     if (cursorShown_ && *cursorShown_ == id && cursorWindow_ == vp) return;
     cursorWindow_ = vp;
     cursorShown_ = id;

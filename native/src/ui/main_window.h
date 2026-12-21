@@ -854,6 +854,12 @@ public:
     // The context of the mode that owns the keys now: "modal:transform" while a transform runs, else "tool:box" / "tool:select". Its bindings are the status bar hints.
     std::string modeContext() const;
     std::string hintText() const;
+    // The reference pipette (PG.7): the next click on an entity in a viewport gives `picked` its path ("entity" or "instance/.../entity").
+    void startPipette(std::function<void(const std::string&)> picked);
+    void cancelPipette();
+    bool pipetteActive() const { return static_cast<bool>(pipette_); }
+    std::optional<std::string> pathOfHit(const render::PickHit& hit) const;
+    bool pipetteClick(const render::PickHit* hit);   // what a click does while the pipette runs (null = nothing was under it)
     std::optional<tools::V3> pivotOf(const std::vector<doc::SelRef>& sels) const;   // what a turn or scale of these is about
     // The step of the permanent tool line (DX.2): what the next click does, from the tool state; the status bar shows it with the keys of the step's context.
     tools::ToolStep toolStep() const;
@@ -965,6 +971,8 @@ private:
     GizmoTarget gizmoTarget(render::ViewportWindow* vp);
     tools::Axis gizmoAxisAt(render::ViewportWindow* vp, const GizmoTarget& g, QPointF p);
     bool originHit(render::ViewportWindow* vp, QPointF p);
+    bool pipetteMouse(size_t index, const actions::InputEvent& e);
+    std::function<void(const std::string&)> pipette_;
     std::vector<std::pair<std::string, render::Vec3>> originHandles() const;   // the selected brush entities with an origin of their own
     tools::PivotBounds pivotBounds() const;                                    // the boxes of point entities and prefab instances (BR.8)
     void updateFaceDrag(TransformSession& t);     // main_window_facedrag.cpp

@@ -198,6 +198,7 @@ MainWindow::MainWindow(const Services& services, QWidget* parent) : QMainWindow(
     selection_->setListener([this] { emit selectionChanged(); });
     QObject::connect(this, &MainWindow::selectionChanged, this, [this] {
         if (!transform_ && !originSel_.empty()) originSel_.clear();   // the origin editing ends with any selection change
+        cancelPipette();                                              // it was asked for by the old selection's Details
         refreshOutline();
     });
     history_ = std::make_unique<doc::History>();
@@ -623,6 +624,10 @@ bool MainWindow::routeKey(const QKeyEvent& e, bool press) {
         render::ViewportWindow* v = viewportUnderCursor();
         updateAltHover(v, v ? std::optional<QPointF>(QPointF(v->mapFromGlobal(QCursor::pos()))) : std::nullopt, press);
     }
+    if (pipette_ && press && e.key() == Qt::Key_Escape) {
+        cancelPipette();
+        return true;
+    }
     if (transformKey(e, press)) return true;
     render::ViewportWindow* vp = router_.holding() && holdViewport_ ? holdViewport_ : viewportUnderCursor();
     setContextsFor(vp);
@@ -665,6 +670,7 @@ bool MainWindow::routeViewportEventImpl(size_t index, QEvent* e, QPointF delta) 
         if (QWidget* f = QApplication::focusWidget(); f && isTextInput(f)) f->clearFocus();
     }
     if (!services_.verifyButtons) ev.buttonsKnown = false;
+    if (pipetteMouse(index, ev)) return true;
     if (boxMouse(index, ev)) return true;
     if (knifeMouse(index, ev)) return true;
     if (clipperMouse(index, ev)) return true;
