@@ -90,20 +90,23 @@ TransparencyProps transparencyOf(const json& props) {
     t.mode = str(j, "mode", t.mode);
     t.cutoff = std::clamp(num(j, "cutoff", t.cutoff), 0.0, 1.0);
     t.opacity = std::clamp(num(j, "opacity", t.opacity), 0.0, 1.0);
+    t.tint = std::clamp(num(j, "tint", t.tint), 0.0, 1.0);
     return t;
 }
 
 json withTransparency(const json& props, const TransparencyProps& t) {
     json out = props.is_object() ? props : json::object();
-    json j = out.contains("transparency") && out["transparency"].is_object() ? out["transparency"] : json::object();   // a tint stays
+    json j = out.contains("transparency") && out["transparency"].is_object() ? out["transparency"] : json::object();   // unknown keys stay
     if (t == TransparencyProps{}) {
         j.erase("mode");
         j.erase("cutoff");
         j.erase("opacity");
+        j.erase("tint");
     } else {
         j["mode"] = t.mode;
         j["cutoff"] = t.cutoff;
         j["opacity"] = t.opacity;
+        j["tint"] = t.tint;
     }
     if (j.empty()) out.erase("transparency");
     else out["transparency"] = j;
@@ -117,7 +120,7 @@ bool isPlain(const json& props) {
     if (n.contains("relief") && !n["relief"].is_null()) return false;
     for (int a = 0; a < 2; ++a)
         if (!(axisOf(n, a) == defaultAxis(a))) return false;
-    return transparencyOf(n) == TransparencyProps{} && !(n.contains("transparency") && n["transparency"].contains("tint"));
+    return transparencyOf(n) == TransparencyProps{};
 }
 
 json forWrite(const json& props) {

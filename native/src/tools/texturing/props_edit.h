@@ -36,8 +36,8 @@ AxisProps defaultAxis(int axis);
 
 struct TransparencyProps {
     std::string mode = "auto";       // "auto" | "opaque" | "cutout" | "translucent"
-    double cutoff = 0.5, opacity = 1;
-    bool operator==(const TransparencyProps& o) const { return mode == o.mode && cutoff == o.cutoff && opacity == o.opacity; }
+    double cutoff = 0.5, opacity = 0.5, tint = 1;   // the Shell's and Core's defaults
+    bool operator==(const TransparencyProps& o) const { return mode == o.mode && cutoff == o.cutoff && opacity == o.opacity && tint == o.tint; }
 };
 
 /// `props` checked and clamped (anything unusable dropped); a non-object gives an empty object.

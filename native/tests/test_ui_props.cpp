@@ -18,6 +18,7 @@
 #include "ui/app_actions.h"
 #include "ui/main_window.h"
 #include "ui/texture_props_window.h"
+#include "ui/wall_preview_view.h"
 
 using namespace native;
 namespace tex = native::tools::tex;
@@ -191,4 +192,62 @@ TEST_CASE("texture properties: opening the same texture again reuses the window;
     REQUIRE(b);
     CHECK(b->texture() == "a/two");
     CHECK(f.disk["a/one"]["pixelsPerMeter"].get<double>() == doctest::Approx(16));   // written when the window was replaced
+}
+
+TEST_CASE("texture properties: the wall preview shows the draft, its edges resize the wall, the picture picks the anchor and the split (PG.4 / PG.5)") {
+    Fixture f;
+    static core::texplan::TexInfo brick, trim;
+    brick.path = "wall/brick";
+    brick.width = brick.height = 128;
+    trim.path = "wall/trim";
+    trim.width = trim.height = 64;
+    f.window.setTextureInfo([](const std::string& p) -> const core::texplan::TexInfo* { return p == "wall/brick" ? &brick : p == "wall/trim" ? &trim : nullptr; });
+    ui::TexturePropsDialog* d = f.window.openTextureProperties("wall/brick", false);
+    REQUIRE(d);
+    ui::WallPreviewView* wall = d->preview();
+    REQUIRE(wall);
+    wall->resize(420, 420);
+    CHECK(wall->info().contains("128 x 128 px at 64.0 px/m = 2.00 x 2.00 m"));
+    CHECK(wall->warning().isEmpty());
+    const size_t plain = wall->picture().pieces.size();
+    CHECK(plain >= 1);
+    part<QComboBox>(d, "modeV")->setCurrentIndex(2);   // anchor: the wall is cut into pieces
+    CHECK(wall->picture().pieces.size() > plain);
+    // the fields and the wall size follow each other
+    part<QDoubleSpinBox>(d, "wallW")->setValue(8);
+    CHECK(wall->wallWidth() == doctest::Approx(8));
+    wall->press(wall->toPixel(8, 2.5));                 // the right edge
+    wall->move(wall->toPixel(6, 2.5));
+    wall->release();
+    CHECK(wall->wallWidth() == doctest::Approx(6).epsilon(0.02));
+    CHECK(part<QDoubleSpinBox>(d, "wallW")->value() == doctest::Approx(wall->wallWidth()));
+    // the alternate texture: dragged, its phase changes
+    part<QLineEdit>(d, "altV")->setText("wall/trim");
+    part<QDoubleSpinBox>(d, "splitV")->setValue(0.4);
+    REQUIRE(tex::axisOf(d->props(), 1).altTexture == "wall/trim");
+    wall->setWall(4, 6);
+    wall->press(wall->toPixel(2, 5.5));                 // the continuation lies above the anchored bottom
+    wall->move(wall->toPixel(2.5, 5.5));
+    wall->release();
+    CHECK(tex::axisOf(d->props(), 1).altOffset[0] < -0.1);
+    CHECK(d->canvas() != nullptr);
+    // the picture: the split line is dragged, a click on an edge chooses the anchored side
+    part<QLineEdit>(d, "altV")->setText("");
+    part<QDoubleSpinBox>(d, "splitV")->setValue(0.5);
+    ui::HotspotCanvas* canvas = d->canvas();
+    canvas->resize(300, 300);
+    const QRectF r = canvas->imageRect();
+    canvas->press({r.center().x(), r.top() + 0.5 * r.height()});
+    canvas->move({r.center().x(), r.top() + 0.25 * r.height()});
+    canvas->release();
+    CHECK(tex::axisOf(d->props(), 1).split == doctest::Approx(0.25));
+    canvas->press({r.center().x(), r.top() + 2});
+    canvas->release();
+    CHECK(tex::axisOf(d->props(), 1).anchor == "start");
+    CHECK(tex::hotspotsOf(d->props()).empty());   // neither gesture drew a hotspot
+    // glass: the tint is written
+    part<QComboBox>(d, "transMode")->setCurrentIndex(3);
+    part<QDoubleSpinBox>(d, "tint")->setValue(0.25);
+    CHECK(tex::transparencyOf(d->props()).tint == doctest::Approx(0.25));
+    CHECK(tex::transparencyOf(d->props()).opacity == doctest::Approx(0.5));
 }
