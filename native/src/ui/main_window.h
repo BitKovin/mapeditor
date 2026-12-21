@@ -388,13 +388,14 @@ public:
 
     // ---- picking and selecting in the viewports (T3.5) ----
     // Replace = click selects (nothing under the cursor clears), Toggle (Ctrl) adds or removes, Face (Shift) selects the face under the cursor.
-    enum class PickOp { Replace, Toggle, Face, Lasso };   // Lasso (Ctrl+Shift+drag): what lies inside the drawn outline is added
+    enum class PickOp { Replace, Toggle, Face, Lasso, Paint };   // Lasso (Ctrl+Shift+drag): what lies inside the drawn outline is added; Paint (Alt+Shift+drag): what the pointer passes over is
     // The picker over the latest scene snapshot the UI thread has seen; null without a scene builder.
     render::Picker* picker() const { return picker_.get(); }
     // Pick under `p` / everything inside the rectangle a-b (logical pixels of the viewport window) and apply the Radiant rules to the selection.
     void pickAt(render::ViewportWindow* viewport, QPointF p, PickOp op);
     void boxSelectIn(render::ViewportWindow* viewport, QPointF a, QPointF b, PickOp op);
     void lassoSelectIn(render::ViewportWindow* viewport, const std::vector<QPointF>& outline);
+    void paintSelectIn(render::ViewportWindow* viewport, QPointF from, QPointF to);   // adds what lies under the stroke
     // The select.pick action: press starts, moves past 4 px turn it into a box select (with a rubber band), release applies it.
     void pickInput(render::ViewportWindow* viewport, const actions::InputEvent& event, PickOp op);
     // The outline lines of the selection are recomputed (the selection or the snapshot changed).
@@ -1272,6 +1273,7 @@ private:
         bool dragging = false;
         bool doubleClick = false;
         std::vector<QPointF> lasso;   // the outline drawn so far (empty = a box)
+        bool paint = false;
     } pickDrag_;
     struct MeshDrag {
         render::ViewportWindow* viewport = nullptr;

@@ -983,6 +983,7 @@ void MainWindow::pickAt(render::ViewportWindow* vp, QPointF p, PickOp op) {
             if (hit) selection_->select(hit->faceId && hit->instance.empty() ? hit->toSelRef(true) : objectRef(*document_, hit->toSelRef(false)));
             else selection_->clear();
             break;
+        case PickOp::Paint:
         case PickOp::Lasso:   // a click without a drag
         case PickOp::Toggle:
             if (hit) selection_->toggle(*document_, objectRef(*document_, hit->toSelRef(false)));
@@ -1020,19 +1021,42 @@ void MainWindow::lassoSelectIn(render::ViewportWindow* vp, const std::vector<QPo
     selection_->selectMany(*document_, all);
 }
 
+void MainWindow::paintSelectIn(render::ViewportWindow* vp, QPointF from, QPointF to) {
+    if (!vp || !picker_ || !document_) return;
+    const QSizeF size = vp->size();
+    if (size.width() < 1 || size.height() < 1) return;
+    const render::ViewState view = vp->currentView();
+    std::vector<doc::SelRef> all = selection_->items();
+    const size_t before = all.size();
+    const double length = std::hypot(to.x() - from.x(), to.y() - from.y());
+    const int steps = std::max(1, static_cast<int>(length / 4.0));   // a fast stroke misses nothing in between
+    for (int i = 0; i <= steps; ++i) {
+        const QPointF p = from + (to - from) * (static_cast<double>(i) / steps);
+        const render::Ray ray = render::rayThrough(view.viewProj, p.x() / size.width() * 2.0 - 1.0, p.y() / size.height() * 2.0 - 1.0);
+        const std::optional<render::PickHit> hit = picker_->pick(ray, selectOptions());
+        if (!hit) continue;
+        const doc::SelRef ref = objectRef(*document_, hit->toSelRef(false));
+        if (std::find(all.begin(), all.end(), ref) == all.end()) all.push_back(ref);
+    }
+    if (all.size() != before) selection_->selectMany(*document_, all);
+}
+
 void MainWindow::pickInput(render::ViewportWindow* vp, const actions::InputEvent& e, PickOp op) {
     using Type = actions::InputEvent::Type;
     const QPointF p(e.x, e.y);
     if (e.type == Type::MousePress) {
-        pickDrag_ = {vp, p, p, false, e.doubleClick, {}};
+        pickDrag_ = {vp, p, p, false, e.doubleClick, {}, op == PickOp::Paint};
         if (op == PickOp::Lasso) pickDrag_.lasso.push_back(p);
         return;
     }
     if (pickDrag_.viewport != vp) return;
     if (e.type == Type::MouseMove) {
+        const QPointF previous = pickDrag_.current;
         pickDrag_.current = p;
         if (!pickDrag_.dragging && (p - pickDrag_.start).manhattanLength() >= 4) pickDrag_.dragging = true;
-        if (!pickDrag_.lasso.empty()) {
+        if (pickDrag_.paint) {
+            if (pickDrag_.dragging) paintSelectIn(vp, previous, p);
+        } else if (!pickDrag_.lasso.empty()) {
             if ((p - pickDrag_.lasso.back()).manhattanLength() >= 3) pickDrag_.lasso.push_back(p);
             refreshGizmos();   // the outline is drawn with the gizmo lines
         } else if (pickDrag_.dragging) {
@@ -1044,7 +1068,9 @@ void MainWindow::pickInput(render::ViewportWindow* vp, const actions::InputEvent
         const PickDrag drag = pickDrag_;
         pickDrag_ = {};
         if (!drag.lasso.empty()) refreshGizmos();
-        if (drag.dragging && !drag.lasso.empty()) {
+        if (drag.paint && drag.dragging) {
+            paintSelectIn(vp, drag.current, p);
+        } else if (drag.dragging && !drag.lasso.empty()) {
             lassoSelectIn(vp, drag.lasso);
         } else if (drag.dragging) {
             vp->setRubberBand(false);

@@ -19,6 +19,7 @@
     { "action": "select.pick", "context": "tool:select", "input": "Ctrl+LMB drag", "params": { "op": "toggle" } },
     { "action": "select.pick", "context": "tool:select", "input": "Shift+LMB drag", "params": { "op": "face" } },
     { "action": "select.pick", "context": "tool:select", "input": "Ctrl+Shift+LMB drag", "params": { "op": "lasso" } },
+    { "action": "select.pick", "context": "tool:select", "input": "Alt+Shift+LMB drag", "params": { "op": "paint" } },
 
     { "action": "edit.delete", "context": "area:viewport", "input": "Delete" },
     { "action": "edit.delete", "context": "area:viewport", "input": "Backspace" },
