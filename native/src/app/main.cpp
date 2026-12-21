@@ -3,6 +3,7 @@
 // Owns: QApplication, command line, the main window, the development --screenshot mode. Thread: UI thread (main).
 // Spec: 01_ARCHITECTURE.md §2, 02_BUILD_AND_TOOLING.md §6.
 #include <QApplication>
+#include <QFileInfo>
 #include <QPainter>
 #include <QSettings>
 #include <QVulkanInstance>
@@ -107,6 +108,7 @@ int main(int argc, char** argv) {
     services.settings = screenshotRun ? nullptr : &layoutSettings;
     native::ui::applyAppearance(native::ui::readAppearance(screenshotRun ? nullptr : &layoutSettings));   // a screenshot run shows the default look
     services.forceViewports = parsed.options.layoutViewports;
+    if (!screenshotRun) services.autosaveDir = (QFileInfo(layoutSettings.fileName()).absolutePath() + QStringLiteral("/autosave")).toStdString();
     services.watchInput = true;
     native::ui::setInputLogging(parsed.options.logInput);
     // Keys: the shipped preset next to the exe, the person's changes in %APPDATA%\mapeditor_native\keymaps (none in a screenshot run).
@@ -137,6 +139,7 @@ int main(int argc, char** argv) {
         for (const native::ui::ViewportPanel& panel : window.viewports()) panel.window->setDlssMode(mode);
     }
     if (!parsed.options.map.empty()) window.openDocument(parsed.options.map);
+    else window.offerRecovery({}, {});   // a map that was never saved
     std::unique_ptr<native::automation::Server> automation;   // outside scripts (T9.4); only when asked for, on 127.0.0.1
     if (parsed.options.automationPort > 0) {
         automation = std::make_unique<native::automation::Server>(window);

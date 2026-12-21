@@ -247,6 +247,7 @@ MainWindow::MainWindow(const Services& services, QWidget* parent) : QMainWindow(
 
     registerAppActions(registry_);
     setupFeedback();
+    setupAutosave();
     initKeymapFiles();
     loadKeymap();
     menus_ = new RegistryMenus(menuBar(), registry_, keymap_, [this] { return currentUiEnv(); }, this);
@@ -1088,6 +1089,7 @@ void MainWindow::saveLayout() {
 
 void MainWindow::closeEvent(QCloseEvent* e) {
     saveTimer_.stop();
+    autosaveNow(true);   // unsaved changes are not lost with the window
     if (maximised_ >= 0) toggleMaximizeViewport(static_cast<size_t>(maximised_));   // the saved dock state has every viewport
     saveLayout();
     QMainWindow::closeEvent(e);

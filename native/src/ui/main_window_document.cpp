@@ -258,6 +258,7 @@ void MainWindow::finishOpen(uint64_t serial, const std::string& relative, const 
         reportError(QString::fromStdString(result.error));
         return;
     }
+    autosaveNow(true);   // opening over unsaved changes keeps them in the autosave
     setDocument(result.version, true);
     const doc::LoadTimings& t = result.timings;
     const QString msg = QStringLiteral("Loaded %1: %2 entities, %3 brushes in %4 ms (read %5, parse %6, nodes %7, validate %8)")
@@ -279,6 +280,7 @@ void MainWindow::finishOpen(uint64_t serial, const std::string& relative, const 
     }
     base::logInfo(msg.toStdString());
     statusBar()->showMessage(status, 10000);
+    offerRecovery(relative, resolveAssetPath(relative).absolute);
 }
 
 void MainWindow::saveDocument() {
@@ -317,6 +319,8 @@ void MainWindow::saveTo(const std::string& relative, const std::string& absolute
                    return;
                }
                addRecent(absolute);
+               removeAutosave(relative);   // what was unsaved is in the file now
+               if (snapshot->path != relative) removeAutosave(snapshot->path);   // Save As: nor under the old name
                if (document_ && document_->path != relative) {
                    // Save As: the document takes the new path (a new version over the same nodes).
                    auto renamed = std::make_shared<doc::DocumentVersion>(*document_);
@@ -465,7 +469,10 @@ void MainWindow::chooseAssetsRootWithDialog() {
 
 bool MainWindow::newDocument() {
     if (busy()) return false;
-    if (isDirty() && !confirm(QStringLiteral("New map"), QStringLiteral("The map has unsaved changes. Discard them?"))) return false;
+    if (isDirty()) {
+        if (!confirm(QStringLiteral("New map"), QStringLiteral("The map has unsaved changes. Discard them?"))) return false;
+        removeAutosave(document_->path);   // discarded on purpose
+    }
     const std::string text = std::string("{\"entities\": [], \"prefabInstances\": [], \"schemaVersion\": \"") + core::kSchemaVersion + "\"}";
     const doc::LoadResult r = doc::loadDocumentText(text);
     if (!r.version) {

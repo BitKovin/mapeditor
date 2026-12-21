@@ -9,6 +9,7 @@
 #include <QStringList>
 #include <QWidget>
 
+#include <functional>
 #include <vector>
 
 class QLabel;
@@ -26,6 +27,9 @@ public:
 
     // `area` = the viewport's rectangle in screen coordinates; the window is shown only while `visible` (the main window is on screen).
     void post(const QString& text, bool error, const QRect& area, bool visible);
+    // A question that stays until one of its buttons is pressed; `chosen` gets the button's index.
+    void postChoice(const QString& text, const QStringList& buttons, std::function<void(int)> chosen, const QRect& area, bool visible);
+    bool choose(const QString& button);   // presses the button of the oldest question that has it (tests)
     void dismiss(int id);
     QStringList texts() const;       // oldest first
     int posted() const { return posted_; }   // how many were ever posted
@@ -37,8 +41,12 @@ private:
     struct Toast {
         int id = 0;
         bool error = false;
-        QLabel* label = nullptr;
+        QWidget* widget = nullptr;
+        QString text;
+        QStringList buttons;
+        std::function<void(int)> chosen;
     };
+    void press(int id, int button);
     void arrange(const QRect& area);
 
     QVBoxLayout* layout_ = nullptr;

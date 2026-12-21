@@ -86,6 +86,7 @@ void MainWindow::exportWithDialog() {
 }
 
 bool MainWindow::startExport(const std::string& path, bool play, bool bake) {
+    autosaveNow(true);   // before the game runs or the files are written
     if (!document_) return false;
     if (exporting()) {
         statusBar()->showMessage(QStringLiteral("An export is already running"), 4000);
@@ -221,7 +222,10 @@ void MainWindow::importQuakeMapWithDialog() {
 
 bool MainWindow::importQuakeMap(const std::string& file) {
     if (busy()) return false;
-    if (isDirty() && !confirm(QStringLiteral("Import Quake map"), QStringLiteral("The map has unsaved changes. Discard them?"))) return false;
+    if (isDirty()) {
+        if (!confirm(QStringLiteral("Import Quake map"), QStringLiteral("The map has unsaved changes. Discard them?"))) return false;
+        removeAutosave(document_->path);
+    }
     statusBar()->showMessage(QStringLiteral("Importing %1 ...").arg(qs(file)));
     auto result = std::make_shared<exporting::ImportedMap>();
     const std::string root = assetsRoot_;

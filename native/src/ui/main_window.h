@@ -17,6 +17,7 @@
 #include <QTimer>
 
 #include <deque>
+#include <filesystem>
 #include <functional>
 #include <atomic>
 #include <cmath>
@@ -185,6 +186,7 @@ struct Services {
     QSettings* settings = nullptr;     // where the layout is kept; null = nothing is saved or restored
     int forceViewports = 0;            // 1, 2 or 4: ignore the saved preset (the saved dock arrangement is not used either)
     std::string keymapPresetPath;      // the preset JSON (assets/keymaps/default.json); empty = no bindings
+    std::string autosaveDir;           // where autosaves go (DX.9); empty = no autosave
     std::string userKeymapPath;        // the user's changes against the preset (%APPDATA%/mapeditor_native/keymaps/<name>.json); may not exist
     base::JobPool* jobs = nullptr;     // loads and saves run here (not on the UI thread); null = synchronously (tests)
     std::string assetsRoot;            // --assets; empty = the saved setting ("assets/root" in `settings`)
@@ -555,6 +557,15 @@ public:
     const std::vector<tools::MapProblem>& problems() const { return problems_; }
     bool selectProblem(size_t index);   // selects what the line is about and frames it
     void showMessagesPanel();
+
+    // ---- autosave and recovery (DX.9; main_window_autosave.cpp) ----
+    bool autosaveNow(bool wait = false);   // writes a map with unsaved changes beside the settings; false when there is nothing to write
+    std::filesystem::path autosaveFileFor(const std::string& relative) const;
+    void removeAutosave(const std::string& relative);
+    bool offerRecovery(const std::string& relative, const std::string& absolute);   // a toast with Recover / Discard when the autosave is newer
+    bool recoverAutosave(const std::string& relative);
+    void toastChoice(const QString& text, const QStringList& buttons, std::function<void(int)> chosen);
+    bool chooseToast(const QString& button);   // presses a toast's button (tests)
 
     // ---- feedback (DX.5 / DX.15b; main_window_feedback.cpp): toasts at the active viewport, and no action is silent ----
     void toast(const QString& text, bool error = false);
@@ -1253,6 +1264,10 @@ private:
     };
     Observed observe() const;
     void setupFeedback();
+    void setupAutosave();
+    QTimer autosaveTimer_;
+    uint64_t autosavedVersion_ = 0;
+    std::set<std::filesystem::path> recoveryOffered_;
     std::vector<tools::MapProblem> problems_;
     QTimer checkTimer_;
     const void* playAskedFor_ = nullptr;   // the document the "play with errors?" question was answered for

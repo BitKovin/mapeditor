@@ -58,6 +58,15 @@ void MainWindow::toast(const QString& text, bool error) {
     if (messagesPanel_) messagesPanel_->add(text);
 }
 
+void MainWindow::toastChoice(const QString& text, const QStringList& buttons, std::function<void(int)> chosen) {
+    if (!notifications_) notifications_ = new Notifications(this);
+    const QRect area(mapToGlobal(QPoint(0, 0)), size());
+    notifications_->postChoice(text, buttons, std::move(chosen), area, isVisible() && !isMinimized());
+    if (messagesPanel_) messagesPanel_->add(text);
+}
+
+bool MainWindow::chooseToast(const QString& button) { return notifications_ && notifications_->choose(button); }
+
 QStringList MainWindow::toasts() const { return notifications_ ? notifications_->texts() : QStringList(); }
 
 int MainWindow::toastsPosted() const { return notifications_ ? notifications_->posted() : 0; }
