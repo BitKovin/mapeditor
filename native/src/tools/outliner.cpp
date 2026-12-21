@@ -49,6 +49,22 @@ EyeState eyeState(const HideState& hide, const std::string& entityId, const std:
     return EyeState::No;
 }
 
+std::string rowTip(const OutlinerRow& row, int part) {
+    if (part == 1) {
+        if (!row.foldable) return {};
+        if (row.kind == OutlinerRow::Kind::Instance) return row.open ? "Collapse" : "Show what is inside";
+        return row.open ? "Collapse brushes" : "Show brushes";
+    }
+    if (part != 2) return {};
+    switch (row.eye) {
+        case EyeState::Rule: return row.kind == OutlinerRow::Kind::Inner ? "Hidden with its instance" : "Hidden by a Hide rule (View > Hide)";
+        case EyeState::Parent: return "Hidden with its entity";
+        case EyeState::Self: return "Hidden: click to show";
+        case EyeState::No: break;
+    }
+    return "Click to hide (stays in the map)";
+}
+
 OutlinerModel buildOutliner(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>& selection, const HideState& hide, const OutlinerState& state,
                             const std::vector<core::ResolvedEntity>* prefab) {
     OutlinerModel m;

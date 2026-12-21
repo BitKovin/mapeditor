@@ -200,3 +200,22 @@ TEST_CASE("outliner reveal: a face selection goes to its brush; a prefab instanc
     CHECK(t.update(&inst) == std::vector<std::string>{"i:pi"});
     (void)b2;
 }
+
+TEST_CASE("outliner: the fold arrow and the eye of a row say what they do") {
+    tools::OutlinerRow row;
+    CHECK(tools::rowTip(row, 1).empty());   // nothing to fold
+    row.foldable = true;
+    CHECK(tools::rowTip(row, 1) == "Show brushes");
+    row.open = true;
+    CHECK(tools::rowTip(row, 1) == "Collapse brushes");
+    CHECK(tools::rowTip(row, 0).empty());
+    CHECK(tools::rowTip(row, 2) == "Click to hide (stays in the map)");
+    row.eye = tools::EyeState::Self;
+    CHECK(tools::rowTip(row, 2) == "Hidden: click to show");
+    row.eye = tools::EyeState::Parent;
+    CHECK(tools::rowTip(row, 2) == "Hidden with its entity");
+    row.eye = tools::EyeState::Rule;
+    CHECK(tools::rowTip(row, 2) == "Hidden by a Hide rule (View > Hide)");
+    row.kind = tools::OutlinerRow::Kind::Instance;
+    CHECK(tools::rowTip(row, 1) == "Collapse");
+}

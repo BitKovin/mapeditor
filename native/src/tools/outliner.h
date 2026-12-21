@@ -42,6 +42,9 @@ struct OutlinerRow {
     bool hidden() const { return eyeHidden(eye); }
 };
 
+// The tooltip of a row's fold arrow (part 1) or eye (part 2), as the web editor words them; empty elsewhere and for a row without that part.
+std::string rowTip(const OutlinerRow& row, int part);
+
 struct OutlinerState {
     std::string query;               // words that must all be in a row's text
     std::set<std::string> expanded;  // entities whose brushes are listed (everything starts folded)

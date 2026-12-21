@@ -14,7 +14,9 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QScrollBar>
+#include <QHelpEvent>
 #include <QStyledItemDelegate>
+#include <QToolTip>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -134,6 +136,19 @@ public:
         if (!row.target.empty()) draw(QStringLiteral(" “") + qs(row.target) + QStringLiteral("”"), row.selected ? text : QColor(0x6f, 0xa8, 0xdc));
         if (!row.detail.empty()) draw(QStringLiteral("  ") + qs(row.detail), dim);
         p->restore();
+    }
+
+    bool helpEvent(QHelpEvent* e, QAbstractItemView* view, const QStyleOptionViewItem& opt, const QModelIndex& index) override {
+        if (e->type() == QEvent::ToolTip && index.isValid() && index.row() < static_cast<int>(model_.rows.size())) {
+            const tools::OutlinerRow& row = model_.rows[static_cast<size_t>(index.row())];
+            const RowParts parts = partsOf(opt.rect, row);
+            const std::string tip = tools::rowTip(row, parts.fold.contains(e->pos()) ? 1 : parts.eye.contains(e->pos()) ? 2 : 0);
+            if (!tip.empty()) {
+                QToolTip::showText(e->globalPos(), qs(tip), view);
+                return true;
+            }
+        }
+        return QStyledItemDelegate::helpEvent(e, view, opt, index);
     }
 
 private:
