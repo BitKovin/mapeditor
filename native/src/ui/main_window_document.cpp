@@ -582,6 +582,7 @@ void MainWindow::loadEntityDefinitions() {
 }
 
 void MainWindow::setupScene() {
+    syncHideGroups();
     if (!services_.renderThread || !services_.jobs) return;
     if (!builder_) {
         builder_ = std::make_unique<scene::SceneBuilder>(*services_.jobs);

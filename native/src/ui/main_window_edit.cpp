@@ -16,11 +16,13 @@
 #include <QStringList>
 
 #include <algorithm>
+#include <optional>
 #include <cmath>
 #include <filesystem>
 
 #include <nlohmann/json.hpp>
 
+#include "core/profile.h"
 #include "doc/io.h"
 #include "doc/level_settings.h"
 #include "tools/context_menu.h"
@@ -607,6 +609,39 @@ void MainWindow::setHiddenKeys(const std::set<std::string>& keys) {
 }
 
 void MainWindow::setHideRules(const std::vector<tools::HideRule>& rules) {
+    if (hide_.rules == rules) return;
+    const bool listChanged = tools::rulePatterns(rules) != tools::rulePatterns(hide_.rules);
+    applyHideRules(rules);
+    if (listChanged) writeHideGroups();
+}
+
+void MainWindow::syncHideGroups() {
+    if (assetsRoot_.empty()) return;
+    std::optional<std::vector<std::string>> groups;
+    try {
+        groups = core::loadProfile(std::filesystem::path(assetsRoot_)).hideGroups;
+    } catch (const std::exception&) {
+        return;   // a broken game_profile.json is reported where the profile is loaded
+    }
+    if (groups) applyHideRules(tools::rulesFromGroups(*groups, hide_.rules));
+    else if (std::any_of(hide_.rules.begin(), hide_.rules.end(), [](const tools::HideRule& r) { return r.custom; })) writeHideGroups();
+}
+
+void MainWindow::writeHideGroups() {
+    if (assetsRoot_.empty()) return;
+    const std::filesystem::path root(assetsRoot_);
+    const std::vector<std::string> patterns = tools::rulePatterns(hide_.rules);
+    std::string error;
+    try {
+        if (core::loadProfile(root).hideGroups == patterns) return;
+        error = core::writeProfileFile(root, {{"hideGroups", patterns}});
+    } catch (const std::exception& e) {
+        error = e.what();   // a broken file is left as it is
+    }
+    if (!error.empty()) reportError(QStringLiteral("Hide groups not saved to game_profile.json: ") + QString::fromStdString(error));
+}
+
+void MainWindow::applyHideRules(const std::vector<tools::HideRule>& rules) {
     if (hide_.rules == rules) return;
     hide_.rules = rules;
     if (services_.settings)

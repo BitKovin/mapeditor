@@ -1034,6 +1034,10 @@ private:
     void pollPrefabs();
     // The scene (T3.4): the builder that turns document versions into snapshots for the render thread, its texture environment, the sky.
     void setupScene();
+    // The list of hide groups belongs to the game (game_profile.json "hideGroups"): read with the profile, written when the list changes.
+    void syncHideGroups();
+    void writeHideGroups();
+    void applyHideRules(const std::vector<tools::HideRule>& rules);
     void submitScene(const doc::ChangeSet& changes);
     void updateSky();
     void onSnapshot(std::shared_ptr<const scene::SceneSnapshot> snapshot);

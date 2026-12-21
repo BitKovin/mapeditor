@@ -37,6 +37,10 @@ std::function<bool(const std::string&)> ruleMatcher(const std::vector<HideRule>&
 // Rules from storage (anything may be in there): the presets are always present (their on / off kept), well-formed custom rules kept, junk dropped.
 std::vector<HideRule> restoreHideRules(const nlohmann::json& raw);
 nlohmann::json hideRulesToJson(const std::vector<HideRule>& rules);
+// The patterns of the rules, normalized, in order: what game_profile.json "hideGroups" holds (whether a rule is on stays each developer's own).
+std::vector<std::string> rulePatterns(const std::vector<HideRule>& rules);
+// The rules once the game's shared list is known: its list is the list (the presets always stay), a pattern we already had keeps on / off, new ones are off.
+std::vector<HideRule> rulesFromGroups(const std::vector<std::string>& groups, const std::vector<HideRule>& current);
 // The first enabled rule that hides `classname`, or null.
 const HideRule* matchingRule(const std::string& classname, const std::vector<HideRule>& rules);
 // Rules after adding `pattern` (enabled): an existing rule with it is enabled instead of duplicated; empty patterns are ignored.

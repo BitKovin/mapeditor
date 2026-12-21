@@ -1,6 +1,10 @@
 // DX.12, the small items: class-named entity ids, the Save button's dot, the graph name in the Outliner, and what the dialogs remember per game folder.
 #include <doctest.h>
 
+#include <fstream>
+
+#include <iterator>
+
 #include <QAction>
 #include <QSettings>
 #include <QTemporaryDir>
@@ -125,4 +129,41 @@ TEST_CASE("small: the angle handle is offered for every point class") {
         ++checked;
     }
     CHECK(checked > 10);
+}
+
+TEST_CASE("hide groups are the game's: read from game_profile.json, written when the list changes, not when one is switched on") {
+    ui::Services sv;
+    sv.keymapPresetPath = std::string(NATIVE_ASSETS_DIR) + "/keymaps/default.json";
+    ui::MainWindow window(sv);
+    std::vector<QString> errors;
+    window.setErrorHandler([&](const QString& m) { errors.push_back(m); });
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const std::filesystem::path root = dir.path().toStdString();
+    const std::filesystem::path file = root / "game_profile.json";
+    const auto write = [&](const std::string& text) { std::ofstream(file, std::ios::binary | std::ios::trunc) << text; };
+    const auto read = [&] {
+        std::ifstream in(file, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    };
+    write(R"({"pixelsPerMeter": 64, "hideGroups": ["trigger_*", "clip_*"]})");
+    window.setAssetsRoot(root.string());
+    const auto patterns = [&] { return tools::rulePatterns(window.hideState().rules); };
+    CHECK(patterns() == std::vector<std::string>{"trigger_*", "editor_playable_area", "clip_*"});   // the presets always stay
+
+    const std::string before = read();
+    auto rules = window.hideState().rules;
+    rules[0].enabled = true;
+    window.setHideRules(rules);
+    CHECK(read() == before);   // on / off is each developer's own
+
+    window.setHideRules(tools::addRule(window.hideState().rules, "func_detail"));
+    const nlohmann::json j = nlohmann::json::parse(read());
+    CHECK(j.value("pixelsPerMeter", 0) == 64);
+    CHECK(j.at("hideGroups") == nlohmann::json({"trigger_*", "editor_playable_area", "clip_*", "func_detail"}));
+
+    write("{ broken");
+    window.setHideRules(tools::addRule(window.hideState().rules, "func_other"));
+    CHECK(read() == "{ broken");   // never overwrite a file that does not load
+    CHECK(errors.size() == 1);
 }

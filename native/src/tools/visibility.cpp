@@ -88,6 +88,22 @@ std::vector<HideRule> restoreHideRules(const nlohmann::json& raw) {
     return rules;
 }
 
+std::vector<std::string> rulePatterns(const std::vector<HideRule>& rules) {
+    std::vector<std::string> out;
+    for (const HideRule& r : rules) out.push_back(normalizePattern(r.pattern));
+    return out;
+}
+
+std::vector<HideRule> rulesFromGroups(const std::vector<std::string>& groups, const std::vector<HideRule>& current) {
+    nlohmann::json raw = nlohmann::json::array();
+    for (const std::string& g : groups) {
+        const std::string p = normalizePattern(g);
+        const bool on = std::any_of(current.begin(), current.end(), [&](const HideRule& r) { return r.enabled && normalizePattern(r.pattern) == p; });
+        raw.push_back({{"pattern", g}, {"enabled", on}, {"custom", true}});
+    }
+    return restoreHideRules(raw);
+}
+
 nlohmann::json hideRulesToJson(const std::vector<HideRule>& rules) {
     nlohmann::json a = nlohmann::json::array();
     for (const HideRule& r : rules) a.push_back({{"pattern", r.pattern}, {"enabled", r.enabled}});
