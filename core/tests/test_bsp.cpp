@@ -571,9 +571,9 @@ TEST_CASE("bsp visibility: a view through narrow doorways in a row is not report
     d.entities.push_back(ent("w", "worldspawn", b));
 
     // lines through a random point of the first and of the last doorway, from the first room into the last one
-    auto misses = [&](int extendRounds, int& clear) {
+    auto misses = [&](int windowSegments, int& clear) {
         VisCase c;
-        compileVis(c, d, 3.0, {}, {}, [&](BspInput& in) { in.settings.visExtendRounds = extendRounds; in.settings.visPairSegments = 64; });  // few segments: the pair pass alone misses it
+        compileVis(c, d, 3.0, {}, {}, [&](BspInput& in) { in.settings.visWindowSegments = windowSegments; });
         BspInput in = inputFor(c.doc, c.solids);
         const OccluderMesh mesh = buildOccluders(in.surfaces, in.classes);
         const TriangleBvh bvh(mesh);
@@ -596,17 +596,17 @@ TEST_CASE("bsp visibility: a view through narrow doorways in a row is not report
         return bad;
     };
     int clearWithout = 0, clearWith = 0;
-    const int without = misses(0, clearWithout), with = misses(3, clearWith);
-    MESSAGE("clear lines " << clearWith << ", hidden by the table: " << without << " without the extension rounds, " << with << " with them");
+    const int without = misses(0, clearWithout), with = misses(BspSettings{}.visWindowSegments, clearWith);
+    MESSAGE("clear lines " << clearWith << ", hidden by the table: " << without << " without the search through the windows, " << with << " with them");
     CHECK(clearWith > 1000);  // the hall does have a view through all three doorways
-    CHECK(without > 0);       // ... and the pair pass alone misses it: if this fails, the hall no longer shows what the rounds are for (narrow the doorways)
+    CHECK(without > 0);       // ... and the pair pass alone misses it: if this fails, the hall no longer shows what the search is for (narrow the doorways)
     CHECK(with == 0);
 }
 
 TEST_CASE("bsp visibility: a hallway of many door holes, with the default settings, hides nothing that can be seen") {
     // The failure that started the rewrite of the checks: a long hall cut by five walls, each with a 0.7 m wide hole at a slightly different place, so only slivers of the
     // lines between the two ends go through every hole. Lines through the first and the last hole, eyes and targets anywhere in the end rooms, must be seen by the table
-    // made with the default settings (segments, extension rounds, lines of the narrow clusters).
+    // made with the default settings.
     int n = 0;
     constexpr int kWalls = 5;
     constexpr double kDoorWidth = 0.7, kDoorHeight = 3, kSpacing = 8.0, kLength = (kWalls + 1) * kSpacing;
@@ -645,8 +645,103 @@ TEST_CASE("bsp visibility: a hallway of many door holes, with the default settin
         }
         MESSAGE("cell " << cell << ": clear lines through all five holes " << clear << ", hidden by the table " << bad);
         CHECK(clear > 300);
-        // What is left (a few lines in a thousand) grazes the top of the last doorway by a few centimetres; before the longer sampling of the narrow clusters a thirtieth was hidden
-        CHECK(bad * 100 <= clear);
+        CHECK(bad == 0);
+    }
+}
+
+TEST_CASE("bsp visibility: a gap beside a wall does not show the room behind the wall") {
+    // The rays aimed through the gap end on the wall, whose face is the plane between two clusters: they must not be credited to the one behind it.
+    int n = 0;
+    std::vector<Brush> b = roomShell(24, 12, n);
+    // No round number, as the rounding is what this is about; and so thin that it gets no solid region of its own: the cluster behind its face is the next room.
+    constexpr double kWall = 12.37, kThick = 0.04;
+    b.push_back(Brush::makeBox("wall", {kWall, 0, 0}, {kWall + kThick, 4, 12}, "dev/wall"));  // from side to side
+    for (int i = 0; i < 5; ++i) {  // pillars a few centimetres from it, on both sides
+        const double z = 1 + 2.2 * i, gap = 0.02 + 0.03 * i;
+        b.push_back(Brush::makeBox("a" + std::to_string(i), {kWall - 0.5 - gap, 0, z}, {kWall - gap, 4, z + 0.6}, "dev/wall"));
+        b.push_back(Brush::makeBox("b" + std::to_string(i), {kWall + kThick + gap, 0, z}, {kWall + 0.6 + gap, 3, z + 0.4}, "dev/wall"));
+    }
+    Document d;
+    d.entities.push_back(ent("w", "worldspawn", b));
+    for (const double cell : {2.0, 3.0, 5.0}) {
+        CAPTURE(cell);
+        VisCase c;
+        compileVis(c, d, cell);
+        std::vector<int> left, right;
+        for (double x = 0.4; x < 23.8; x += 0.7)
+            for (double z = 0.4; z < 11.8; z += 0.7)
+                for (const double y : {0.4, 2.0, 3.6}) {
+                    if (c.solids->inside({x, y, z}) || std::fabs(x - kWall) < 0.1) continue;
+                    const int cl = clusterAt(c.view, {x, y, z});
+                    REQUIRE(cl >= 1);
+                    (x < kWall ? left : right).push_back(cl);
+                }
+        int leaks = 0;
+        for (int a : left) for (int o : right) if (a == o || sees(c.view, a, o)) ++leaks;
+        CHECK(leaks == 0);
+    }
+}
+
+TEST_CASE("bsp visibility: a wall too narrow to be a splitter still keeps the two sides of a cell apart") {
+    // A corridor 1.5 m wide and 2.2 m high, closed by a wall in the middle of a cell: the wall is narrower than visSplitMinWidth.
+    std::vector<Brush> b = {
+        Brush::makeBox("floor", {0, -0.5, 0}, {24, 0, 1.5}, "dev/wall"),   Brush::makeBox("ceiling", {0, 2.2, 0}, {24, 2.7, 1.5}, "dev/wall"),
+        Brush::makeBox("side0", {0, -0.5, -0.5}, {24, 2.7, 0}, "dev/wall"), Brush::makeBox("side1", {0, -0.5, 1.5}, {24, 2.7, 2}, "dev/wall"),
+        Brush::makeBox("end0", {-0.5, -0.5, -0.5}, {0, 2.7, 2}, "dev/wall"), Brush::makeBox("end1", {24, -0.5, -0.5}, {24.5, 2.7, 2}, "dev/wall"),
+        Brush::makeBox("middle", {12.4, 0, 0}, {12.6, 2.2, 1.5}, "dev/wall"), Brush::makeBox("crate", {7, 0, 0.3}, {7.6, 0.6, 0.9}, "dev/wall")};
+    Document d;
+    d.entities.push_back(ent("w", "worldspawn", b));
+    VisCase c;
+    compileVis(c, d, 5.0);
+    std::vector<int> left, right;
+    for (double x = 0.3; x < 23.8; x += 0.4)
+        for (const double y : {0.3, 1.1, 1.9})
+            for (const double z : {0.2, 0.75, 1.3}) {
+                if (c.solids->inside({x, y, z}) || std::fabs(x - 12.5) < 0.15) continue;
+                const int cl = clusterAt(c.view, {x, y, z});
+                REQUIRE(cl >= 1);
+                (x < 12.5 ? left : right).push_back(cl);
+            }
+    int leaks = 0;
+    for (int a : left) for (int o : right) if (a == o || sees(c.view, a, o)) ++leaks;
+    CHECK(leaks == 0);
+    for (int a : left) for (int o : left) CHECK((a == o || sees(c.view, a, o)));  // the crate, small and with air around it, separates nothing
+    CHECK(clusterAt(c.view, {6.5, 0.3, 0.75}) == clusterAt(c.view, {8.0, 0.3, 0.75}));  // and cuts no cell
+}
+
+TEST_CASE("bsp visibility: what is seen through a hole in a region that is almost all solid is not hidden") {
+    // Two rooms with 1.5 m of rock between them and a hole 4 by 6 cm through it: the cells inside the rock are solid but for the hole, and no face is wide enough to cut them.
+    int n = 0;
+    std::vector<Brush> b = roomShell(21.5, 12, n);
+    constexpr double x0 = 10, x1 = 11.5, y0 = 1.7, y1 = 1.74, z0 = 5.63, z1 = 5.69;
+    b.push_back(Brush::makeBox("rock0", {x0, 0, 0}, {x1, y0, 12}, "dev/wall"));
+    b.push_back(Brush::makeBox("rock1", {x0, y1, 0}, {x1, 4, 12}, "dev/wall"));
+    b.push_back(Brush::makeBox("rock2", {x0, y0, 0}, {x1, y1, z0}, "dev/wall"));
+    b.push_back(Brush::makeBox("rock3", {x0, y0, z1}, {x1, y1, 12}, "dev/wall"));
+    Document d;
+    d.entities.push_back(ent("w", "worldspawn", b));
+    for (const double cell : {2.0, 5.0}) {
+        CAPTURE(cell);
+        VisCase c;
+        compileVis(c, d, cell);
+        BspInput in = inputFor(c.doc, c.solids);
+        const OccluderMesh mesh = buildOccluders(in.surfaces, in.classes);
+        const TriangleBvh bvh(mesh);
+        std::mt19937 rng(3);
+        std::uniform_real_distribution<double> u(0, 1);
+        int clear = 0, bad = 0, unknown = 0;
+        for (int i = 0; i < 20000; ++i) {  // lines through both ends of the hole, from anywhere in one room to anywhere in the other
+            const Vec3 a{x0, y0 + (y1 - y0) * u(rng), z0 + (z1 - z0) * u(rng)}, e{x1, y0 + (y1 - y0) * u(rng), z0 + (z1 - z0) * u(rng)}, dir = (e - a) * (1.0 / (x1 - x0));
+            const Vec3 p = a - dir * (0.5 + 9 * u(rng)), q = e + dir * (0.5 + 9 * u(rng));
+            if (c.solids->inside(p) || c.solids->inside(q) || bvh.occluded(p, q - p, 1.0)) continue;
+            ++clear;
+            const int from = clusterAt(c.view, p), to = clusterAt(c.view, q);
+            if (clusterAt(c.view, (a + e) * 0.5) < 1) ++unknown;
+            if (from < 1 || to < 1 || (from != to && !sees(c.view, from, to))) ++bad;
+        }
+        CHECK(clear > 5000);
+        CHECK(bad * 1000 <= clear);  // at most lines that reach a centimetre or two into the corner of a cell
+        CHECK(unknown == 0);  // the hole itself belongs to a cluster
     }
 }
 
@@ -666,7 +761,7 @@ TEST_CASE("bsp visibility: the ray query path, the compute shader path and the C
     std::map<std::string, std::string> device;
     for (const char* dev : {"cpu", "rayquery", "compute"}) {
         VisCase c;
-        compileVis(c, d, 3.0, {}, {}, [&](BspInput& in) { in.settings.visDevice = dev; in.settings.visPairSegments = 32; });
+        compileVis(c, d, 3.0, {}, {}, [&](BspInput& in) { in.settings.visDevice = dev; in.settings.visPairSegments = 32; in.settings.visWindowSegments = 4096; });
         table[dev] = c.view.lump<uint8_t>(rbsp::kVisibility);
         device[dev] = c.out.stats.visDevice;
     }

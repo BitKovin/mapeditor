@@ -19,6 +19,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -193,8 +194,8 @@ struct AoPush {  // layout of `PC` in shaders/lightmap_ao.comp
 struct VisPush {  // layout of `PC` in shaders/vis.comp
     uint32_t mode, n, segments, rowBase, rowEnd, w32, rayCount, stride;
 };
-// Bindings of the visibility shader: 0 points, 1 clusters, 2 matrix, 3 tlas (ray query) or BVH nodes, 4 BVH triangles, 5 rays in, 6 rays out.
-constexpr uint32_t kVisBindings = 7;
+// Bindings of the visibility shader: 0 points, 1 clusters, 2 matrix, 3 tlas (ray query) or BVH nodes, 4 BVH triangles, 5 rays in, 6 rays out, 7 pairs, 8 lines.
+constexpr uint32_t kVisBindings = 9;
 
 // Bindings of the ambient occlusion shader: 0 pos, 1 nrm, 2 result, 3 tlas, 4 per triangle albedo record (raw ids), 5 transparency words.
 constexpr uint32_t kAoBindings = 6;
@@ -1619,9 +1620,9 @@ public:
     }
 
     // points, clusters, matrix, rays in, rays out (the others are the dummy); written before every use
-    void bind(const Buffer& pts, const Buffer& clu, const Buffer& mat, const Buffer& rin, const Buffer& rout) {
+    void bind(const Buffer& pts, const Buffer& clu, const Buffer& mat, const Buffer& rin, const Buffer& rout, const Buffer& list, const Buffer& lines) {
         Fns& f = ctx->f;
-        const Buffer* b[kVisBindings] = {&pts, &clu, &mat, rq ? &bDummy : &bNodes, &bTris, &rin, &rout};
+        const Buffer* b[kVisBindings] = {&pts, &clu, &mat, rq ? &bDummy : &bNodes, &bTris, &rin, &rout, &list, &lines};
         VkDescriptorBufferInfo infos[kVisBindings];
         VkWriteDescriptorSet w[kVisBindings];
         uint32_t nw = 0;
@@ -1654,11 +1655,27 @@ public:
         f.vkCmdDispatch(cmd, gx, gy, 1);
         VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
         mb.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-        mb.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
-        f.vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &mb, 0, nullptr, 0, nullptr);
+        mb.dstAccessMask = VK_ACCESS_HOST_READ_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;  // and by the next submission
+        f.vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &mb, 0, nullptr, 0, nullptr);
         check(f.vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
         submitAndWait();
     }
+
+    // How much work goes into one submission. Windows resets the display driver (the screen goes black) when one takes 2 s, and nobody knows beforehand how fast a
+    // device is: without ray tracing hardware the same work can take a hundred times as long. So it starts with very little, at most doubles from one submission
+    // to the next, and after a slow one it only creeps up again: the fast ones may have been a stretch of easy pairs.
+    struct Pace {
+        static constexpr double kTarget = 0.03;  // s
+        double units, ceiling = 1e300;           // work of the next submission
+        explicit Pace(double start) : units(start) {}
+        void took(double work, double sec) {
+            const double fits = work * kTarget / std::max(sec, 1e-4);
+            ceiling *= 1.1;
+            if (sec > kTarget) ceiling = std::min(ceiling, fits);
+            if (work > 0.5 * units) units = std::min(2 * units, fits);  // not the short one at the end of a list: it tells little about the speed
+            units = std::min(units, ceiling);
+        }
+    };
 
     bool pairs(const std::vector<float>& points, const std::vector<uint32_t>& first, const std::vector<uint32_t>& count, uint32_t segments, size_t words64,
                uint64_t* matrix) override {
@@ -1674,25 +1691,124 @@ public:
             uint32_t* cl = static_cast<uint32_t*>(bClu.mapped);
             for (uint32_t i = 0; i < n; ++i) { cl[i * 2] = first[i]; cl[i * 2 + 1] = count[i]; }
             std::memcpy(bMat.mapped, matrix, size_t(n) * words64 * 8);
-            bind(bPts, bClu, bMat, bDummy, bDummy);
+            bind(bPts, bClu, bMat, bDummy, bDummy, bDummy, bDummy);
             VisPush pc{};
             pc.mode = 0;
             pc.n = n;
             pc.segments = segments;
             pc.w32 = static_cast<uint32_t>(words64 * 2);
-            // bands of rows, each short enough for the driver's watchdog (about 0.2 s of work), resized by the time the last one took
-            double rows = std::max(8.0, 2.0e6 / n);
+            // bands of rows (whole groups of 8), each short enough for the driver's watchdog
+            Pace pace(double(n) * 8 * segments);
             for (uint32_t row = 1; row < n;) {
-                const uint32_t take = static_cast<uint32_t>(std::min<double>(std::max(8.0, rows), double(n - row)));
+                const double perRow = double(n) * segments;
+                const uint32_t take = std::min(static_cast<uint32_t>(std::clamp(pace.units / perRow, 8.0, 1.0e6)), n - row);
                 pc.rowBase = row;
                 pc.rowEnd = row + take;
                 const auto t0 = std::chrono::steady_clock::now();
                 dispatch(pc, (n + 7) / 8, (take + 7) / 8);
-                const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-                rows = std::clamp(rows * std::clamp(0.2 / std::max(sec, 1e-3), 0.5, 2.0), 8.0, 1.0e6);
+                pace.took(perRow * take, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
                 row += take;
             }
             std::memcpy(matrix, bMat.mapped, size_t(n) * words64 * 8);
+            return true;
+        } catch (const std::exception& e) {
+            err = e.what();
+            return false;
+        }
+    }
+
+    static constexpr uint32_t kWindowBlock = 512;  // kBlock in vis.comp
+    struct WindowSet {
+        Cleanup own;
+        Buffer points, triangles, clusters, matrix, list, found, lines;
+        uint32_t clusterCount = 0, listCapacity = 0;
+        size_t words64 = 0;
+        Pace pace{4096.0 * 8.0};       // jobs times segments
+        uint32_t slice = 8;            // segments of a job in one submission
+    };
+    std::unique_ptr<WindowSet> windows;
+
+    bool setWindows(const std::vector<float>& points, const std::vector<float>& triangles, const std::vector<uint32_t>& first, const std::vector<uint32_t>& count,
+                    size_t words64) override {
+        try {
+            windows = std::make_unique<WindowSet>();
+            WindowSet& w = *windows;
+            w.clusterCount = static_cast<uint32_t>(first.size());
+            w.words64 = words64;
+            auto mk = [&](VkDeviceSize size) { return allocBuffer(*ctx, w.own, std::max<VkDeviceSize>(size, 16), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MemKind::DeviceHost, false, true); };
+            w.points = mk(points.size() * 4);
+            w.triangles = mk(triangles.size() * 4);
+            w.clusters = mk(first.size() * 8);
+            w.matrix = mk(first.size() * words64 * 8);
+            std::memcpy(w.points.mapped, points.data(), points.size() * 4);
+            std::memcpy(w.triangles.mapped, triangles.data(), triangles.size() * 4);
+            uint32_t* cl = static_cast<uint32_t*>(w.clusters.mapped);
+            for (size_t i = 0; i < first.size(); ++i) { cl[i * 2] = first[i]; cl[i * 2 + 1] = count[i]; }
+            return true;
+        } catch (const std::exception& e) {
+            err = e.what();
+            return false;
+        }
+    }
+
+    bool throughWindows(const std::vector<uint32_t>& pairList, uint32_t segments, uint32_t seed, const uint64_t* matrix, std::vector<float>& found) override {
+        try {
+            if (!windows) throw std::runtime_error("no windows");
+            WindowSet& w = *windows;
+            const uint32_t total = static_cast<uint32_t>(pairList.size() / 2);
+            found.assign(total, -1e9f);
+            std::memcpy(w.matrix.mapped, matrix, size_t(w.clusterCount) * w.words64 * 8);
+            constexpr uint32_t kJobs = 1u << 20;  // per round of submissions
+            if (!w.listCapacity) {
+                w.list = allocBuffer(*ctx, w.own, VkDeviceSize(kJobs) * 8, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MemKind::DeviceHost, false, true);
+                w.found = allocBuffer(*ctx, w.own, VkDeviceSize(kJobs) * 4, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MemKind::HostCached, false, true);
+                w.lines = allocBuffer(*ctx, w.own, VkDeviceSize(kJobs) * 32, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MemKind::Device, false, false);
+                w.listCapacity = kJobs;
+            }
+            bind(w.points, w.clusters, w.matrix, w.triangles, w.found, w.list, w.lines);
+            VisPush pc{};
+            pc.mode = 2;
+            pc.w32 = static_cast<uint32_t>(w.words64 * 2);
+            const uint32_t blocks = (segments + kWindowBlock - 1) / kWindowBlock;
+            std::vector<uint32_t> live;  // the pairs of this part of the list that nothing was found for yet
+            for (uint32_t part = 0; part < total; part += kJobs) {
+                live.resize(std::min(kJobs, total - part));
+                std::iota(live.begin(), live.end(), part);
+                // A job is one block of segments of one pair. A long list goes through block after block, without the pairs that are done; a short one takes many
+                // blocks at once: they do not depend on each other, and thousands of segments one after the other take long however few pairs there are.
+                for (uint32_t done = 0; done < blocks && !live.empty();) {
+                    const uint32_t n = static_cast<uint32_t>(live.size());
+                    const uint32_t wide = std::clamp(static_cast<uint32_t>(std::clamp(w.pace.units / kWindowBlock, 8192.0, 1e6) / n), 1u, std::min(blocks - done, kJobs / n));
+                    uint32_t* list = static_cast<uint32_t*>(w.list.mapped);
+                    for (uint32_t i = 0; i < n; ++i) { list[i * 2] = pairList[size_t(live[i]) * 2]; list[i * 2 + 1] = pairList[size_t(live[i]) * 2 + 1]; }
+                    pc.n = n;
+                    pc.rayCount = seed + done * kWindowBlock;
+                    const uint32_t jobs = n * wide;
+                    for (pc.stride = 0; pc.stride < kWindowBlock; pc.stride += pc.segments) {
+                        // Fewer jobs than a device works on side by side do not take less time: then only fewer segments of each do.
+                        constexpr uint32_t kFew = 4096;
+                        pc.segments = std::min(w.slice, kWindowBlock - pc.stride);
+                        double slowest = 0;
+                        for (uint32_t base = 0; base < jobs;) {
+                            const uint32_t k = std::min(static_cast<uint32_t>(std::clamp(w.pace.units / pc.segments, double(kFew), 1.0e6)), jobs - base);
+                            pc.rowBase = base;
+                            pc.rowEnd = base + k;
+                            const auto t0 = std::chrono::steady_clock::now();
+                            dispatch(pc, 64, ((k + 511) / 512 + 7) / 8);
+                            const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+                            w.pace.took(double(k) * pc.segments, sec);
+                            if (k <= kFew) slowest = std::max(slowest, sec);
+                            base += k;
+                        }
+                        if (slowest > 0.5 * Pace::kTarget) w.slice = std::max(1u, w.slice / 2);
+                        else if (slowest < 0.125 * Pace::kTarget && w.pace.units >= 2.0 * kFew * w.slice) w.slice = std::min(kWindowBlock, w.slice * 2);
+                    }
+                    const float* out = static_cast<const float*>(w.found.mapped);
+                    for (uint32_t b = 0; b < wide; ++b) for (uint32_t i = 0; i < n; ++i) found[live[i]] = std::max(found[live[i]], out[size_t(b) * n + i]);
+                    std::erase_if(live, [&](uint32_t i) { return found[i] > 0; });
+                    done += wide;
+                }
+            }
             return true;
         } catch (const std::exception& e) {
             err = e.what();
@@ -1711,7 +1827,7 @@ public:
             const size_t chunk = std::min(count, kChunk);
             if (!chunk) return true;
             Buffer bIn = mk(chunk * 32, MemKind::DeviceHost), bOut = mk(chunk * 4, MemKind::HostCached);
-            bind(bDummy, bDummy, bDummy, bIn, bOut);
+            bind(bDummy, bDummy, bDummy, bIn, bOut, bDummy, bDummy);
             for (size_t base = 0; base < count; base += kChunk) {
                 const size_t k = std::min(kChunk, count - base);
                 std::memcpy(bIn.mapped, rays.data() + base * 8, k * 32);

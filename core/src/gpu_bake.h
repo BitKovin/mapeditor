@@ -139,6 +139,12 @@ public:
     // the bit (row a, bit b) of `matrix` (clusters x words64 words). Several submissions, each short enough for the driver's watchdog.
     virtual bool pairs(const std::vector<float>& points, const std::vector<uint32_t>& first, const std::vector<uint32_t>& count, uint32_t segments,
                        size_t words64, uint64_t* matrix) = 0;
+    // The windows of the clusters (mode 2 of vis.comp describes `points` and `triangles`; `first` / `count`: the triangles of each cluster), then as often as
+    // needed: segments between the windows of each pair of `pairList` (two clusters each). `segments` and `seed` are multiples of 512. `matrix` is symmetric and
+    // only read. `found`, one per pair: 1 for a clear segment, else minus the length in metres over which the best one was blocked.
+    virtual bool setWindows(const std::vector<float>& points, const std::vector<float>& triangles, const std::vector<uint32_t>& first, const std::vector<uint32_t>& count,
+                            size_t words64) = 0;
+    virtual bool throughWindows(const std::vector<uint32_t>& pairList, uint32_t segments, uint32_t seed, const uint64_t* matrix, std::vector<float>& found) = 0;
     // Closest hits: per ray 8 floats (origin, tmax, direction, 0); `t` gets the distance in units of |direction| or -1 for none.
     virtual bool closest(const std::vector<float>& rays, size_t count, std::vector<float>& t) = 0;
     virtual bool rayQuery() const = 0;

@@ -2,7 +2,7 @@
 // (clusters the table shows that no sample can see: what the culling gives away).
 //
 //   vis_check <assetsRoot> <map.map.json> [--sections file.json] [--clusters N] [--views V] [--targets P] [--seed S] [--list K]
-//             [--cell X Y Z] [--extend N] [--segments N] [--samples N] [--aperture M] [--dilate] [--device cpu|compute|rayquery] [--split-min M] [--dump file]
+//             [--cell X Y Z] [--windows N] [--segments N] [--samples N] [--aperture M] [--dilate] [--device cpu|compute|rayquery] [--split-min M] [--dump file]
 //
 // The map is exported without a bake (the real export path, so the table is the one the game gets). Then for N analysed clusters A (random, spread over the sections):
 //   truth(A)  = the clusters B for which a segment between one of V viewpoints inside A and one of P points inside B is clear (any-hit on the BVH of the faces that block
@@ -63,7 +63,7 @@ bool inside(const VisLeaf& l, const Vec3& p) {
 
 int main(int argc, char** argv) {
     if (argc < 3) {
-        std::cerr << "usage: vis_check <assetsRoot> <map.map.json> [--sections file.json] [--clusters N] [--views V] [--targets P] [--seed S] [--list K] [--cell X Y Z] [--extend N] "
+        std::cerr << "usage: vis_check <assetsRoot> <map.map.json> [--sections file.json] [--clusters N] [--views V] [--targets P] [--seed S] [--list K] [--cell X Y Z] [--windows N] "
                      "[--segments N] [--samples N] [--aperture M] [--dilate] [--device cpu|compute|rayquery] [--split-min M]\n";
         return 2;
     }
@@ -87,7 +87,7 @@ int main(int argc, char** argv) {
         else if (a == "--seed") seed = unsigned(std::atoi(next()));
         else if (a == "--list") listN = std::atoi(next());
         else if (a == "--cell") { const double x = std::atof(next()), y = std::atof(next()), z = std::atof(next()); req.settings.visCell = Vec3{x, y, z}; }
-        else if (a == "--extend") req.settings.visExtendRounds = std::atoi(next());
+        else if (a == "--windows") req.settings.visWindowSegments = std::atoi(next());
         else if (a == "--segments") req.settings.visPairSegments = std::atoi(next());
         else if (a == "--samples") req.settings.visSamplePool = std::atoi(next());
         else if (a == "--aperture") req.settings.visApertureMax = std::atof(next());
@@ -120,9 +120,9 @@ int main(int argc, char** argv) {
     std::filesystem::remove_all(req.assetsRoot / std::filesystem::path(req.outPath).replace_extension(""), ec);
     const VisResult& vis = *res.vis;
     const VisStats& vs = vis.stats;
-    std::printf("export %.1f s; visibility %.2f s (tree %.2f, pairs %.2f, aperture %.2f, extend %.2f) on %s; %d clusters, %zu leafs, cell %.2f x %.2f x %.2f, %zu pairs, %zu extended, %zu bytes\n",
-                std::chrono::duration<double>(Clock::now() - t0).count(), vs.seconds, vs.secondsTree, vs.secondsPairs, vs.secondsAperture, vs.secondsExtend, vs.device.c_str(), vis.clusters,
-                vis.leafs.size(), vs.cell.x, vs.cell.y, vs.cell.z, vs.pairs, vs.extendedPairs, vs.bytes);
+    std::printf("export %.1f s; visibility %.2f s (tree %.2f, pairs %.2f, aperture %.2f, windows %.2f) on %s; %d clusters, %zu leafs, cell %.2f x %.2f x %.2f, %zu pairs, %zu found through windows (%zu tested, %zu rounds, %zu segments at most), %zu regions rescued, %zu cut apart, %zu bytes\n",
+                std::chrono::duration<double>(Clock::now() - t0).count(), vs.seconds, vs.secondsTree, vs.secondsPairs, vs.secondsAperture, vs.secondsWindows, vs.device.c_str(), vis.clusters,
+                vis.leafs.size(), vs.cell.x, vs.cell.y, vs.cell.z, vs.pairs, vs.windowPairs, vs.windowTested, vs.windowRounds, vs.windowSegments, vs.rescued, vs.separated, vs.bytes);
     for (const std::string& w : vis.warnings) std::printf("  warning: %s\n", w.c_str());
     if (!dumpFile.empty()) {
         std::ofstream out(dumpFile, std::ios::binary);
@@ -153,12 +153,9 @@ int main(int argc, char** argv) {
     const OccluderMesh mesh = buildOccluders(blockers, cls);
     const TriangleBvh bvh(mesh);
     const std::shared_ptr<SolidSet> solids = scene.lightSolids();
-    auto clear = [&](const Vec3& p, const Vec3& q) {
+    auto clear = [&](const Vec3& p, const Vec3& q) {  // the whole way: with its ends cut off a segment between two points close to a wall would look through it
         const Vec3 d = q - p;
-        const double len = d.length();
-        if (len < 1e-6) return true;
-        const double e = std::min(0.002 / len, 0.25);
-        return !bvh.occluded(p + d * e, d * (1 - 2 * e), 1.0);
+        return d.length() < 1e-6 || !bvh.occluded(p, d, 1.0);
     };
 
     // ---- sections

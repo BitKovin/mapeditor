@@ -24,9 +24,9 @@ struct VisSettings {
     int maxSplitsPerCell = 16;
     bool dilate = false;                      // a cluster also gets the view of the clusters it opens into (one ring, never through a wall)
     int samplePool = 32;                      // sample points per cluster
-    int pairSegments = 512;                   // segments traced per cluster pair
+    int pairSegments = 64;                    // random segments per cluster pair: they find the wide views, the windows the rest
+    int windowSegments = 32768;               // at most so many segments through the windows of a pair that may see each other (0 = off); fewer on a big level without ray tracing hardware
     double apertureMax = 0.5;                 // m: openings up to this wide get rays aimed through them (0 = off)
-    int extendRounds = 3;                     // rounds of rays that run on past the clusters a cluster already sees (what a doorway shows beyond it; 0 = off)
     VisDevice device = VisDevice::Auto;
     size_t selfCheck = 0;                     // random segments to check the result with afterwards (the environment variable MAPEDITOR_VIS_CHECK overrides)
     size_t gpuMinPairs = 200000;              // Auto: cluster pairs below this are traced on the CPU (starting a GPU costs more)
@@ -66,8 +66,9 @@ struct VisNode {
 struct VisStats {
     size_t checked = 0, misses = 0;                         // the self check: random segments tried / the ones between clusters that do not see each other
     size_t cells = 0, splitPlanes = 0, regions = 0, solidRegions = 0, apertures = 0, apertureLines = 0, pairs = 0, adjacent = 0, bytes = 0;
-    size_t narrowRegions = 0, extendRays = 0, extendedPairs = 0;   // regions that are mostly solid (a doorway's slab) / rays of the extension pass / cluster pairs it added
-    Vec3 cell; double seconds = 0, secondsTree = 0, secondsPairs = 0, secondsAperture = 0, secondsExtend = 0, secondsDilate = 0;
+    size_t rescued = 0, separated = 0;                      // regions whose only free points were found at the faces inside them / cut because their air was in several parts
+    size_t windowSegments = 0, windowRounds = 0, windowTested = 0, windowPairs = 0;  // the search through the windows: segments per pair at most, rounds, pairs looked at, pairs it added
+    Vec3 cell; double seconds = 0, secondsTree = 0, secondsPairs = 0, secondsAperture = 0, secondsWindows = 0, secondsDilate = 0;
     std::string device;
 };
 

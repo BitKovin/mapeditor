@@ -1,8 +1,8 @@
 # Visibility rewrite (BSP export PVS) — implementation spec
 
-Status: **approved design, not started** (decided with the user 2026-10-29). This file is the complete brief for the implementer. Read all of it
-before writing code. When the work is done, fold the final description into DESIGN.md §12 ("Visibility: …" paragraph, currently at about line 1040)
-and NEXT_STEPS.md (the "Visibility:" line, about line 401), then delete this file or mark it historical.
+Status: **implemented** (core/src/bsp_vis.cpp; the design was decided with the user 2026-10-29). DESIGN.md §12 describes what the code does now. Sections 1-3 are the
+decisions and the engine contract and still hold; sections 4-9 are the plan as it was written; sections 10-12 are what was measured and changed since. Where they differ,
+the later section is right: section 12 replaces 4.7 (pairs), the marking of 4.8, and the settings `visPairSegments` / `visExtendRounds`.
 
 Scope: replace the visibility part of `compileBsp` (core/src/bsp_compile.cpp, section "cells (the leafs of an axis aligned tree) and sampled
 visibility", about lines 1216-1469, plus the leaf-surface assignment and the visibility lump writer about 1656-1666). **The game engine
@@ -319,7 +319,7 @@ Tools: `vis_check` (core/bench/vis_check.cpp, target `vis_check`) exports a map 
 segment between 16 viewpoints inside A and 32 points inside B; pairs the table shows and the sampling did not confirm are retried with 8x the points). It also reads the
 exported file back and measures what the engine draws from A (surfaces of the leaves of the visible clusters, by surface, area and triangle) against what is seen (sample
 points on the triangles). `core/tools/gen_vis_testmap.py` writes the test map (`python gen_vis_testmap.py <assets> maps/vis_test.map.json`, 8 sections of rising difficulty:
-hallway of door holes, enfilade of offset doors, rooms, maze, angled walls, open plaza, floors, hall). Use `--cell`, `--segments`, `--extend`, `--dilate` to compare settings.
+hallway of door holes, enfilade of offset doors, rooms, maze, angled walls, open plaza, floors, hall). Use `--cell`, `--segments`, `--windows`, `--dilate` to compare settings.
 
 | | before | now (`_vis_segments` 512, phase 2 lines per target up to 512) |
 |---|---|---|
@@ -360,3 +360,43 @@ Every step below leaves the result bit for bit as it was; `vis_check --dump file
 - Lines (`LineMarker`): signature of the set of clusters without sorting, whole words of the table instead of bits, only the half above the diagonal; `symmetrize` works in
   blocks of 64 x 64 on all cores.
 - The GPU session is created while the CPU builds the tree.
+
+## 12. Wrongly hidden and wrongly shown pairs (2026-12-22)
+
+Measured with a stronger reference than `vis_check` has: 64 random rows, up to 65,536 segments per pair (random first, then varied around the best ones), points of both
+clusters taken anywhere in their air, segments not shortened.
+
+| pairs that see each other but were hidden | before | now, ray query | now, compute shader (smaller search) |
+|---|---|---|---|
+| dungeon | 2.04 % | 0.053 % | 0.51 % |
+| lvl2 | 0.76 % | 0.006 % | 0.18 % |
+
+night 0 %, aitest 0.005 %, test map 0.075 % (ray query). What is left are ways of mostly under 1 cm and grazing views: a clear segment proves a view, nothing proves that
+there is none.
+
+**Causes, wrongly hidden**
+1. Views through a slit or several openings in a row: one random segment in 10^3 to 10^6 gets through, 512 are not enough. All links were there: whenever A sees B along a line,
+   the neighbour of A on that line sees B and A sees the neighbour of B.
+2. Regions that are nearly all solid with a small hole: no sample point fell into the hole, the region became cluster -1 and nothing was seen through it.
+
+**Causes, wrongly shown**
+1. The aperture lines were marked up to the point where they hit a wall. Walls lie on cluster planes, so rounding gave the line to the cluster behind the wall too: about 38,000
+   pairs on dungeon (1.4 % of the shown ones), 8,000 on lvl2. They now stop 2 mm short.
+2. Segments were shortened by 2 mm at each end. Two points close to the two sides of a wall looked through it. Now they are not (few pairs, but true holes in a wall).
+3. Regions with air on both sides of a wall that is too narrow to be a splitter see what both sides see: 168 clusters on dungeon had more than 10 % of their air cut off from the
+   rest, 133 on lvl2. `separate` cuts them by the plane of a face between the parts (at most 4 cuts per region): 16-20 and 51-99 are left (the count depends on the sampling).
+   It costs 6-8 % more clusters.
+
+**The window pass** (`buildWindows`, `windowPass`, `throughWindows`; mode 2 of vis.comp) replaces the extension rounds. A window is a part of a cluster's boundary with air on both
+sides. For a hidden pair (A, B) only the windows of A count whose neighbour sees B and that part of B lies beyond, and the same for B; no such window on either side = the pair
+is really hidden, without a segment. Else 256 segments go from window to window at random and the one that is blocked over the shortest length is varied 256 times; the best line
+is kept from block to block. All pairs get 1/16 of the segments, the ones that came within 2 m of a view 1/4, within 0.5 m all of them. A new view makes its neighbours
+worth looking at, so rounds follow until nothing is added.
+
+**Speed.** ray query: dungeon 3.7 s, lvl2 3.6 s (was 1.9), night 6.5 s (was 3.2), test map 2.6 s. Compute shader: lvl2 19 s (was 23), dungeon 19 s, with a budget for the first round so that
+a level without ray tracing hardware does not take minutes. aitest on the CPU 5.3 s (was 1.1), automatic device 0.4 s. The compute path was measured on the same RTX 4070 Ti, not
+on a card without ray tracing.
+
+**GPU work in short pieces.** A first batch whose size was guessed ran into the 2 s limit of Windows on the compute path and reset the display driver twice during this work.
+`Pace` (gpu_bake.cpp) starts with a tiny piece, at most doubles it, and aims at 0.03 s; the jobs of mode 2 keep their state in a buffer so that they can be split anywhere.
+Longest piece measured: 0.06 s (ray query), 0.11 s (compute). Do not go around it.

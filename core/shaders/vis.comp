@@ -1,6 +1,6 @@
 #version 460
-// Baked visibility (src/bsp_vis.cpp, VISIBILITY_REWRITE.md): segments between the sample points of cluster pairs (mode 0) and closest hits along rays
-// (mode 1). Compiled twice: with RAY_QUERY the occluders are a hardware acceleration structure, without it a bounding volume hierarchy in storage buffers
+// Baked visibility (src/bsp_vis.cpp, VISIBILITY_REWRITE.md): segments between the sample points of cluster pairs (mode 0), closest hits along rays (mode 1)
+// and segments through the windows of cluster pairs (mode 2). Compiled twice: with RAY_QUERY the occluders are a hardware acceleration structure, without it a bounding volume hierarchy in storage buffers
 // (the same one TriangleBvh traverses on the CPU). MUST stay equivalent to the CPU passes of bsp_vis.cpp; tests compare them.
 #ifdef RAY_QUERY
 #extension GL_EXT_ray_query : require
@@ -20,8 +20,12 @@ layout(std430, set = 0, binding = 4) readonly buffer Tris { float tris[]; };    
 layout(std430, set = 0, binding = 5) readonly buffer RaysIn { vec4 rin[]; };           // mode 1: per ray (origin, tmax) and (direction, 0)
 layout(std430, set = 0, binding = 6) writeonly buffer RaysOut { float rout[]; };       // mode 1: the closest hit t (units of |direction|) or -1
 
+layout(std430, set = 0, binding = 7) readonly buffer PairList { uvec2 pairList[]; };   // mode 2: the pairs to look at
+struct Line { uint wp, wq; vec2 p, q; float blocked, pad; };                           // the windows of a line and where it goes through them
+layout(std430, set = 0, binding = 8) buffer Lines { Line lines[]; };                   // mode 2: the best line of a job, from one submission to the next
+
 layout(push_constant) uniform PC {
-    uint mode;      // 0 pairs, 1 closest hits
+    uint mode;      // 0 pairs, 1 closest hits, 2 pairs through their windows
     uint n;         // clusters
     uint segments;  // segments per pair
     uint rowBase;   // mode 0: first row (cluster a) of this dispatch
@@ -50,14 +54,14 @@ float trace(vec3 o, vec3 d, float tmax, bool anyHit) {
     return rayQueryGetIntersectionTEXT(rq, true);
 }
 #else
-uint hitTri = 0u;  // the triangle an anyHit trace stopped at
+uint hitTri = 0u;  // the triangle a trace stopped at
 
-bool boxHit(vec3 mn, vec3 mx, vec3 o, vec3 inv, float tmax) {
-    vec3 t0 = (mn - o) * inv, t1 = (mx - o) * inv;
+// Where the ray enters a node, or -1 when it misses it.
+float enter(uint node, vec3 o, vec3 inv, float tmax) {
+    vec3 t0 = (nodes[node * 2u].xyz - o) * inv, t1 = (nodes[node * 2u + 1u].xyz - o) * inv;
     vec3 lo = min(t0, t1), hi = max(t0, t1);
     float a = max(max(lo.x, lo.y), max(lo.z, 0.0));
-    float b = min(min(hi.x, hi.y), min(hi.z, tmax));
-    return a <= b;
+    return a <= min(min(hi.x, hi.y), min(hi.z, tmax)) ? a : -1.0;
 }
 
 float trace(vec3 o, vec3 d, float tmax, bool anyHit) {
@@ -65,17 +69,20 @@ float trace(vec3 o, vec3 d, float tmax, bool anyHit) {
     vec3 inv = 1.0 / dd;
     float best = tmax;
     bool found = false;
-    uint stack[64];
-    uint sp = 0u;
-    stack[sp++] = 0u;
+    uint stack[64], sp = 0u;
+    float at[64];  // where the ray enters the nodes of the stack
+    if (enter(0u, o, inv, best) >= 0.0) { stack[0] = 0u; at[0] = 0.0; sp = 1u; }
     while (sp > 0u) {
-        uint ni = stack[--sp];
-        vec4 a = nodes[ni * 2u], b = nodes[ni * 2u + 1u];
-        if (!boxHit(a.xyz, b.xyz, o, inv, best)) continue;
-        uint left = floatBitsToUint(a.w), count = floatBitsToUint(b.w);
-        if (count == 0u) {
-            stack[sp++] = left + 1u;
-            stack[sp++] = left;
+        --sp;
+        if (at[sp] > best) continue;
+        uint ni = stack[sp];
+        uint left = floatBitsToUint(nodes[ni * 2u].w), count = floatBitsToUint(nodes[ni * 2u + 1u].w);
+        if (count == 0u) {  // the nearer child first: what it holds hides most of the other one
+            float l = enter(left, o, inv, best), r = enter(left + 1u, o, inv, best);
+            bool leftFirst = l <= r;
+            float nearAt = leftFirst ? l : r, farAt = leftFirst ? r : l;
+            if (farAt >= 0.0) { stack[sp] = leftFirst ? left + 1u : left; at[sp++] = farAt; }
+            if (nearAt >= 0.0) { stack[sp] = leftFirst ? left : left + 1u; at[sp++] = nearAt; }
             continue;
         }
         for (uint k = 0u; k < count; ++k) {
@@ -95,7 +102,8 @@ float trace(vec3 o, vec3 d, float tmax, bool anyHit) {
             if (v < 0.0 || u + v > 1.0) continue;
             float th = dot(e2, q) * invDet;
             if (th >= 0.0 && th <= best) {
-                if (anyHit) { hitTri = left + k; return 0.0; }
+                hitTri = left + k;
+                if (anyHit) return 0.0;
                 best = th;
                 found = true;
             }
@@ -129,6 +137,7 @@ Blocker blockerOf(uint tri) {
     return b;
 }
 
+float blockedAt = 0.0;  // where the last segment that blocks() was true for goes through the triangle (0 to 1)
 bool blocks(Blocker b, vec3 o, vec3 d, float len) {
     vec3 r = o - b.v0;
     float da = dot(b.n, r), db = da + dot(b.n, d);
@@ -137,7 +146,8 @@ bool blocks(Blocker b, vec3 o, vec3 d, float len) {
     float err = 1e-5 + 1e-6 * (max(s.x, max(s.y, s.z)) + len) + b.slack * (abs(r.x) + abs(r.y) + abs(r.z) + len);
     float A = abs(da), B = abs(db), near = 0.001 + 4.0 * err;
     if (min(A, B) < near) return false;
-    r += d * (A / (A + B));
+    blockedAt = A / (A + B);
+    r += d * blockedAt;
     float edge = near + 4.0 * err * len / (A + B);
     return dot(b.m0, r) > edge && dot(b.m1, r - b.e1) > edge && dot(b.m2, r) > edge;
 }
@@ -149,6 +159,39 @@ uint modulo(uint h, uint n, uint inv) {
     uint r = inv == 0u ? 0u : h - hi * n;
     return min(r, r - n);  // hi may be one too small
 }
+// ---- mode 2: segments between the open windows of two clusters (the parts of their boundaries that nothing closes). A view from one to the other leaves the
+// first by a window whose neighbour has that view too, and comes into the second the same way: only those are looked at, and of those the ones that face the
+// other cluster. `clu`: the window triangles of each cluster; `rin`: those triangles, 4 vec4 each: (corner, open area) (edge 1, neighbour, 0 = outside)
+// (edge 2, first point) (step into the cluster, number of points); `pts`: the box of each cluster (centre, half size), then open points of the triangles.
+// MUST equal slotsOf() and throughWindows() in bsp_vis.cpp.
+const uint kSlots = 32u, kTurns = 16u, kBlock = 512u, kLook = 256u;
+bool useful(uint t, uint other, vec3 centre, vec3 halfSize) {
+    uint neighbour = floatBitsToUint(rin[t * 4u + 1u].w);
+    if (neighbour != 0u && (mat[neighbour * pc.w32 + (other >> 5u)] & (1u << (other & 31u))) == 0u) return false;
+    vec3 inward = rin[t * 4u + 3u].xyz / 0.001;
+    return dot(inward, centre - rin[t * 4u].xyz) - dot(abs(inward), halfSize) < -0.0005;  // part of the other cluster lies beyond the window
+}
+
+// Which triangles the next kBlock segments use at c: half of the slots go through all of them in turn, the others follow the open area.
+uint slotsOf(uint c, uint other, uint block, out uint slots[kSlots]) {
+    uvec2 r = clu[c];
+    vec3 centre = pts[other * 2u].xyz, halfSize = pts[other * 2u + 1u].xyz;
+    float total = 0.0;
+    uint n = 0u;
+    for (uint t = r.x; t < r.x + r.y; ++t)
+        if (useful(t, other, centre, halfSize)) { total += rin[t * 4u].w; ++n; }
+    if (n == 0u) return 0u;
+    uint turns = min(n, kTurns), start = n > kTurns ? (block * kTurns) % n : 0u, used = 0u, i = 0u;
+    float each = total / float(kSlots - turns), next = each * (float(hashBits(c, other, block) >> 8u) / 16777216.0), sum = 0.0;
+    for (uint t = r.x; t < r.x + r.y; ++t) {
+        if (!useful(t, other, centre, halfSize)) continue;
+        if ((i++ + n - start) % n < turns && used < kSlots) slots[used++] = t;
+        sum += rin[t * 4u].w;
+        while (next < sum && used < kSlots) { slots[used++] = t; next += each; }
+    }
+    return used;
+}
+
 uint inverse32(uint n) { return n < 2u ? 0u : 0xFFFFFFFFu / n + ((0xFFFFFFFFu % n) + 1u == n ? 1u : 0u); }
 
 void main() {
@@ -176,9 +219,6 @@ void main() {
             float len = length(d);
             bool clear = len < 1e-6;
             if (!clear) {
-                float e = min(0.002 / len, 0.25);
-                p += d * e;
-                d *= 1.0 - 2.0 * e;
 #ifdef RAY_QUERY
                 if (last.valid && blocks(last, p, d, len)) continue;
                 clear = trace(p, d, 1.0, true) < 0.0;
@@ -196,6 +236,76 @@ void main() {
                 return;
             }
         }
+    } else if (pc.mode == 2u) {
+        // A job is one block of segments of one of the n pairs, and takes as many submissions as it needs to keep each of them short (stride: how many of its
+        // segments are done). rayCount: where the numbers of the first block start.
+        uint i = pc.rowBase + gl_GlobalInvocationID.y * 512u + gl_GlobalInvocationID.x;
+        if (i >= pc.rowEnd) return;
+        Line best;
+        best.blocked = 1e9;  // from the first hit to the last, in m
+        if (pc.stride > 0u) {
+            best = lines[i];
+            if (best.blocked < 0.0) return;  // done
+        }
+        uint block = pc.rayCount / kBlock + i / pc.n, a = pairList[i % pc.n].x, b = pairList[i % pc.n].y;
+        uint sa[kSlots], sb[kSlots], na = slotsOf(a, b, block, sa), nb = slotsOf(b, a, block, sb);
+        if (na == 0u || nb == 0u) {
+            rout[i] = -1e9;
+            lines[i].blocked = -1.0;
+            return;
+        }
+#ifndef RAY_QUERY
+        Blocker first, last;  // the triangles the last line hit first and last: where both block another one, all of it between them is blocked
+        first.valid = last.valid = false;
+#endif
+        for (uint step = pc.stride; step < pc.stride + pc.segments; ++step) {
+            uint k = block * kBlock + step, h1 = hashBits(a, b, k), h2 = hashBits(b, a, k), h3 = hashBits(h1, h2, k), tp, tq;
+            vec2 u, v;
+            if (step < kLook || best.blocked > 1e8) {  // anywhere: from a point known to be open to any point of the other window
+                tp = sa[(h1 >> 24u) % na];
+                tq = sb[(h2 >> 24u) % nb];
+                if ((step & 1u) != 0u) { uint x = tp; tp = tq; tq = x; }
+                u = unpackUnorm2x16(floatBitsToUint(pts[floatBitsToUint(rin[tp * 4u + 2u].w) + (h1 & 0xFFFFFFu) % floatBitsToUint(rin[tp * 4u + 3u].w)].w));
+                v = unpackUnorm2x16(h3);
+                if (v.x + v.y > 1.0) v = 1.0 - v;
+            } else {  // near the best line: one end or both of them moved, by half a window to 1/256 of one
+                tp = best.wp;
+                tq = best.wq;
+                float reach = exp2(-1.0 - float((h3 >> 8u) & 7u));
+                uint ends = h3 & 3u;
+                u = best.p + (ends == 1u ? vec2(0.0) : (unpackUnorm2x16(h1) * 2.0 - 1.0) * reach);
+                v = best.q + (ends == 2u ? vec2(0.0) : (unpackUnorm2x16(h2) * 2.0 - 1.0) * reach);
+                if (min(min(u.x, u.y), min(v.x, v.y)) < 0.0 || max(u.x + u.y, v.x + v.y) > 1.0) continue;
+            }
+            vec3 p = rin[tp * 4u].xyz + rin[tp * 4u + 1u].xyz * u.x + rin[tp * 4u + 2u].xyz * u.y + rin[tp * 4u + 3u].xyz;
+            vec3 d = rin[tq * 4u].xyz + rin[tq * 4u + 1u].xyz * v.x + rin[tq * 4u + 2u].xyz * v.y + rin[tq * 4u + 3u].xyz - p;
+            float len = length(d);
+            if (len < 1e-6) continue;
+#ifndef RAY_QUERY  // a trace costs far more here
+            if (first.valid && last.valid && blocks(first, p, d, len)) {
+                float at = blockedAt;
+                if (blocks(last, p, d, len) && abs(blockedAt - at) * len >= best.blocked) continue;
+            }
+#endif
+            float fwd = trace(p, d, 1.0, false);
+            if (fwd < 0.0) {
+                rout[i] = 1.0;
+                lines[i].blocked = -1.0;
+                return;
+            }
+#ifndef RAY_QUERY
+            first = blockerOf(hitTri);
+#endif
+            float back = trace(p + d, -d, 1.0, false);
+#ifndef RAY_QUERY
+            last = blockerOf(hitTri);
+#endif
+            float blocked = max((1.0 - fwd - max(back, 0.0)) * len, 1e-6);  // never 0: only a clear line counts as one
+            if (blocked >= best.blocked || back * len < 0.01 || fwd * len < 0.01) continue;  // the latter: only the wall around the window
+            best = Line(tp, tq, u, v, blocked, 0.0);
+        }
+        rout[i] = -best.blocked;
+        if (pc.stride + pc.segments < kBlock) lines[i] = best;
     } else {
         uint i = gl_GlobalInvocationID.y * pc.stride + gl_GlobalInvocationID.x;
         if (i >= pc.rayCount) return;

@@ -304,7 +304,8 @@ TriangleBvh::Hit TriangleBvh::closestHit(const Vec3& o, const Vec3& d, double tm
     return best;
 }
 
-double TriangleBvh::closestDistance(const Vec3& o, const Vec3& d, double tmax) const {
+double TriangleBvh::closestDistance(const Vec3& o, const Vec3& d, double tmax, const float** triangle) const {
+    if (triangle) *triangle = nullptr;
     if (nodes_.empty()) return -1;
     if (!alphaWords_.empty()) return closestHit(o, d, tmax).t;
     const Vec3 invD{d.x != 0 ? 1.0 / d.x : std::numeric_limits<double>::infinity(), d.y != 0 ? 1.0 / d.y : std::numeric_limits<double>::infinity(),
@@ -319,7 +320,9 @@ double TriangleBvh::closestDistance(const Vec3& o, const Vec3& d, double tmax) c
         if (nd.count) {
             for (uint32_t i = 0; i < nd.count; ++i) {
                 const double t = hitTriangle(&tris_[(nd.left + i) * 9], o, d, best >= 0 ? best : tmax);
-                if (t >= 0) best = t;
+                if (t < 0) continue;
+                best = t;
+                if (triangle) *triangle = &tris_[(nd.left + i) * 9];
             }
         } else if (sp + 2 <= 64) {
             const Node &l = nodes_[nd.left], &r = nodes_[nd.left + 1];  // the one whose middle comes first along the ray is taken off the stack first
