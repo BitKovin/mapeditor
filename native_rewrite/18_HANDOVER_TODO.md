@@ -46,6 +46,9 @@ New behaviour to know about: every save keeps the previous file beside the map a
 
 ---
 
+Export process (2026-12-22): the editor exports in a hidden second process of itself (`mapeditor_native.exe --export-worker`, `native/src/exporting/export_worker.*`) with a memory
+limit, so running out of RAM, a crash of the graphics driver or a bug in the compile ends that process and shows an error; the editor goes on.
+
 ## 0. Rules for working in this repo
 
 - **Where things are.** Code `native/` (Qt 6 Widgets + Qt ADS docking, Vulkan renderer, `native/src/{app,doc,tools,scene,render,graph,ui,...}`),

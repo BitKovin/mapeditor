@@ -1460,7 +1460,7 @@ void RenderThread::loop() {
                 sl->marker(gpu::PclMarker::RenderSubmitStart);
             }
             const VkExtent2D extent = sc.extent();
-            const bool doCapture = w.capture != nullptr && sc.canCapture();
+            bool doCapture = w.capture != nullptr && sc.canCapture();
             vkResetCommandPool(device_.device(), f.pool, 0);
             if (v.timer) v.timer->begin(timerSlot);   // after the command buffer that used the slot's queries was reset
             VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
@@ -1610,7 +1610,7 @@ void RenderThread::loop() {
             VmaAllocation stagingAlloc = nullptr;
             VkBuffer staging = VK_NULL_HANDLE;
             void* mapped = nullptr;
-            if (doCapture) {
+            if (doCapture) {   // out of memory: the frame is shown, the capture is empty
                 const VkDeviceSize bytes = static_cast<VkDeviceSize>(extent.width) * extent.height * 4;
                 VkBufferCreateInfo bci{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
                 bci.size = bytes;
@@ -1619,8 +1619,10 @@ void RenderThread::loop() {
                 aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
                 aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
                 VmaAllocationInfo info{};
-                vmaCreateBuffer(device_.allocator(), &bci, &aci, &staging, &stagingAlloc, &info);
-                mapped = info.pMappedData;
+                if (vmaCreateBuffer(device_.allocator(), &bci, &aci, &staging, &stagingAlloc, &info) == VK_SUCCESS) mapped = info.pMappedData;
+                doCapture = mapped != nullptr;
+            }
+            if (doCapture) {
                 imageBarrier(f.cmd, image, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                              VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                              VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);

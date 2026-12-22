@@ -2,6 +2,9 @@
 // export can be cancelled. Headless (no window); the cancel case bakes on the GPU when there is one.
 #include <doctest.h>
 
+#include <QCoreApplication>
+#include <QtGlobal>
+
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -16,6 +19,7 @@
 
 #include "doc/io.h"
 #include "exporting/export_job.h"
+#include "exporting/export_worker.h"
 
 namespace fs = std::filesystem;
 using namespace native;
@@ -139,4 +143,85 @@ TEST_CASE("exporting: a running export can be cancelled" * doctest::test_suite("
     MESSAGE("cancelled " << result->cancelled << ", ok " << result->ok << ", error '" << result->error << "', last stage " << job.progress().stage);
     CHECK((result->cancelled || result->ok));   // a tiny map may finish before the cancel arrives
     if (result->cancelled) CHECK_FALSE(result->ok);
+}
+
+TEST_CASE("exporting: a worker process writes the same files, and its end of memory or crash is an error message, not the end of the editor") {
+    Cleanup cleanup;
+    const fs::path a = freshCopyOfAssets("native_export_worker_a"), b = freshCopyOfAssets("native_export_worker_b \xC3\xA9");
+    cleanup.dirs = {a, b};
+    const std::string map = "maps/demo_lit.map.json";
+    const fs::path self = QCoreApplication::applicationFilePath().toStdWString();
+    auto request = [&](const fs::path& root) {
+        const doc::LoadResult loaded = doc::loadDocumentFile(root / map, map);
+        REQUIRE(loaded.version);
+        exporting::ExportOptions o;
+        o.assetsRoot = root;
+        o.outPath = "maps/worker_out.bsp";
+        o.bake = false;
+        return exporting::makeExportRequest(*loaded.version, o);
+    };
+    const core::ExportRequest here = request(a), there = request(b);
+    const core::ExportResult ref = core::exporterFor(here.format).run(here, {}, {});
+    REQUIRE(ref.ok);
+
+    // through the job, as the editor does it
+    struct Exe {
+        explicit Exe(const fs::path& p) { exporting::setWorkerExe(p); }
+        ~Exe() { exporting::setWorkerExe({}); }
+    };
+    {
+        Exe exe(self);
+        exporting::ExportJob job;
+        REQUIRE(job.start(there));
+        REQUIRE(job.wait(120000));
+        const auto r = job.take();
+        REQUIRE(r);
+        INFO(r->error);
+        REQUIRE(r->ok);
+        CHECK(job.progress().stage != "starting");
+        CHECK(r->bspPath == ref.bspPath);
+        CHECK(r->warnings == ref.warnings);
+        CHECK(r->stats.surfaces == ref.stats.surfaces);
+        CHECK(r->stats.brushes == ref.stats.brushes);
+    }
+    const std::string good = bytesOf(b / "maps/worker_out.bsp");
+    REQUIRE_FALSE(good.empty());
+    CHECK((good == bytesOf(a / "maps/worker_out.bsp")));
+
+    // no memory: at the start and in the middle of the work
+    for (const uint64_t mb : {16, 40, 80}) {
+        const core::ExportResult r = exporting::runInWorker(self, there, {}, {}, mb * 1024 * 1024);
+        MESSAGE(mb << " MB: ok " << r.ok << ", '" << r.error << "'");
+        CHECK((r.ok || !r.error.empty()));
+        if (mb == 16) CHECK_FALSE(r.ok);
+    }
+    // a crash
+    struct Env {
+        explicit Env(const char* v) { qputenv("NATIVE_TEST_WORKER_DIES", v); }
+        ~Env() { qunsetenv("NATIVE_TEST_WORKER_DIES"); }
+    };
+    {
+        Env env("stack");
+        const core::ExportResult r = exporting::runInWorker(self, there, {}, {});
+        CHECK_FALSE(r.ok);
+        CHECK(r.error.find("stack") != std::string::npos);
+    }
+    {
+        Env env("driver");
+        const core::ExportResult r = exporting::runInWorker(self, there, {}, {});
+        CHECK_FALSE(r.ok);
+        CHECK(r.error.find("0xC0000005") != std::string::npos);
+    }
+    CHECK((bytesOf(b / "maps/worker_out.bsp") == good));   // what was exported before is untouched
+
+    // cancelled from the start, and a worker that cannot be started
+    const core::ExportResult stopped = exporting::runInWorker(self, there, {}, [] { return true; });
+    CHECK((stopped.cancelled || stopped.ok));
+    const core::ExportResult none = exporting::runInWorker(b / "no_such.exe", there, {}, {});
+    CHECK_FALSE(none.ok);
+    CHECK(none.error.find("no_such.exe") != std::string::npos);
+
+    const uint64_t gb = 1024ull * 1024 * 1024;
+    CHECK(exporting::workerMemoryLimit(2 * gb) < 2 * gb);
+    CHECK(exporting::workerMemoryLimit(64 * gb) == 61 * gb);
 }

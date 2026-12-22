@@ -22,6 +22,7 @@
 #include "base/jobs.h"
 #include "base/log.h"
 #include "base/trace.h"
+#include "exporting/export_worker_main.h"
 #include "gpu/device.h"
 #include "render/viewport_settings.h"
 #include "render/render_thread.h"
@@ -31,10 +32,13 @@
 #include "ui/theme.h"
 
 int main(int argc, char** argv) {
+    int workerExit = 0;
+    if (native::exporting::exportWorkerMain(argc, argv, workerExit)) return workerExit;   // an export of another editor: no window, no Qt
     QApplication::setOrganizationName(QStringLiteral("MapEditor"));
     QApplication::setApplicationName(QStringLiteral("MapEditorNative"));
     QApplication qtApp(argc, argv);
 
+    native::exporting::setWorkerExe(QCoreApplication::applicationFilePath().toStdWString());
     std::vector<std::string> args;
     const QStringList qargs = QCoreApplication::arguments();
     for (int i = 1; i < qargs.size(); ++i) args.push_back(qargs[i].toStdString());

@@ -142,9 +142,13 @@ TextureTable::TextureTable(gpu::Device& device) : device_(device) {
     aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
     aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
     VmaAllocationInfo info{};
-    vmaCreateBuffer(device_.allocator(), &bci, &aci, &metaBuffer_, &metaAllocation_, &info);
+    if (vmaCreateBuffer(device_.allocator(), &bci, &aci, &metaBuffer_, &metaAllocation_, &info) != VK_SUCCESS || !info.pMappedData) {
+        base::logError("textures: not enough memory for the texture table");
+        set_ = VK_NULL_HANDLE;   // valid() is false: the pool still owns the set
+        return;
+    }
     meta_ = static_cast<float*>(info.pMappedData);
-    if (meta_) std::memset(meta_, 0, sizeof(float) * 4 * (kMax + 3 * kEntityLightMax));
+    std::memset(meta_, 0, sizeof(float) * 4 * (kMax + 3 * kEntityLightMax));
     VkDescriptorBufferInfo mbi{metaBuffer_, 0, VK_WHOLE_SIZE};
     VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
     w.dstSet = set_;
@@ -241,7 +245,10 @@ void TextureTable::makePlaceholder() {
     aci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
     aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
     VmaAllocationInfo info{};
-    vmaCreateBuffer(device_.allocator(), &bci, &aci, &staging, &sa, &info);
+    if (vmaCreateBuffer(device_.allocator(), &bci, &aci, &staging, &sa, &info) != VK_SUCCESS || !info.pMappedData) {
+        if (staging) vmaDestroyBuffer(device_.allocator(), staging, sa);
+        return;
+    }
     std::memcpy(info.pMappedData, px.data(), px.size());
     vmaFlushAllocation(device_.allocator(), sa, 0, VK_WHOLE_SIZE);
     oneTimeSubmit(device_, [&](VkCommandBuffer cmd) {

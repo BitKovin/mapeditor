@@ -7,6 +7,7 @@
 #include <core/profile.h>
 
 #include "doc/io.h"
+#include "exporting/export_worker.h"
 
 namespace native::exporting {
 
@@ -53,14 +54,13 @@ bool ExportJob::start(core::ExportRequest request) {
     thread_ = std::thread([this, request = std::move(request)] {
         auto result = std::make_shared<core::ExportResult>();
         try {
-            const core::Exporter& exporter = core::exporterFor(request.format);
-            *result = exporter.run(
-                request,
-                [this](const std::string& stage, double f) {
-                    std::lock_guard<std::mutex> lock(m_);
-                    progress_ = {stage, f};
-                },
-                [this] { return cancel_.load(); });
+            const auto progress = [this](const std::string& stage, double f) {
+                std::lock_guard<std::mutex> lock(m_);
+                progress_ = {stage, f};
+            };
+            const auto cancelled = [this] { return cancel_.load(); };
+            const std::filesystem::path exe = workerExe();   // the editor: a compile that runs out of memory takes its own process down, not this one
+            *result = exe.empty() ? core::exporterFor(request.format).run(request, progress, cancelled) : runInWorker(exe, request, progress, cancelled);
         } catch (const std::exception& e) {
             result->ok = false;
             result->error = e.what();
