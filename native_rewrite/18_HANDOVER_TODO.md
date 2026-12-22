@@ -11,6 +11,39 @@ be missing is **terrain** (dropped for good, 2026-12-19).
 
 ---
 
+## Status, 2026-12-22 (read this before the lists below)
+
+The lists below are kept as written; this section says what is left of them. Commits are `native: <ID> …`, rows in `08_MILESTONES.md` M16.
+Last test run (the filter of §0 plus `*test_mesh_*,*test_camera*,*test_modules*,*test_scene*,*test_picking*,*test_input*,*test_level*,*test_automation*`): 906/906 passed.
+
+**Done:** GB.1, PG.1, BR.1–6, BR.8, PG.2–9, PG.11–16, the [S] list, PG.T (all slices but one, below), DX.3, 5, 7, 9–12, 15b, 18b, and most of §5 (EX.1–EX.21).
+
+**Nothing pointer-driven or visual was tried in a real window** (the tests are offscreen). Walk through it in the running editor: all the drags and overlays of
+BR / PG / EX, walk mode, sound preview, screenshot, export selection, entity links window.
+
+**Done in code but not confirmed:**
+- GB.2: the three candidate causes are fixed; no false error was ever reproduced (the owner's error text is still wanted).
+- GB.3: the window change that destroys the native handle is removed; not reproduced, needs a visible window.
+- PG.1: not measured on lvl2 in the running editor; the rigid-move fast path (option 3) was not built.
+
+**Not done, needs the owner:**
+- DX.0, DX.4 (renderer), DX.8e (engine question), DX.18c (Core document format), PG.10, PG.17 (renderer).
+- D3 grid keys; BR.1's tinted highlight without depth test (renderer); extruding inwards as a subtractive brush (BR.3 / BR.5).
+- Map notes pinned in the level (needs an entity class or a document key).
+- §7: the engine repo's 5 uncommitted, uncompiled edits, converting the door maps, checking the `demo_lit` door direction, and the `misc_model` tag fix in `core/assets/entities.ent`.
+
+**Not built, with the reason:**
+- IES / light functions, play from the camera position: need engine or game support.
+- Navmesh preview: the editor has no navmesh data.
+- Blockout materials: need textures under `core/assets`.
+- Cordon region: only *File > Export selection* exists.
+- Model browser thumbnails: the asset picker lists models but draws no preview.
+- PG.T sky slice: the sky face lookup lives in `shaders/mesh.frag`; testing it needs a GPU pixel test.
+
+New behaviour to know about: every save keeps the previous file beside the map as `<name>.bak`.
+
+---
+
 ## 0. Rules for working in this repo
 
 - **Where things are.** Code `native/` (Qt 6 Widgets + Qt ADS docking, Vulkan renderer, `native/src/{app,doc,tools,scene,render,graph,ui,...}`),
