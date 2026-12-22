@@ -65,6 +65,7 @@ private:
         nlohmann::json params;
         std::string trigger;        // "btn:2" or "key:W"
         std::string context;        // pushed hold context ("" when none)
+        double x = 0, y = 0;        // where the pointer was last seen during a mouse hold: a release we make up ourselves happens there
     };
     const ActionDef* usable(const std::string& id, const nlohmann::json& params, const ActionEnv& env) const;
     bool available(const ActionDef& def) const;

@@ -56,6 +56,8 @@ void Router::startHold(const ActionDef& def, const Binding& b, ActionEnv& env, c
     h.params = b.params.is_null() ? def.params : b.params;
     h.trigger = triggerOf(e);
     h.context = def.holdContext;
+    h.x = e.x;
+    h.y = e.y;
     // A key held again (a second binding on the same key) replaces the old hold instead of stacking.
     for (size_t i = holds_.size(); i-- > 0;)
         if (holds_[i].trigger == h.trigger && holds_[i].def == &def) endHold(i, env, e);
@@ -97,6 +99,8 @@ bool Router::release(const std::string& trigger, ActionEnv& env, int64_t timeMs)
     e.timeMs = timeMs;
     for (size_t i = holds_.size(); i-- > 0;) {
         if (i >= holds_.size() || holds_[i].trigger != trigger) continue;
+        e.x = holds_[i].x;
+        e.y = holds_[i].y;
         endHold(i, env, e);
         any = true;
     }
@@ -107,7 +111,11 @@ void Router::cancelAll(ActionEnv& env, int64_t timeMs) {
     InputEvent e;
     e.type = InputEvent::Type::KeyRelease;
     e.timeMs = timeMs;
-    while (!holds_.empty()) endHold(holds_.size() - 1, env, e);
+    while (!holds_.empty()) {
+        e.x = holds_.back().x;
+        e.y = holds_.back().y;
+        endHold(holds_.size() - 1, env, e);
+    }
     seqActive_ = false;
     haveTap_ = false;
 }
@@ -154,6 +162,8 @@ Router::Result Router::handle(const InputEvent& e, ActionEnv& env) {
         // iterate by index: a hold's action may end holds
         for (size_t i = 0; i < holds_.size(); ++i) {
             if (holds_[i].trigger.rfind("btn:", 0) != 0) continue;
+            holds_[i].x = e.x;
+            holds_[i].y = e.y;
             Invocation inv;
             inv.event = e;
             inv.params = holds_[i].params;

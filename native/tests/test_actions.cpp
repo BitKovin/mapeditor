@@ -22,6 +22,7 @@ struct Log {
     std::vector<json> params;
     bool undoEnabled = true;
     int moves = 0;
+    std::vector<std::pair<double, double>> at;   // pointer position of each run
 };
 
 ActionDef def(const std::string& id, ActionKind kind, Log& log, std::vector<std::string> contexts = {}, std::string holdContext = {}) {
@@ -34,6 +35,7 @@ ActionDef def(const std::string& id, ActionKind kind, Log& log, std::vector<std:
     d.run = [&log, id](ActionEnv&, const Invocation& inv) {
         log.ran.push_back(id);
         log.params.push_back(inv.params);
+        log.at.push_back({inv.event.x, inv.event.y});
         switch (inv.event.type) {
             case InputEvent::Type::MouseMove: log.phases.push_back(id + ":move"); ++log.moves; break;
             case InputEvent::Type::KeyRelease:
@@ -312,6 +314,30 @@ TEST_CASE("Ctrl+Z works with a Cyrillic layout active (US key position)") {
     // Physical bindings follow the position on every layout, including Cyrillic.
     r.cancelAll(env);
     CHECK(r.handle(key("Ц", 0, 0, "W"), env).action == "camera.fly.forward");
+}
+
+TEST_CASE("a release the router makes up happens where the pointer was, not at the corner") {
+    Log log;
+    Registry reg;
+    reg.add(def("select.pick", ActionKind::Hold, log));
+    Keymap km;
+    bind(km, "select.pick", "area:viewport", "Hold LMB");
+    Router r(reg, km);
+    ActionEnv env;
+    r.contexts().set({"window:main", "area:viewport"});
+    InputEvent press = mouse(InputEvent::Type::MousePress, 1);
+    press.x = 120;
+    press.y = 80;
+    REQUIRE(r.handle(press, env).handled);
+    REQUIRE(r.release("btn:1", env, 5));   // the safety net: the button is up but no release arrived
+    CHECK(log.at.back() == std::make_pair(120.0, 80.0));
+    REQUIRE(r.handle(press, env).handled);
+    InputEvent drag = move(30, 10);
+    drag.x = 150;
+    drag.y = 90;
+    r.handle(drag, env);
+    r.cancelAll(env);
+    CHECK(log.at.back() == std::make_pair(150.0, 90.0));
 }
 
 TEST_CASE("key sequences complete within 1 s and time out after it") {

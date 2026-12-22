@@ -13,6 +13,8 @@ be missing is **terrain** (dropped for good, 2026-12-19).
 
 ## Status, 2026-12-22 (read this before the lists below)
 
+**Real-window check, 2026-12-22 (partial):** fixed GB.3 (floating the graph covered the 3D views), the tiny graph window / lost saved size, and a made-up mouse release landing at the viewport corner. Seen working: click select, gizmo move and undo, x-ray, command palette, graph window (no false `*` or errors). Not tried: box / clip / knife / measure tools, UV mode, texture drag, lights handles, walk mode, sound preview, screenshot, export selection, entity links, modifier-key gestures, large-map dragging.
+
 The lists below are kept as written; this section says what is left of them. Commits are `native: <ID> …`, rows in `08_MILESTONES.md` M16.
 Last test run (the filter of §0 plus `*test_mesh_*,*test_camera*,*test_modules*,*test_scene*,*test_picking*,*test_input*,*test_level*,*test_automation*`): 906/906 passed.
 

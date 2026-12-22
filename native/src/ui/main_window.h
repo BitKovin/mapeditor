@@ -1222,6 +1222,7 @@ private:
     QSize graphWinSize_ = QSize(1100, 720);   // the floating graph window's size, kept in "graph/windowSize" (DX.8c)
     QPointer<QWidget> graphWinWatch_;   // the floating graph window whose resizes are recorded (DX.8c)
     void makeGraphWindowStandalone();   // the floating graph window gets the minimize button, the taskbar entry and the size recorder
+    void floatGraphWindow();            // out of its tab, into a window of the saved size
     ads::CDockWidget* lightingDock_ = nullptr;
     ads::CDockWidget* toolOptionsDock_ = nullptr;
     ads::CDockWidget* meshDock_ = nullptr;

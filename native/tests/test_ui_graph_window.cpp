@@ -199,3 +199,19 @@ TEST_CASE("graph window: becoming an application window does not recreate or hid
     CHECK(top.isVisible());
     CHECK(top.windowFlags().testFlag(Qt::WindowMinimizeButtonHint));
 }
+
+TEST_CASE("graph window: it floats at the saved size, and closing the docked tab keeps that size") {
+    Fixture f;
+    const QString key = QStringLiteral("graph/windowSize");
+    f.settings->setValue(key, QSize(1400, 650));
+    REQUIRE(f.window->openGraph("scripts/a.rgraph.json"));
+    auto* box = f.window->graphDock()->floatingDockContainer();
+    REQUIRE(box);
+    CHECK(box->size() == QSize(1400, 650));   // not the size of the tab it came from
+
+    f.settings->setValue(key, QSize(1300, 640));
+    f.window->setGraphDocked(true);
+    f.settings->setValue(key, QSize(1400, 650));
+    f.window->graphDock()->toggleView(false);
+    CHECK(f.settings->value(key).toSize() == QSize(1400, 650));
+}
