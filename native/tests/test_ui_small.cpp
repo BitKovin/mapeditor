@@ -20,6 +20,7 @@
 #include "doc/edit.h"
 #include "doc/io.h"
 #include "tools/box_tool.h"
+#include "render/line_vertex.h"
 #include "tools/entity_edit.h"
 #include "tools/visibility.h"
 #include "tools/outliner.h"
@@ -254,4 +255,19 @@ TEST_CASE("small: the temporary pivot is what rotate 90 turns around, and origin
     window.setPivot({1, 1, 1});
     window.setDocument(emptyDoc(), true);
     CHECK_FALSE(window.pivotPoint());
+}
+
+TEST_CASE("small: x-ray draws the twelve edges of a selected box, once each") {
+    ui::Services sv;
+    sv.keymapPresetPath = std::string(NATIVE_ASSETS_DIR) + "/keymaps/default.json";
+    ui::MainWindow window(sv);
+    tools::EditResult added = tools::addBrushEntity(emptyDoc(), "func_detail", {0, 0, 0}, {1, 1, 1}, "dev/grey");
+    REQUIRE(added.version);
+    window.setDocument(added.version, true);
+    window.selection().select(doc::SelRef::entity(added.version->entities.back()->typed.id));
+    CHECK(window.xrayLines().empty());
+    window.setXraySelection(true);
+    CHECK(window.xrayLines().size() == 24);
+    window.selection().clear();
+    CHECK(window.xrayLines().empty());
 }

@@ -586,6 +586,8 @@ std::vector<render::LineVertex> MainWindow::gizmoLinesFor(size_t index) {
             lines.push_back({{static_cast<float>(b[0]), static_cast<float>(b[1]), static_cast<float>(b[2])}, color});
         }
     }
+    const std::vector<render::LineVertex> xray = xrayLines();
+    lines.insert(lines.end(), xray.begin(), xray.end());
     const std::vector<render::LineVertex> figure = scaleFigureLinesFor(index);
     lines.insert(lines.end(), figure.begin(), figure.end());
     if (snapMarker_ && snapMarker_->panel == index && snapMarkerWanted()) {   // DX.3

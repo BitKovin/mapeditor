@@ -563,6 +563,10 @@ public:
     // Edit > Transform orientation: the axes of the gizmo and of the X / Y / Z locks.
     void setOrientation(tools::Orientation o);
     tools::Orientation orientation() const { return orientation_; }
+    // View > X-ray selection: the edges of the selected brushes are drawn over everything, so a selection behind walls stays visible.
+    void setXraySelection(bool on);
+    bool xraySelection() const { return xray_; }
+    std::vector<render::LineVertex> xrayLines() const;   // the edges drawn (empty when off)
     bool linkedViews() const { return linkViews_; }
     // View > Walk mode: the active perspective viewport walks on the level (gravity, walls, steps; Up jumps) while the right button is held.
     void setWalkMode(bool on);
@@ -1323,6 +1327,7 @@ private:
     std::optional<core::Vec3> scaleFigure_;   // its feet
     std::optional<tools::V3> tempPivot_;
     bool linkViews_ = false, syncingViews_ = false;
+    bool xray_ = false;
     tools::Orientation orientation_ = tools::Orientation::World;
     void syncLinkedViews(size_t fromPanel);
     std::optional<tools::V3> turnPivot(const std::vector<doc::SelRef>& sels) const;   // tempPivot_, else the middle of the selection

@@ -3,6 +3,8 @@
 
 #include <QCursor>
 
+#include <set>
+
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
@@ -14,6 +16,7 @@
 #include "tools/entity_links.h"
 #include "tools/select_ops.h"
 #include "ui/links_dialog.h"
+#include "render/line_vertex.h"
 #include "render/picking.h"
 #include "render/viewport_window.h"
 #include "ui/view_helpers.h"
@@ -161,6 +164,35 @@ void MainWindow::setWalkMode(bool on) {
     vp->rig().settle();
     vp->viewChanged();
     statusBar()->showMessage(QStringLiteral("Walk mode: hold the right button, W A S D to walk, E to jump, Shift to run"), 8000);
+}
+
+void MainWindow::setXraySelection(bool on) {
+    xray_ = on;
+    statusBar()->showMessage(on ? QStringLiteral("X-ray: the selection shows through walls") : QStringLiteral("X-ray off"), 3000);
+    refreshGizmos();
+}
+
+std::vector<render::LineVertex> MainWindow::xrayLines() const {
+    std::vector<render::LineVertex> out;
+    if (!xray_ || !document_) return out;
+    const uint32_t color = render::packColor(1.0f, 0.62f, 0.15f, 0.8f);
+    const auto edges = [&](const core::Brush& b) {
+        for (const core::BrushFace& f : b.faces)
+            for (size_t i = 0; i < f.loop.size(); ++i) {
+                const uint32_t v = f.loop[i], w = f.loop[(i + 1) % f.loop.size()];
+                if (v >= w) continue;   // every edge is walked once each way
+                for (const core::Vec3& p : {b.vertices[v], b.vertices[w]}) out.push_back({{static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z)}, color});
+            }
+    };
+    std::set<const doc::BrushNode*> done;
+    for (const doc::SelRef& s : selection_->items()) {
+        if (!s.instancePath.empty()) continue;
+        const int ei = document_->findEntity(s.entityId);
+        if (ei < 0) continue;
+        for (const auto& node : document_->entities[static_cast<size_t>(ei)]->brushes)
+            if ((s.brushId.empty() || node->brush.id == s.brushId) && done.insert(node.get()).second) edges(node->brush);
+    }
+    return out;
 }
 
 QDialog* MainWindow::openArrayDialog(bool radial, bool show) {
