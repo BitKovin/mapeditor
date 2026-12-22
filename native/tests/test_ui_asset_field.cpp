@@ -7,6 +7,8 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QPushButton>
+#include <QFile>
 #include <QTemporaryDir>
 #include <QToolButton>
 
@@ -210,4 +212,20 @@ TEST_CASE("asset field: the context menu reveals and opens, both disabled when t
     CHECK(revealFound);
     CHECK(openFound);
     delete missing;
+}
+
+TEST_CASE("asset picker: Play is offered for a sound only") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    for (const char* name : {"a.wav", "b.ogg"}) {
+        QFile f(dir.filePath(QString::fromLatin1(name)));
+        REQUIRE(f.open(QIODevice::WriteOnly));
+        f.write("x");
+    }
+    ui::AssetPicker sound(dir.path(), {"wav", "ogg"}, QStringLiteral("a.wav"));
+    auto* play = sound.findChild<QPushButton*>(QStringLiteral("assetPlay"));
+    REQUIRE(play);
+    CHECK(play->isEnabled());   // never clicked here: the tests stay silent
+    ui::AssetPicker other(dir.path(), {"wav", "ogg"}, QStringLiteral("b.ogg"));
+    CHECK_FALSE(other.findChild<QPushButton*>(QStringLiteral("assetPlay"))->isEnabled());
 }

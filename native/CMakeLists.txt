@@ -224,6 +224,9 @@ native_module(ui     SOURCES src/ui/asset_picker.cpp src/ui/asset_picker.h src/u
                      src/ui/input_adapter.cpp src/ui/input_adapter.h src/ui/app_actions.cpp src/ui/app_actions.h
                      src/ui/registry_menus.cpp src/ui/registry_menus.h src/ui/glyph_atlas_qt.cpp src/ui/glyph_atlas_qt.h
                      DEPENDS native_tools native_actions native_exporting native_graph Qt6::Widgets Qt6::Svg ads::qtadvanceddocking)
+if(WIN32)
+  target_link_libraries(native_ui PUBLIC winmm)   # the sound preview of the asset picker
+endif()
 
 # The automation socket (T9.4): JSON lines on 127.0.0.1 for outside scripts; off unless --automation-port is given.
 native_module(automation SOURCES src/automation/server.cpp src/automation/server.h DEPENDS native_ui Qt6::Network)

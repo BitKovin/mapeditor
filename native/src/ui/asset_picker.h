@@ -13,6 +13,7 @@
 class QLabel;
 class QLineEdit;
 class QListWidget;
+class QPushButton;
 
 namespace native::ui {
 
@@ -20,6 +21,7 @@ class AssetPicker : public QDialog {
     Q_OBJECT
 public:
     AssetPicker(const QString& root, const std::vector<std::string>& exts, const QString& current, QWidget* parent = nullptr);
+    ~AssetPicker() override;   // stops the sound preview
 
     // The chosen file, relative to the game folder with '/' separators (empty = none): the selected list item, or the file Browse chose.
     QString chosen() const;
@@ -31,6 +33,8 @@ public:
 
 private:
     void refill();
+    void stopSound();
+    void updatePlay();   // the Play button: only for a sound the preview can play (.wav, .mp3)
 
     QString root_;
     QString browseFolder_;
@@ -39,6 +43,8 @@ private:
     QLineEdit* search_ = nullptr;
     QListWidget* list_ = nullptr;
     QLabel* error_ = nullptr;
+    QPushButton* play_ = nullptr;
+    bool playing_ = false;
 };
 
 } // namespace native::ui

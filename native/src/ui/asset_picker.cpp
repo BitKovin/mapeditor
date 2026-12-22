@@ -15,6 +15,11 @@
 
 #include "tools/asset_picker_model.h"
 
+#ifdef _WIN32
+// winmm's one function used here, declared by hand: <mmsystem.h> does not compile in this build's settings.
+extern "C" __declspec(dllimport) unsigned long __stdcall mciSendStringW(const wchar_t* command, wchar_t* reply, unsigned replyLength, void* callback);
+#endif
+
 namespace native::ui {
 
 namespace {
@@ -47,11 +52,37 @@ AssetPicker::AssetPicker(const QString& root, const std::vector<std::string>& ex
     browse->setObjectName(QStringLiteral("assetBrowse"));
     buttons->addWidget(browse);
     buttons->addStretch(1);
+    play_ = new QPushButton(QStringLiteral("Play"), this);
+    play_->setObjectName(QStringLiteral("assetPlay"));
+    play_->setToolTip(QStringLiteral("Plays the selected sound (.wav, .mp3)"));
+    play_->setAutoDefault(false);
+    buttons->insertWidget(1, play_);
     auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     buttons->addWidget(box);
     layout->addLayout(buttons);
 
     QObject::connect(search_, &QLineEdit::textChanged, this, [this] { refill(); });
+    QObject::connect(list_, &QListWidget::currentItemChanged, this, [this] {
+        stopSound();
+        updatePlay();
+    });
+    QObject::connect(play_, &QPushButton::clicked, this, [this] {
+        if (playing_) {
+            stopSound();
+            return;
+        }
+#ifdef _WIN32
+        const std::wstring path = QDir::toNativeSeparators(QDir(root_).filePath(chosen())).toStdWString();
+        const std::wstring open = L"open \"" + path + L"\" alias assetPreview";
+        if (mciSendStringW(open.c_str(), nullptr, 0, nullptr) != 0 || mciSendStringW(L"play assetPreview", nullptr, 0, nullptr) != 0) {
+            mciSendStringW(L"close assetPreview", nullptr, 0, nullptr);
+            error_->setText(QStringLiteral("Windows could not play that file."));
+            return;
+        }
+        playing_ = true;
+        play_->setText(QStringLiteral("Stop"));
+#endif
+    });
     QObject::connect(list_, &QListWidget::itemDoubleClicked, this, [this] { accept(); });
     QObject::connect(box, &QDialogButtonBox::accepted, this, &QDialog::accept);
     QObject::connect(box, &QDialogButtonBox::rejected, this, &QDialog::reject);
@@ -76,6 +107,23 @@ AssetPicker::AssetPicker(const QString& root, const std::vector<std::string>& ex
             list_->setCurrentItem(list_->item(i));
             break;
         }
+    updatePlay();
+}
+
+AssetPicker::~AssetPicker() { stopSound(); }
+
+void AssetPicker::stopSound() {
+    if (!playing_) return;
+#ifdef _WIN32
+    mciSendStringW(L"close assetPreview", nullptr, 0, nullptr);
+#endif
+    playing_ = false;
+    play_->setText(QStringLiteral("Play"));
+}
+
+void AssetPicker::updatePlay() {
+    const QString suffix = QFileInfo(chosen()).suffix().toLower();
+    play_->setEnabled(suffix == QLatin1String("wav") || suffix == QLatin1String("mp3"));
 }
 
 void AssetPicker::setBrowseFolder(const QString& folder) {

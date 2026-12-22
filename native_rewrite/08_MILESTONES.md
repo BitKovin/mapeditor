@@ -656,6 +656,7 @@ ative` alone with `--assets coressets --map demo.map.json --screenshot`, exits 
 | PG.S3 | yes: `test_tools_outliner` (fold arrow and eye tooltips) 17/17 with the outliner UI tests; the search rules already matched | `native: PG.S3 outliner fold and eye tooltips` |
 | PG.S4 | yes: `test_ui_small` (groups read from game_profile.json, written when the list changes, not on switching one on, a broken file left alone) | `native: PG.S4 hide groups are shared through game_profile.json` |
 | DX.3 | yes: `test_tools_box` (snap marker lines), `test_tools_brush_ops` (kept edges of the clipper); full run 808/808. Snap marker under the pointer for Box, Decal and Clipper (grid cell in 2D), dimensions while a box is drawn, the kept piece of a clip outlined; live sizes during scale already existed. The viewport wiring was not tried in a window | `native: DX.3 snap marker, box dimensions, clipper preview` |
+| EX.20 | yes: Play / Stop preview of .wav and .mp3 in the asset picker | `native: EX.20 sound preview` |
 | EX.19 | yes: transform orientation (world, local, face normal, view) for the gizmo and axis locks | `native: EX.19 transform orientation` |
 | EX.18 | yes: knife points inside a face bend the cut | `native: EX.18 knife points inside faces` |
 | EX.17 | yes: View > Walk mode (gravity, walls, steps, jump) | `native: EX.17 walk mode` |
