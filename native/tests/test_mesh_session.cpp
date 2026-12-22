@@ -243,3 +243,18 @@ TEST_CASE("mesh session: the selection tools") {
     CHECK(runSelectTool("shrink", box, *runSelectTool("grow", box, s, SelMode::Vertex), SelMode::Vertex)->verts.size() == 1);
     CHECK_FALSE(runSelectTool("nope", box, s, SelMode::Vertex).has_value());
 }
+
+TEST_CASE("mesh session: the selection goes back to where it was when the shape is convex again") {
+    // a drag applies every step to the version it began with: concave moves the brush into func_detail, a convex step leaves it in the world
+    const auto d = docOf({worldWith()});
+    MeshSel sel;
+    sel.faces = {TOP};
+    const MeshApply concave = applyMeshOp(d, SelRef::brush("w", "b"), "Pit", pit, sel, true, "dd");
+    REQUIRE(concave.ok());
+    CHECK(concave.select == SelRef::brush("dd", "b"));
+    const MeshApply convex = applyMeshOp(d, SelRef::brush("w", "b"), "Lift", [](const Brush& b, const MeshSel&) { return extrudeFaces(b, {TOP}, 0.5); }, sel, true, "dd");
+    REQUIRE(convex.ok());
+    CHECK_FALSE(convex.movedToDetail);
+    CHECK(convex.select == SelRef::brush("w", "b"));
+    CHECK(convex.version->entities.size() == 1);
+}

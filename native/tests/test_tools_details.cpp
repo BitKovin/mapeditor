@@ -601,3 +601,15 @@ TEST_CASE("placement: rests on a floor, hangs from a ceiling, sits against a wal
     CHECK(same(at({1.2, 0.1, 3.9}, {0, 1, 0}, 0.5) , {1, 0.85, 4}));
     CHECK(same(tools::restingOrigin({1.2, 0.1, 3.9}, {0, 1, 0}, {0, 0, 0}, {0, 0, 0}, 0.5), {1, 0.1, 4}));   // a prefab
 }
+
+TEST_CASE("details: spawn gives unique generated names, selects the new instance") {
+    DocPtr d = emptyDoc();
+    const auto a = tools::spawnInstance(d, "prefabs/door.map.json", {0, 0, 0});
+    d = take(d, a);
+    const auto b = tools::spawnInstance(d, "prefabs/door.map.json", {4, 0, 0});
+    d = take(d, b);
+    REQUIRE(d->instances.size() == 2);
+    CHECK(d->instances[0]->typed.name != d->instances[1]->typed.name);
+    REQUIRE(b.select.size() == 1);
+    CHECK(b.select[0].instancePath[0] == d->instances[1]->typed.id);
+}
