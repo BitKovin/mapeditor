@@ -340,3 +340,23 @@ hallway of door holes, enfilade of offset doors, rooms, maze, angled walls, open
   surfaces (floors, ceilings, long walls over 50 m2).
 - Ideas not done (each is a design change, ask first): split big surfaces at the cell planes when exporting; give the background its own coarse outside clusters so it is
   culled like the rest (the outside leaf would stop being "seen from everywhere", the O rule of section 2 for objects stays).
+
+## 11. Faster, same output (2026-12-22)
+
+Every step below leaves the result bit for bit as it was; `vis_check --dump file` writes the whole result, compare the files of two builds made on the same device
+(checked on ray query, compute and CPU).
+
+| visibility time, RTX 4070 Ti | before | now |
+|---|---|---|
+| lvl2, ray query | 4.1 s | 1.9 s |
+| night, ray query | 7.1 s | 3.2 s |
+| lvl2, compute (no ray tracing) | 50.6 s | 22.8 s |
+| aitest, CPU | 10.1 s | 1.1 s |
+
+- Tree: a cell size that gives too many clusters is recognised by the free corners of the regions and dropped at once (lvl2 was sampled completely at 5 sizes for nothing).
+- Pairs: the triangle that stopped the last segment is asked before the hierarchy, and only answers well away from its edges and ends (`Blocker`, in the shader and on the CPU).
+  Best numbers remembered, measured: 1 with ray query (more is slower), 4 with compute, 8 on the CPU. A test "one triangle hides the whole pair" and queues of pairs per
+  invocation were slower.
+- Lines (`LineMarker`): signature of the set of clusters without sorting, whole words of the table instead of bits, only the half above the diagonal; `symmetrize` works in
+  blocks of 64 x 64 on all cores.
+- The GPU session is created while the CPU builds the tree.

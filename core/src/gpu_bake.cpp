@@ -301,6 +301,14 @@ struct BufferPool {
         ++hits;
         return true;
     }
+    // Everything that waits goes back to the driver; false when nothing did.
+    bool release() {
+        std::lock_guard<std::mutex> lock(m);
+        if (free.empty()) return false;
+        for (const auto& e : free) destroy(e.b);
+        free.clear();
+        return true;
+    }
     ~BufferPool() {
         if (!f || !device) return;
         for (const auto& e : free) destroy(e.b);
@@ -1415,15 +1423,17 @@ Buffer allocBuffer(Context& c, Cleanup& cleanup, VkDeviceSize size, VkBufferUsag
     VkMemoryAllocateFlagsInfo flagsInfo{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO};
     flagsInfo.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
     VkResult last = VK_ERROR_OUT_OF_DEVICE_MEMORY;
-    for (uint32_t type : candidates) {
-        VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
-        ai.pNext = address ? &flagsInfo : nullptr;
-        ai.allocationSize = mr.size;
-        ai.memoryTypeIndex = type;
-        last = f.vkAllocateMemory(device, &ai, nullptr, &b.memory);
-        if (last == VK_SUCCESS) break;
-        b.memory = VK_NULL_HANDLE;
-    }
+    do {
+        for (uint32_t type : candidates) {
+            VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+            ai.pNext = address ? &flagsInfo : nullptr;
+            ai.allocationSize = mr.size;
+            ai.memoryTypeIndex = type;
+            last = f.vkAllocateMemory(device, &ai, nullptr, &b.memory);
+            if (last == VK_SUCCESS) break;
+            b.memory = VK_NULL_HANDLE;
+        }
+    } while (last != VK_SUCCESS && c.bufPool.release());   // out of memory: the buffers nobody uses go, then once more
     check(last, "vkAllocateMemory");
     const VkDeviceMemory m = b.memory;
     struct MemGuard { Fns& f; VkDevice device; VkDeviceMemory m; bool& owned; ~MemGuard() { if (!owned) f.vkFreeMemory(device, m, nullptr); } } memGuard{f, device, m, owned};
@@ -1479,10 +1489,11 @@ public:
         if (!useRT) {
             if (nodes.empty() || bvhTriangles.empty()) fail("the compute path needs the hierarchy");
             bNodes = mk(nodes.size() * 4, MemKind::DeviceHost);
-            bTris = mk(bvhTriangles.size() * 4, MemKind::DeviceHost);
             std::memcpy(bNodes.mapped, nodes.data(), nodes.size() * 4);
-            std::memcpy(bTris.mapped, bvhTriangles.data(), bvhTriangles.size() * 4);
         }
+        const std::vector<float>& tris = useRT ? triangles : bvhTriangles;  // in the order the trace names them
+        bTris = mk(tris.size() * 4, MemKind::DeviceHost);
+        std::memcpy(bTris.mapped, tris.data(), tris.size() * 4);
 
         VkCommandPoolCreateInfo cpci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
         cpci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
@@ -1610,7 +1621,7 @@ public:
     // points, clusters, matrix, rays in, rays out (the others are the dummy); written before every use
     void bind(const Buffer& pts, const Buffer& clu, const Buffer& mat, const Buffer& rin, const Buffer& rout) {
         Fns& f = ctx->f;
-        const Buffer* b[kVisBindings] = {&pts, &clu, &mat, rq ? &bDummy : &bNodes, rq ? &bDummy : &bTris, &rin, &rout};
+        const Buffer* b[kVisBindings] = {&pts, &clu, &mat, rq ? &bDummy : &bNodes, &bTris, &rin, &rout};
         VkDescriptorBufferInfo infos[kVisBindings];
         VkWriteDescriptorSet w[kVisBindings];
         uint32_t nw = 0;

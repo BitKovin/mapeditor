@@ -2,7 +2,7 @@
 // (clusters the table shows that no sample can see: what the culling gives away).
 //
 //   vis_check <assetsRoot> <map.map.json> [--sections file.json] [--clusters N] [--views V] [--targets P] [--seed S] [--list K]
-//             [--cell X Y Z] [--extend N] [--segments N] [--samples N] [--aperture M] [--dilate] [--device cpu|compute|rayquery] [--split-min M]
+//             [--cell X Y Z] [--extend N] [--segments N] [--samples N] [--aperture M] [--dilate] [--device cpu|compute|rayquery] [--split-min M] [--dump file]
 //
 // The map is exported without a bake (the real export path, so the table is the one the game gets). Then for N analysed clusters A (random, spread over the sections):
 //   truth(A)  = the clusters B for which a segment between one of V viewpoints inside A and one of P points inside B is clear (any-hit on the BVH of the faces that block
@@ -10,6 +10,7 @@
 //   false negative: B in truth(A) but not in the table's row of A (the game would cull something the player can see: must be 0)
 //   false positive: B in the row of A but not in truth(A) (shown for nothing)
 //   cull ratio    : 1 - |row(A)| / |all clusters of A's section|
+// `--dump` writes the whole visibility result (tree, leaves, table) to a file: two builds that must give the same visibility are compared by it.
 // `--sections` (written by tools/gen_vis_testmap.py) groups the numbers by section; without it everything is one group.
 #include "core/bsp_compile.h"
 #include "core/bsp_export.h"
@@ -71,7 +72,7 @@ int main(int argc, char** argv) {
     req.mapPath = argv[2];
     req.outPath = "maps/zz_vis_check.bsp";
     req.bake = false;
-    std::string sectionsFile;
+    std::string sectionsFile, dumpFile;
     size_t analyse = 48;
     int views = 16, targets = 32, listN = 8;
     unsigned seed = 7;
@@ -79,6 +80,7 @@ int main(int argc, char** argv) {
         const std::string a = argv[i];
         auto next = [&]() -> const char* { return i + 1 < argc ? argv[++i] : "0"; };
         if (a == "--sections") sectionsFile = next();
+        else if (a == "--dump") dumpFile = next();
         else if (a == "--clusters") analyse = size_t(std::atoi(next()));
         else if (a == "--views") views = std::atoi(next());
         else if (a == "--targets") targets = std::atoi(next());
@@ -122,6 +124,18 @@ int main(int argc, char** argv) {
                 std::chrono::duration<double>(Clock::now() - t0).count(), vs.seconds, vs.secondsTree, vs.secondsPairs, vs.secondsAperture, vs.secondsExtend, vs.device.c_str(), vis.clusters,
                 vis.leafs.size(), vs.cell.x, vs.cell.y, vs.cell.z, vs.pairs, vs.extendedPairs, vs.bytes);
     for (const std::string& w : vis.warnings) std::printf("  warning: %s\n", w.c_str());
+    if (!dumpFile.empty()) {
+        std::ofstream out(dumpFile, std::ios::binary);
+        auto put = [&](const auto& v) { out.write(reinterpret_cast<const char*>(&v), sizeof(v)); };
+        put(vis.clusters);
+        for (const VisNode& n : vis.nodes) { put(n.normal); put(n.dist); put(n.children); put(n.mn); put(n.mx); }
+        for (const VisLeaf& l : vis.leafs) {
+            put(l.cluster); put(l.mn); put(l.mx); put(l.centroid);
+            for (const VisHalfSpace& h : l.sides) { put(h.n); put(h.d); }
+        }
+        for (uint64_t w : vis.bits) put(w);
+        for (uint64_t w : vis.playableSees) put(w);
+    }
 
     // ---- the geometry that blocks sight, as the table was made from it
     LightingClasses cls;

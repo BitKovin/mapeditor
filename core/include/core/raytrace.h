@@ -67,6 +67,10 @@ public:
     // True when the segment origin + t * dir, t in [0, tmax], hits any triangle. `dir` need not be normalised
     // (tmax is in units of |dir|).
     bool occluded(const Vec3& origin, const Vec3& dir, double tmax) const;
+    /// The same, and which triangle stopped the segment (its 9 floats; null when nothing did, or when the mesh has see-through surfaces).
+    bool occluded(const Vec3& origin, const Vec3& dir, double tmax, const float*& triangle) const;
+    /// The distance closestHit() finds, without the triangle: nearer boxes first, so it visits fewer of them. -1: nothing.
+    double closestDistance(const Vec3& origin, const Vec3& dir, double tmax) const;
     // Light that gets through along the segment: 0 when an opaque surface is in the way, else the product of the translucent layers' transmission.
     Vec3 transmittance(const Vec3& origin, const Vec3& dir, double tmax) const;
     bool hasTransparency() const { return !alphaWords_.empty(); }

@@ -11,9 +11,11 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <future>
 #include <map>
 #include <memory>
 #include <numeric>
+#include <optional>
 #include <random>
 #include <tuple>
 #include <unordered_map>
@@ -148,6 +150,8 @@ struct Splitter {
     double d = 0;
     Vec3 mn{1e300, 1e300, 1e300}, mx{-1e300, -1e300, -1e300};
     std::vector<Poly> polys;
+    struct Box { Vec3 mn, mx; };
+    std::vector<Box> boxes;  // of the polygons
 };
 
 double hullWidth(std::vector<std::array<double, 2>> pts) {
@@ -238,6 +242,7 @@ std::vector<Splitter> buildSplitters(const std::vector<LightSurface>& occ, const
                 }
                 for (const VisZone& z : zones) if (zoneHitsBox(z, pmn, pmx, kNearZone)) { relevant = true; break; }
                 sp.polys.push_back(su.verts);
+                sp.boxes.push_back({pmn, pmx});
                 sp.mn = {std::min(sp.mn.x, pmn.x), std::min(sp.mn.y, pmn.y), std::min(sp.mn.z, pmn.z)};
                 sp.mx = {std::max(sp.mx.x, pmx.x), std::max(sp.mx.y, pmx.y), std::max(sp.mx.z, pmx.z)};
             }
@@ -281,9 +286,10 @@ struct SplitterIndex {
 // area of the splitter's polygons inside the box
 double splitterAreaIn(const Splitter& s, const Vec3& a, const Vec3& b) {
     double area = 0;
-    for (const Poly& p : s.polys) {
-        Poly w = p;
-        w = clipPoly(w, {1, 0, 0}, b.x);
+    for (size_t i = 0; i < s.polys.size(); ++i) {
+        const Splitter::Box& o = s.boxes[i];
+        if (o.mn.x > b.x || o.mx.x < a.x || o.mn.y > b.y || o.mx.y < a.y || o.mn.z > b.z || o.mx.z < a.z) continue;  // a wall may consist of thousands of faces
+        Poly w = clipPoly(s.polys[i], {1, 0, 0}, b.x);
         w = clipPoly(w, {-1, 0, 0}, -a.x);
         w = clipPoly(w, {0, 1, 0}, b.y);
         w = clipPoly(w, {0, -1, 0}, -a.y);
@@ -340,10 +346,12 @@ constexpr double kNarrowFree = 0.5;
 
 // Sample points of a region: its corners, points on its boundary and inside; none inside a solid. No point at all = the region is solid.
 // `freeFraction`: the part of the region that is not inside a solid (a separate set of draws, so the samples do not depend on it).
-void makeSamples(const Geom& g, const SolidSet* solids, int pool, Rng rng, std::vector<Vec3>& out, double* freeFraction = nullptr) {
+// `cornersOnly`: stop at the first corner that is free; no point then only means that the corners do not tell.
+void makeSamples(const Geom& g, const SolidSet* solids, int pool, Rng rng, std::vector<Vec3>& out, double* freeFraction = nullptr, bool cornersOnly = false) {
     constexpr double pull = 0.01;
-    auto valid = [&](const Vec3& p) { return !(solids && solids->inside(p)); };
-    const size_t half = size_t(std::max(2, pool / 2));
+    SolidSet::Probe probe;
+    auto valid = [&](const Vec3& p) { return !(solids && solids->inside(p, probe)); };
+    const size_t half = cornersOnly ? 1 : size_t(std::max(2, pool / 2));
     for (const Vec3& v : g.verts) {
         if (out.size() >= half) break;
         Vec3 toC = g.centroid - v;
@@ -351,6 +359,7 @@ void makeSamples(const Geom& g, const SolidSet* solids, int pool, Rng rng, std::
         const Vec3 p = l > 2 * pull ? v + toC * (pull / l) : g.centroid;
         if (valid(p)) out.push_back(p);
     }
+    if (cornersOnly) return;
     std::vector<double> cum;
     double total = 0;
     for (const Poly& w : g.windows) { total += polyArea(w); cum.push_back(total); }
@@ -400,7 +409,8 @@ struct CellBuilder {
     const VisSettings* cfg;
     Vec3 c;
 
-    Frag build(const CellId& id) const {
+    // `quick`: only to count the regions that are not solid (at least so many: the ones a corner tells)
+    Frag build(const CellId& id, bool quick = false) const {
         Frag f;
         const Vec3 mn{id[0] * c.x, id[1] * c.y, id[2] * c.z}, mx = mn + c;
         const double reach = 2 * std::max({c.x, c.y, c.z});
@@ -458,7 +468,7 @@ struct CellBuilder {
             }
             FragLeaf leaf;
             leaf.g = r;
-            makeSamples(r, solids, cfg->samplePool, Rng{cellHash, uint32_t(f.leaves.size())}, leaf.pts, &leaf.freeFraction);
+            makeSamples(r, solids, cfg->samplePool, Rng{cellHash, uint32_t(f.leaves.size())}, leaf.pts, &leaf.freeFraction, quick);
             leaf.solid = leaf.pts.empty();
             f.leaves.push_back(std::move(leaf));
             return -int32_t(f.leaves.size());
@@ -484,12 +494,21 @@ bool buildTree(const VisInput& in, const SplitterIndex& splitters, const Vec3& c
     const VisSettings& cfg = in.settings;
     std::vector<Frag> frags(cells.size());
     CellBuilder cb{in.solids, &splitters, &cfg, c};
-    parallelFor(cells.size(), 16, [&](size_t i0, size_t i1) {
-        for (size_t i = i0; i < i1; ++i) frags[i] = cb.build(cells[i]);
-    });
-    size_t regions = 0;
-    for (const Frag& f : frags) for (const FragLeaf& l : f.leaves) regions += l.solid ? 0 : 1;
-    if (regions + 1 > size_t(maxClusters)) return false;
+    // A big level is tried at several cell sizes, and all but the last one give too many clusters: that shows long before every region has its samples.
+    for (const bool quick : {true, false}) {
+        if (quick && cells.size() < size_t(maxClusters) / 2) continue;  // most likely fits
+        std::atomic<size_t> regions{0};
+        parallelFor(cells.size(), 16, [&](size_t i0, size_t i1) {
+            for (size_t i = i0; i < i1 && regions.load(std::memory_order_relaxed) + 1 <= size_t(maxClusters); ++i) {
+                Frag f = cb.build(cells[i], quick);
+                size_t open = 0;
+                for (const FragLeaf& l : f.leaves) open += l.solid ? 0 : 1;
+                regions += open;
+                if (!quick) frags[i] = std::move(f);
+            }
+        });
+        if (regions + 1 > size_t(maxClusters)) return false;
+    }
 
     VisResult& r = b.r;
     r = VisResult{};
@@ -713,23 +732,74 @@ struct Matrix {
     void init(size_t clusters) { n = clusters; words = (clusters + 63) / 64; bits.assign(n * words, 0); }
     void set(size_t r, size_t c) { bits[r * words + c / 64] |= uint64_t(1) << (c % 64); }
     bool get(size_t r, size_t c) const { return (bits[r * words + c / 64] >> (c % 64)) & 1; }
-    void setAtomic(size_t r, size_t c) { std::atomic_ref<uint64_t>(bits[r * words + c / 64]).fetch_or(uint64_t(1) << (c % 64), std::memory_order_relaxed); }
-    // for a table that other threads are setting bits of: a plain read of a word is a data race, this is not (and costs the same)
-    bool getAtomic(size_t r, size_t c) { return (std::atomic_ref<uint64_t>(bits[r * words + c / 64]).load(std::memory_order_relaxed) >> (c % 64)) & 1; }
 };
 
-// V |= V^T
-void symmetrize(Matrix& m) {
-    for (size_t r = 0; r < m.n; ++r)
-        for (size_t w = 0; w < m.words; ++w) {
-            uint64_t x = m.bits[r * m.words + w];
-            while (x) {
-                const size_t c = w * 64 + size_t(std::countr_zero(x));
-                x &= x - 1;
-                if (c < m.n && c != r) m.set(c, r);
-            }
+// 64 x 64 bits, turned over: bit c of row r becomes bit r of row c.
+void transpose64(uint64_t* a) {
+    uint64_t mask = 0x00000000FFFFFFFFull;
+    for (int j = 32; j; j >>= 1, mask ^= mask << j)
+        for (int k = 0; k < 64; k = ((k | j) + 1) & ~j) {
+            const uint64_t t = ((a[k] >> j) ^ a[k | j]) & mask;
+            a[k] ^= t << j;
+            a[k | j] ^= t;
         }
 }
+
+// V |= V^T, in blocks of 64 x 64 (block (i, j) and block (j, i) belong to one step, so the threads never meet)
+void symmetrize(Matrix& m) {
+    parallelFor(m.words, 1, [&](size_t i0, size_t i1) {
+        uint64_t a[64], b[64];
+        for (size_t i = i0; i < i1; ++i) {
+            const size_t ni = std::min<size_t>(64, m.n - i * 64);
+            for (size_t j = i; j < m.words; ++j) {
+                const size_t nj = std::min<size_t>(64, m.n - j * 64);
+                uint64_t any = 0;
+                for (size_t k = 0; k < 64; ++k) any |= a[k] = k < ni ? m.bits[(i * 64 + k) * m.words + j] : 0;
+                if (j != i) for (size_t k = 0; k < 64; ++k) any |= b[k] = k < nj ? m.bits[(j * 64 + k) * m.words + i] : 0;
+                if (!any) continue;
+                if (j == i) {
+                    std::copy(a, a + 64, b);
+                    transpose64(b);
+                    for (size_t k = 0; k < ni; ++k) m.bits[(i * 64 + k) * m.words + j] = a[k] | b[k];
+                    continue;
+                }
+                transpose64(b);
+                for (size_t k = 0; k < 64; ++k) a[k] |= b[k];
+                for (size_t k = 0; k < ni; ++k) m.bits[(i * 64 + k) * m.words + j] = a[k];
+                transpose64(a);
+                for (size_t k = 0; k < nj; ++k) m.bits[(j * 64 + k) * m.words + i] = a[k];
+            }
+        }
+    });
+}
+
+// The triangle that stopped the last segment between two clusters mostly stops the next ones too, and asking it costs far less than the hierarchy. It only
+// answers when the segment goes through it well away from its edges and its ends, by more than any rounding: then the hierarchy finds a hit as well.
+struct Blocker {  // the shader has the same
+    Vec3 v0, n, e1, m0, m1, m2;  // a corner, the normal, the second corner - v0, the directions into the triangle from its edges
+    bool valid = false;
+    Blocker() = default;
+    explicit Blocker(const float* t) {
+        v0 = {t[0], t[1], t[2]};
+        e1 = Vec3{t[3], t[4], t[5]} - v0;
+        const Vec3 e2 = Vec3{t[6], t[7], t[8]} - v0, e3 = e2 - e1, c = e1.cross(e2);
+        const double area = c.length(), l1 = e1.length(), l2 = e2.length(), l3 = e3.length(), longest = std::max({l1, l2, l3});
+        valid = area > longest * std::max(0.02, longest * 0.01);  // not a sliver
+        if (!valid) return;
+        n = c * (1 / area);
+        m0 = n.cross(e1) * (1 / l1);
+        m1 = n.cross(e3) * (1 / l3);
+        m2 = e2.cross(n) * (1 / l2);
+    }
+    bool blocks(const Vec3& o, const Vec3& d) const {
+        constexpr double kNear = 1e-3;
+        Vec3 r = o - v0;
+        const double da = n.dot(r), db = da + n.dot(d);
+        if (da * db >= 0 || std::min(std::fabs(da), std::fabs(db)) < kNear) return false;
+        r = r + d * (da / (da - db));
+        return m0.dot(r) > kNear && m1.dot(r - e1) > kNear && m2.dot(r) > kNear;
+    }
+};
 
 bool segmentClear(const TriangleBvh& bvh, Vec3 p, Vec3 q) {
     const Vec3 d = q - p;
@@ -739,39 +809,129 @@ bool segmentClear(const TriangleBvh& bvh, Vec3 p, Vec3 q) {
     return !bvh.occluded(p + d * e, d * (1 - 2 * e), 1.0);
 }
 
+// The same for many segments that lie close together: the triangles that stopped the last ones are asked first.
+struct Blockers {
+    std::array<Blocker, 8> list;  // the last one that helped is the first
+    size_t next = 0;
+};
+bool segmentClear(const TriangleBvh& bvh, Vec3 p, Vec3 q, Blockers& known) {
+    const Vec3 d = q - p;
+    const double len = d.length();
+    if (len < 1e-6) return true;
+    const double e = std::min(0.002 / len, 0.25);
+    const Vec3 o = p + d * e, dir = d * (1 - 2 * e);
+    for (size_t i = 0; i < known.list.size(); ++i)
+        if (known.list[i].valid && known.list[i].blocks(o, dir)) {
+            if (i) std::swap(known.list[i], known.list[0]);
+            return false;
+        }
+    const float* t = nullptr;
+    if (!bvh.occluded(o, dir, 1.0, t)) return true;
+    if (t) {
+        known.next = known.next % (known.list.size() - 1) + 1;  // the first one stays
+        known.list[known.next] = Blocker(t);
+        std::swap(known.list[known.next], known.list[0]);
+    }
+    return false;
+}
+
 // ---- narrow openings ---------------------------------------------------------------------------------------------------------------------------
 
-struct SegmentItem { int32_t ref; Vec3 a, b; };
-
-// The clusters the segment a -> b passes through (the tree walked along it). `stack`: scratch space, kept by a caller that walks many segments.
-void clustersAlong(const VisResult& r, Vec3 a, Vec3 b, std::vector<int>& out, std::vector<SegmentItem>& stack) {
-    using Item = SegmentItem;
-    stack.clear();
-    stack.push_back({0, a, b});
-    while (!stack.empty()) {
-        const Item it = stack.back();
-        stack.pop_back();
-        if (it.ref < 0) {
-            const int cl = r.leafs[size_t(-it.ref - 1)].cluster;
-            if (cl >= 1) out.push_back(cl);
-            continue;
-        }
-        const VisNode& n = r.nodes[size_t(it.ref)];
-        const double da = n.normal.dot(it.a) - n.dist, db = n.normal.dot(it.b) - n.dist;
-        if (da >= 0 && db >= 0) stack.push_back({n.children[0], it.a, it.b});
-        else if (da < 0 && db < 0) stack.push_back({n.children[1], it.a, it.b});
-        else {
-            const Vec3 mid = it.a + (it.b - it.a) * (da / (da - db));
-            const int first = da >= 0 ? 0 : 1;
-            stack.push_back({n.children[1 - first], mid, it.b});  // popped second
-            stack.push_back({n.children[first], it.a, mid});
+// Marks the clusters along a clear line: every one of them sees every other. Made for tens of millions of lines a pass, so only the half of the table above
+// the diagonal is written: symmetrize() completes it before anything reads the other half.
+class LineMarker {
+public:
+    LineMarker(const VisResult& r, Matrix& m) : m_(m), seen_(new std::atomic<uint64_t>[kSeen]()) {
+        const auto refOf = [&](int32_t child) {  // a node, or ~cluster (0: a leaf no line is credited to)
+            return child >= 0 ? child : ~std::max(0, int32_t(r.leafs[size_t(-child - 1)].cluster));
+        };
+        nodes_.reserve(r.nodes.size());
+        for (const VisNode& n : r.nodes) {
+            const int axis = n.normal.y == 0 && n.normal.z == 0 && n.normal.x == 1 ? 0 : n.normal.x == 0 && n.normal.z == 0 && n.normal.y == 1 ? 1 : n.normal.x == 0 && n.normal.y == 0 && n.normal.z == 1 ? 2 : 3;
+            nodes_.push_back({n.normal, n.dist, {refOf(n.children[0]), refOf(n.children[1])}, axis});
         }
     }
-}
-void clustersAlong(const VisResult& r, Vec3 a, Vec3 b, std::vector<int>& out) {
-    std::vector<SegmentItem> stack;
-    clustersAlong(r, a, b, out, stack);
-}
+    struct Scratch {
+        struct Rest { int32_t ref; Vec3 b; };       // the part of the line behind a plane: from where the walk is then, to `b`
+        struct Bits { size_t word; uint64_t mask; };
+        std::vector<int> clusters;
+        std::vector<Rest> rest;
+        std::vector<Bits> bits;
+    };
+    // the segment a -> b (the tree walked along it)
+    void mark(Vec3 a, Vec3 b, Scratch& sc) {
+        std::vector<int>& cl = sc.clusters;
+        cl.clear();
+        sc.rest.clear();
+        uint64_t sig = 0;  // of the set of clusters, whatever their order (every leaf has a cluster of its own and is met once)
+        for (int32_t ref = 0;;) {
+            while (ref >= 0) {
+                const Node& n = nodes_[size_t(ref)];
+                const double da = (n.axis == 0 ? a.x : n.axis == 1 ? a.y : n.axis == 2 ? a.z : n.normal.dot(a)) - n.dist;
+                const double db = (n.axis == 0 ? b.x : n.axis == 1 ? b.y : n.axis == 2 ? b.z : n.normal.dot(b)) - n.dist;
+                const int first = da >= 0 ? 0 : 1;
+                if ((da >= 0) != (db >= 0)) {
+                    const Vec3 mid = a + (b - a) * (da / (da - db));
+                    sc.rest.push_back({n.child[1 - first], b});
+                    b = mid;
+                }
+                ref = n.child[first];
+            }
+            if (const int c = ~ref) {
+                cl.push_back(c);
+                sig += mix(uint64_t(c));
+            }
+            if (sc.rest.empty()) break;
+            a = b;  // the crossing
+            ref = sc.rest.back().ref;
+            b = sc.rest.back().b;
+            sc.rest.pop_back();
+        }
+        if (cl.size() < 2 || !fresh(sig)) return;
+        std::sort(cl.begin(), cl.end());
+        sc.bits.clear();
+        for (int c : cl) {
+            const size_t w = size_t(c) / 64;
+            if (sc.bits.empty() || sc.bits.back().word != w) sc.bits.push_back({w, 0});
+            sc.bits.back().mask |= uint64_t(1) << (c % 64);
+        }
+        size_t own = 0;  // the word that holds the cluster itself
+        for (int c : cl) {
+            uint64_t* row = &m_.bits[size_t(c) * m_.words];
+            while (sc.bits[own].word != size_t(c) / 64) ++own;
+            for (size_t i = own; i < sc.bits.size(); ++i) {
+                const uint64_t mask = i == own ? sc.bits[i].mask & (~uint64_t(1) << (c % 64)) : sc.bits[i].mask;
+                std::atomic_ref<uint64_t> word(row[sc.bits[i].word]);
+                if ((word.load(std::memory_order_relaxed) & mask) != mask) word.fetch_or(mask, std::memory_order_relaxed);
+            }
+        }
+    }
+
+private:
+    struct Node { Vec3 normal; double dist; int32_t child[2]; int axis; };
+    static uint64_t mix(uint64_t x) {
+        x += 0x9E3779B97F4A7C15ull;
+        x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ull;
+        x = (x ^ (x >> 27)) * 0x94D049BB133111EBull;
+        return x ^ (x >> 31);
+    }
+    // Whether these clusters were not joined yet. Only saves work: when the table is full they are joined once more.
+    bool fresh(uint64_t sig) {
+        if (!sig) sig = 1;
+        size_t i = size_t(sig) & (kSeen - 1);
+        for (int probe = 0; probe < 8; ++probe, i = (i + 1) & (kSeen - 1)) {
+            uint64_t cur = seen_[i].load(std::memory_order_relaxed);
+            if (cur == sig) return false;
+            if (cur == 0 && seen_[i].compare_exchange_strong(cur, sig)) return true;
+            if (cur == sig) return false;
+        }
+        return true;
+    }
+    static constexpr size_t kSeen = size_t(1) << 22;
+    Matrix& m_;
+    std::vector<Node> nodes_;
+    std::unique_ptr<std::atomic<uint64_t>[]> seen_;
+};
 
 using TraceFn = std::function<void(const std::vector<float>&, size_t, std::vector<float>&)>;
 
@@ -819,9 +979,18 @@ void aperturePass(const VisInput& in, const std::vector<LightSurface>& occ, cons
     std::vector<Cand> cands;
     for (auto& v : per) cands.insert(cands.end(), v.begin(), v.end());
     per.clear();
-    auto keyOf = [](const Cand& c) { return std::array<long long, 4>{std::llround(c.c.x * 33), std::llround(c.c.y * 33), std::llround(c.c.z * 33), c.w.x > 0 ? 1 : 0}; };
-    std::sort(cands.begin(), cands.end(), [&](const Cand& a, const Cand& b) { return keyOf(a) < keyOf(b); });
-    cands.erase(std::unique(cands.begin(), cands.end(), [&](const Cand& a, const Cand& b) { return keyOf(a) == keyOf(b); }), cands.end());
+    {   // one candidate per 3 cm cell and side
+        struct Key { uint64_t hi, lo; size_t i; };
+        std::vector<Key> keys(cands.size());
+        parallelFor(cands.size(), 4096, [&](size_t i0, size_t i1) {
+            const auto cell = [](double x) { return uint64_t(std::clamp(std::llround(x * 33), -(1ll << 30), 1ll << 30) + (1ll << 30)); };
+            for (size_t i = i0; i < i1; ++i) keys[i] = {cell(cands[i].c.x) << 32 | cell(cands[i].c.y), cell(cands[i].c.z) << 1 | (cands[i].w.x > 0 ? 1u : 0u), i};
+        });
+        std::sort(keys.begin(), keys.end(), [](const Key& a, const Key& b) { return a.hi != b.hi ? a.hi < b.hi : a.lo < b.lo; });
+        std::vector<Cand> kept;
+        for (size_t i = 0; i < keys.size(); ++i) if (i == 0 || keys[i].hi != keys[i - 1].hi || keys[i].lo != keys[i - 1].lo) kept.push_back(cands[keys[i].i]);
+        cands = std::move(kept);
+    }
     if (cands.empty()) return;
 
     // how wide is the gap: the distance to what is on the other side
@@ -841,34 +1010,28 @@ void aperturePass(const VisInput& in, const std::vector<LightSurface>& occ, cons
     stats.apertures = aps.size();
     if (aps.empty()) return;
 
-    constexpr size_t kSig = size_t(1) << 22;
-    std::unique_ptr<std::atomic<uint64_t>[]> sigs(new std::atomic<uint64_t>[kSig]());
-    auto fresh = [&](uint64_t sig) {
-        if (!sig) sig = 1;
-        size_t i = size_t(sig) & (kSig - 1);
-        for (int probe = 0; probe < 64; ++probe, i = (i + 1) & (kSig - 1)) {
-            uint64_t cur = sigs[i].load(std::memory_order_relaxed);
-            if (cur == sig) return false;
-            if (cur == 0 && sigs[i].compare_exchange_strong(cur, sig)) return true;
-            if (cur == sig) return false;
-        }
-        return true;
-    };
+    LineMarker lines(r, m);
     const size_t perAp = size_t(std::clamp(2.0e7 / double(aps.size()), 24.0, 192.0));
     const size_t fan = perAp * 2 / 3;
     const size_t block = std::max<size_t>(1, 1000000 / perAp);
+    std::vector<std::array<double, 2>> fanDir(fan);  // cosine and sine of the fan's angles
+    for (size_t j = 0; j < fan; ++j) {
+        const double th = (-89.0 + 178.0 * (double(j) + 0.5) / double(fan)) * kPi / 180;
+        fanDir[j] = {std::cos(th), std::sin(th)};
+    }
+    std::vector<float> rays, t;
+    std::vector<Vec3> dirs;
     for (size_t base = 0; base < aps.size(); base += block) {
         const size_t count = std::min(block, aps.size() - base);
-        std::vector<float> rays(count * perAp * 2 * 8), t;
-        std::vector<Vec3> dirs(count * perAp);
+        rays.resize(count * perAp * 2 * 8);
+        dirs.resize(count * perAp);
         parallelFor(count, 64, [&](size_t i0, size_t i1) {
             for (size_t i = i0; i < i1; ++i) {
                 const Aperture& ap = aps[base + i];
                 for (size_t j = 0; j < perAp; ++j) {
                     Vec3 d;
                     if (j < fan) {
-                        const double th = (-89.0 + 178.0 * (double(j) + 0.5) / double(fan)) * kPi / 180;
-                        d = ap.n * std::cos(th) + ap.e * std::sin(th);
+                        d = ap.n * fanDir[j][0] + ap.e * fanDir[j][1];
                     } else {
                         const double u1 = hash01(uint32_t(base + i), uint32_t(j), 0), u2 = hash01(uint32_t(base + i), uint32_t(j), 1);
                         d = (ap.n + ap.e * ((2 * u1 - 1) * 0.577) + ap.w * ((2 * u2 - 1) * std::min(0.5, ap.gap / 0.1))).normalized();
@@ -884,22 +1047,13 @@ void aperturePass(const VisInput& in, const std::vector<LightSurface>& occ, cons
         });
         trace(rays, count * perAp * 2, t);
         parallelFor(count, 64, [&](size_t i0, size_t i1) {
-            std::vector<int> cl;
+            LineMarker::Scratch sc;
             for (size_t i = i0; i < i1; ++i)
                 for (size_t j = 0; j < perAp; ++j) {
                     const Aperture& ap = aps[base + i];
                     const size_t li = i * perAp + j;
                     const double t1 = t[li * 2] < 0 ? reach : t[li * 2], t2 = t[li * 2 + 1] < 0 ? reach : t[li * 2 + 1];
-                    cl.clear();
-                    clustersAlong(r, ap.mid - dirs[li] * t2, ap.mid + dirs[li] * t1, cl);
-                    std::sort(cl.begin(), cl.end());
-                    cl.erase(std::unique(cl.begin(), cl.end()), cl.end());
-                    if (cl.size() < 2) continue;
-                    uint64_t sig = 1469598103934665603ull;
-                    for (int c : cl) sig = (sig ^ uint64_t(c)) * 1099511628211ull;
-                    if (!fresh(sig)) continue;
-                    for (size_t x = 0; x < cl.size(); ++x)
-                        for (size_t y = x + 1; y < cl.size(); ++y) { m.setAtomic(size_t(cl[x]), size_t(cl[y])); m.setAtomic(size_t(cl[y]), size_t(cl[x])); }
+                    lines.mark(ap.mid - dirs[li] * t2, ap.mid + dirs[li] * t1, sc);
                 }
         });
         stats.apertureLines += count * perAp;
@@ -935,38 +1089,12 @@ void extendPass(const VisInput& in, const VisResult& r, const Built& b, Matrix& 
     constexpr double kMaxLinesPerTarget = 512;  // ... and at most this many to each cluster a narrow cluster sees (the budget bounds the total; a view through several doorways in a row needs many lines to each far cluster)
     const size_t before = [&] { size_t n = 0; for (uint64_t w : m.bits) n += size_t(std::popcount(w)); return n; }();
 
-    // clusters that were joined by an earlier ray are not joined again (the table is shared by every round)
-    constexpr size_t kSig = size_t(1) << 22;
-    std::unique_ptr<std::atomic<uint64_t>[]> sigs(new std::atomic<uint64_t>[kSig]());
-    auto fresh = [&](uint64_t sig) {
-        if (!sig) sig = 1;
-        size_t i = size_t(sig) & (kSig - 1);
-        for (int probe = 0; probe < 64; ++probe, i = (i + 1) & (kSig - 1)) {
-            uint64_t cur = sigs[i].load(std::memory_order_relaxed);
-            if (cur == sig) return false;
-            if (cur == 0 && sigs[i].compare_exchange_strong(cur, sig)) return true;
-            if (cur == sig) return false;
-        }
-        return true;
-    };
     // the clear part of the line through p along d, from `back` behind p to `fwd` in front of it: every cluster on it sees every other
-    struct Scratch { std::vector<int> cl; std::vector<SegmentItem> stack; };
+    LineMarker marker(r, m);
+    using Scratch = LineMarker::Scratch;
     auto credit = [&](const Vec3& p, const Vec3& d, double back, double fwd, Scratch& sc) {
         if (back + fwd <= 0.001) return;
-        std::vector<int>& cl = sc.cl;
-        cl.clear();
-        clustersAlong(r, p - d * back, p + d * fwd, cl, sc.stack);
-        std::sort(cl.begin(), cl.end());
-        cl.erase(std::unique(cl.begin(), cl.end()), cl.end());
-        if (cl.size() < 2) return;
-        uint64_t sig = 1469598103934665603ull;
-        for (int c : cl) sig = (sig ^ uint64_t(c)) * 1099511628211ull;
-        if (!fresh(sig)) return;
-        for (size_t x = 0; x < cl.size(); ++x)
-            for (size_t y = x + 1; y < cl.size(); ++y) {
-                if (!m.getAtomic(size_t(cl[x]), size_t(cl[y]))) m.setAtomic(size_t(cl[x]), size_t(cl[y]));
-                if (!m.getAtomic(size_t(cl[y]), size_t(cl[x]))) m.setAtomic(size_t(cl[y]), size_t(cl[x]));
-            }
+        marker.mark(p - d * back, p + d * fwd, sc);
     };
     // the clusters row `ci` of `snap` sees (not the outside, not itself)
     auto seenBy = [&](const Matrix& snap, size_t ci, std::vector<int>& out) {
@@ -992,7 +1120,9 @@ void extendPass(const VisInput& in, const VisResult& r, const Built& b, Matrix& 
     std::vector<size_t> narrowList;
     for (size_t ci = 1; ci < N; ++ci) if (b.narrow[ci] && b.ptsCount[ci]) narrowList.push_back(ci);
 
+    std::vector<float> rays, t;
     for (int round = 0; round < rounds; ++round) {
+        if (round) symmetrize(m);
         const Matrix snap = m;  // the targets of a round are what the rounds before it found: the same whatever order the threads run in
 
         // ---- phase 1: from every cluster, at the clusters it sees, and on past them
@@ -1004,7 +1134,7 @@ void extendPass(const VisInput& in, const VisResult& r, const Built& b, Matrix& 
                 while (end < N && first[end + 1] - first[start] <= 1000000) ++end;
                 const size_t count = first[end] - first[start];
                 if (count == 0) { start = end; continue; }
-                std::vector<float> rays(count * 8, 0.f), t;
+                rays.resize(count * 8);
                 parallelFor(end - start, 4, [&](size_t i0, size_t i1) {
                     std::vector<int> seen;
                     for (size_t k = i0; k < i1; ++k) {
@@ -1015,7 +1145,7 @@ void extendPass(const VisInput& in, const VisResult& r, const Built& b, Matrix& 
                         for (uint32_t s = 0; s < b.ptsCount[ci]; ++s)
                             for (size_t j = 0; j < perPoint; ++j, ++ray) {
                                 float* o = &rays[ray * 8];
-                                if (seen.empty()) { o[3] = -1.f; continue; }  // sees nothing but itself: no ray
+                                if (seen.empty()) { std::fill(o, o + 8, 0.f); o[3] = -1.f; continue; }  // sees nothing but itself: no ray
                                 const uint32_t h = hash32(uint32_t(ci) * 1013u + s, uint32_t(j) + 7919u * uint32_t(round), 0x51ED270Bu);
                                 const int tc = seen[h % seen.size()];
                                 rayOf(b.pts[b.ptsFirst[ci] + s], b.pts[b.ptsFirst[size_t(tc)] + hash32(h, uint32_t(ci), uint32_t(j)) % b.ptsCount[size_t(tc)]], o, false);
@@ -1053,7 +1183,7 @@ void extendPass(const VisInput& in, const VisResult& r, const Built& b, Matrix& 
                 while (end < narrowList.size() && (first[end + 1] - first[start]) * 2 <= 1000000) ++end;
                 const size_t lines = first[end] - first[start];
                 if (lines == 0) { start = end; continue; }
-                std::vector<float> rays(lines * 2 * 8, 0.f), t;  // line l: ray 2l goes on from the sample towards the target, ray 2l + 1 the other way
+                rays.resize(lines * 2 * 8);  // line l: ray 2l goes on from the sample towards the target, ray 2l + 1 the other way
                 parallelFor(end - start, 1, [&](size_t i0, size_t i1) {
                     std::vector<int> seen;
                     for (size_t k = i0; k < i1; ++k) {
@@ -1084,6 +1214,7 @@ void extendPass(const VisInput& in, const VisResult& r, const Built& b, Matrix& 
             }
         }
     }
+    symmetrize(m);
     size_t after = 0;
     for (uint64_t w : m.bits) after += size_t(std::popcount(w));
     stats.extendedPairs = (after - before) / 2;
@@ -1107,12 +1238,50 @@ VisResult buildVisibility(const VisInput& in, const VisProgress& progress) {
     splitters.list = buildSplitters(occ, in.zones, cfg.splitMinWidth);
     splitters.build();
 
+    // the occluders, and on the GPU when there is enough work for it (and a device): creating that takes as long as the CPU work before its first use
+    OccluderMesh mesh;
+    std::optional<TriangleBvh> occluders;
+    const auto makeOccluders = [&] {
+        if (occluders) return;
+        LightingClasses occClasses;
+        occClasses.castShadows = {"worldspawn"};
+        std::vector<LightSurface> named = occ;
+        for (LightSurface& s : named) s.classname = "worldspawn";
+        mesh = buildOccluders(named, occClasses);
+        occluders.emplace(mesh);
+    };
+    VisDevice device = cfg.device;
+    if (const char* envDevice = std::getenv("MAPEDITOR_VIS_DEVICE")) {
+        const std::string e = envDevice;
+        device = e == "cpu" ? VisDevice::Cpu : e == "compute" ? VisDevice::Compute : e == "rayquery" ? VisDevice::RayQuery : VisDevice::Auto;
+    }
+    std::unique_ptr<gpu::VisGpu> gpuVis;
+    std::string gpuNote;
+    std::future<std::unique_ptr<gpu::VisGpu>> gpuStart;  // the last one here: its thread reads the others
+    const auto startGpu = [&] {
+        if (gpuStart.valid()) return;
+        gpuStart = std::async(std::launch::async, [&mesh, &occluders, &gpuNote, device] {
+            std::vector<float> nodes, bvhTris;
+            if (device != VisDevice::RayQuery) occluders->exportGpu(nodes, bvhTris);
+            return gpu::createVisGpu(mesh.tris, nodes, bvhTris, device != VisDevice::Compute, gpuNote);
+        });
+    };
+    const auto dropGpu = [&] {
+        if (!gpuStart.valid()) return;
+        gpuStart.get().reset();
+        gpuNote.clear();
+    };
+
     Built b;
     std::vector<CellId> cells;
     Vec3 c{std::max(cfg.cell.x, 0.25), std::max(cfg.cell.y, 0.25), std::max(cfg.cell.z, 0.25)};
     stage("cells", 0.0);
     for (int attempt = 0; attempt < 80; ++attempt) {
         if (!enumerateCells(in.zones, c, size_t(maxClusters) * 6, cells)) { c = c * 1.15; continue; }
+        if (in.trace && !occluders && device != VisDevice::Cpu && cells.size() * cells.size() / 16 >= cfg.gpuMinPairs) {  // sure to be used
+            makeOccluders();
+            startGpu();
+        }
         if (buildTree(in, splitters, c, maxClusters, b, cells, stats)) break;
         c = c * 1.15;
     }
@@ -1136,37 +1305,21 @@ VisResult buildVisibility(const VisInput& in, const VisProgress& progress) {
     } else {
         // the occluders
         stage("visibility", 0.1);
-        LightingClasses occClasses;
-        occClasses.castShadows = {"worldspawn"};
-        std::vector<LightSurface> named = occ;
-        for (LightSurface& s : named) s.classname = "worldspawn";
-        const OccluderMesh mesh = buildOccluders(named, occClasses);
-        const TriangleBvh bvh(mesh);
+        makeOccluders();
         stats.pairs = N * (N - 1) / 2;
-        // the occluders on the GPU when there is enough work for it (and a device)
-        std::unique_ptr<gpu::VisGpu> gpuVis;
-        std::string gpuNote;
-        {
-            const char* envDevice = std::getenv("MAPEDITOR_VIS_DEVICE");
-            VisDevice device = cfg.device;
-            if (envDevice) {
-                const std::string e = envDevice;
-                device = e == "cpu" ? VisDevice::Cpu : e == "compute" ? VisDevice::Compute : e == "rayquery" ? VisDevice::RayQuery : VisDevice::Auto;
-            }
-            if (device != VisDevice::Cpu && (device != VisDevice::Auto || stats.pairs >= cfg.gpuMinPairs)) {
-                std::vector<float> nodes, bvhTris;
-                if (device != VisDevice::RayQuery) bvh.exportGpu(nodes, bvhTris);
-                gpuVis = gpu::createVisGpu(mesh.tris, nodes, bvhTris, device != VisDevice::Compute, gpuNote);
-            }
-        }
+        if (device != VisDevice::Cpu && (device != VisDevice::Auto || stats.pairs >= cfg.gpuMinPairs)) startGpu();
+        else dropGpu();
+        const TriangleBvh& bvh = *occluders;
+        const auto haveGpu = [&] { if (gpuStart.valid()) gpuVis = gpuStart.get(); };
         // closest hits along rays (8 floats each: origin, tmax, direction, 0) on the GPU or the CPU
         auto traceClosest = [&](const std::vector<float>& rays, size_t count, std::vector<float>& t) {
+            haveGpu();
             if (gpuVis && gpuVis->closest(rays, count, t)) return;
             t.assign(count, -1.f);
             parallelFor(count, 2048, [&](size_t i0, size_t i1) {
                 for (size_t i = i0; i < i1; ++i) {
                     const float* q = &rays[i * 8];
-                    t[i] = float(bvh.closestHit(Vec3{q[0], q[1], q[2]}, Vec3{q[4], q[5], q[6]}, q[3]).t);
+                    t[i] = float(bvh.closestDistance(Vec3{q[0], q[1], q[2]}, Vec3{q[4], q[5], q[6]}, q[3]));
                 }
             });
         };
@@ -1225,6 +1378,7 @@ VisResult buildVisibility(const VisInput& in, const VisProgress& progress) {
         const auto tPairs = Clock::now();
         const int M = std::max(1, cfg.pairSegments);
         bool onGpu = false;
+        haveGpu();
         if (gpuVis) {
             std::vector<float> fpts(b.pts.size() * 4, 0.f);
             for (size_t i = 0; i < b.pts.size(); ++i) { fpts[i * 4] = float(b.pts[i].x); fpts[i * 4 + 1] = float(b.pts[i].y); fpts[i * 4 + 2] = float(b.pts[i].z); }
@@ -1235,6 +1389,7 @@ VisResult buildVisibility(const VisInput& in, const VisProgress& progress) {
         if (!onGpu) {
             if (!gpuNote.empty()) r.warnings.push_back("visibility: the GPU path failed (" + gpuNote + "), the CPU traced the segments");
             parallelFor(N - 1, 1, [&](size_t i0, size_t i1) {
+                Blockers blockers;
                 for (size_t ai = i0 + 1; ai < i1 + 1; ++ai) {
                     const uint32_t na = b.ptsCount[ai];
                     if (!na) continue;
@@ -1246,7 +1401,7 @@ VisResult buildVisibility(const VisInput& in, const VisProgress& progress) {
                         for (int k = 0; k < M; ++k) {
                             const Vec3& p = pa[hash32(uint32_t(ai), uint32_t(bi), uint32_t(k)) % na];
                             const Vec3& q = pb[hash32(uint32_t(bi), uint32_t(ai), uint32_t(k)) % nb];
-                            if (segmentClear(bvh, p, q)) { m.set(ai, bi); break; }
+                            if (segmentClear(bvh, p, q, blockers)) { m.set(ai, bi); break; }
                         }
                     }
                 }

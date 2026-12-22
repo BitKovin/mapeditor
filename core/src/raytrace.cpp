@@ -304,6 +304,33 @@ TriangleBvh::Hit TriangleBvh::closestHit(const Vec3& o, const Vec3& d, double tm
     return best;
 }
 
+double TriangleBvh::closestDistance(const Vec3& o, const Vec3& d, double tmax) const {
+    if (nodes_.empty()) return -1;
+    if (!alphaWords_.empty()) return closestHit(o, d, tmax).t;
+    const Vec3 invD{d.x != 0 ? 1.0 / d.x : std::numeric_limits<double>::infinity(), d.y != 0 ? 1.0 / d.y : std::numeric_limits<double>::infinity(),
+                    d.z != 0 ? 1.0 / d.z : std::numeric_limits<double>::infinity()};
+    double best = -1;
+    uint32_t stack[64];
+    int sp = 0;
+    stack[sp++] = 0;
+    while (sp) {
+        const Node& nd = nodes_[stack[--sp]];
+        if (!hitBox(nd.mn, nd.mx, o, invD, best >= 0 ? best : tmax)) continue;
+        if (nd.count) {
+            for (uint32_t i = 0; i < nd.count; ++i) {
+                const double t = hitTriangle(&tris_[(nd.left + i) * 9], o, d, best >= 0 ? best : tmax);
+                if (t >= 0) best = t;
+            }
+        } else if (sp + 2 <= 64) {
+            const Node &l = nodes_[nd.left], &r = nodes_[nd.left + 1];  // the one whose middle comes first along the ray is taken off the stack first
+            const double along = d.x * (double(r.mn[0]) + r.mx[0] - l.mn[0] - l.mx[0]) + d.y * (double(r.mn[1]) + r.mx[1] - l.mn[1] - l.mx[1]) + d.z * (double(r.mn[2]) + r.mx[2] - l.mn[2] - l.mx[2]);
+            stack[sp++] = along >= 0 ? nd.left + 1 : nd.left;
+            stack[sp++] = along >= 0 ? nd.left : nd.left + 1;
+        }
+    }
+    return best;
+}
+
 double TriangleBvh::nearestHit(const Vec3& o, const Vec3& d, double tmax) const {
     if (nodes_.empty()) return -1;
     const Vec3 invD{d.x != 0 ? 1.0 / d.x : std::numeric_limits<double>::infinity(), d.y != 0 ? 1.0 / d.y : std::numeric_limits<double>::infinity(),
@@ -365,6 +392,12 @@ Vec3 TriangleBvh::transmittance(const Vec3& o, const Vec3& d, double tmax) const
 }
 
 bool TriangleBvh::occluded(const Vec3& o, const Vec3& d, double tmax) const {
+    const float* triangle = nullptr;
+    return occluded(o, d, tmax, triangle);
+}
+
+bool TriangleBvh::occluded(const Vec3& o, const Vec3& d, double tmax, const float*& triangle) const {
+    triangle = nullptr;
     if (nodes_.empty()) return false;
     if (!alphaWords_.empty()) { const Vec3 T = transmittance(o, d, tmax); return std::max({T.x, T.y, T.z}) < 1e-3; }
     const Vec3 invD{d.x != 0 ? 1.0 / d.x : std::numeric_limits<double>::infinity(), d.y != 0 ? 1.0 / d.y : std::numeric_limits<double>::infinity(),
@@ -377,7 +410,7 @@ bool TriangleBvh::occluded(const Vec3& o, const Vec3& d, double tmax) const {
         if (!hitBox(nd.mn, nd.mx, o, invD, tmax)) continue;
         if (nd.count) {
             for (uint32_t i = 0; i < nd.count; ++i)
-                if (hitTriangle(&tris_[(nd.left + i) * 9], o, d, tmax) >= 0) return true;
+                if (const float* t = &tris_[(nd.left + i) * 9]; hitTriangle(t, o, d, tmax) >= 0) { triangle = t; return true; }
         } else if (sp + 2 <= 64) {
             stack[sp++] = nd.left;
             stack[sp++] = nd.left + 1;

@@ -685,6 +685,31 @@ TEST_CASE("bsp visibility: the ray query path, the compute shader path and the C
     }
 }
 
+TEST_CASE("bsp visibility: the ray functions made for it give the answers of the general ones") {
+    std::mt19937 rng(5);
+    std::uniform_real_distribution<double> pos(-20, 20), side(-3, 3);
+    OccluderMesh mesh;
+    for (int i = 0; i < 400; ++i) {
+        const double p[3] = {pos(rng), pos(rng), pos(rng)};
+        for (int v = 0; v < 3; ++v) for (int k = 0; k < 3; ++k) mesh.tris.push_back(float(p[k] + side(rng)));
+    }
+    const TriangleBvh bvh(mesh);
+    int hits = 0, blocked = 0;
+    for (int i = 0; i < 20000; ++i) {
+        const Vec3 o{pos(rng), pos(rng), pos(rng)}, d = Vec3{pos(rng), pos(rng), pos(rng)} - o;
+        const double t = bvh.closestHit(o, d, 1.0).t;
+        REQUIRE(bvh.closestDistance(o, d, 1.0) == t);
+        hits += t >= 0;
+        const float* tri = nullptr;
+        REQUIRE(bvh.occluded(o, d, 1.0, tri) == (t >= 0));
+        REQUIRE((tri != nullptr) == (t >= 0));
+        blocked += tri != nullptr;
+    }
+    CHECK(hits > 1000);
+    CHECK(hits < 19000);
+    CHECK(blocked == hits);
+}
+
 TEST_CASE("bsp visibility: the same input gives the same file, and the table fits the byte budget") {
     int n = 0;
     std::vector<Brush> b = roomShell(24, 24, n);
