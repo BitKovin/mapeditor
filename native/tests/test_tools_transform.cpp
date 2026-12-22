@@ -366,3 +366,16 @@ TEST_CASE("vertex snap: the corner grabbed goes onto the corner pointed at") {
     CHECK_FALSE(vertexSnapDelta(*doc, sels, screen, {98, 3}, {300, 300}));
     CHECK_FALSE(vertexSnapDelta(*doc, sels, screen, {98, 3}, {503, 101}, 12, [](const std::string&, const std::string& id) { return id == "b"; }));
 }
+
+TEST_CASE("orientation: local follows the entity's angles, face follows the normal, scaling along turned axes keeps the pivot") {
+    const auto doc = docOf({point("p", "light_spot", {0, 0, 0}, {0, 90, 0})});
+    const std::vector<doc::SelRef> sels{doc::SelRef::entity("p")};
+    const scene::Mat3 local = orientationBasis(*doc, sels, Orientation::Local, {1, 0, 0}, {0, 1, 0});
+    near(toWorldAxes(local, {0, 0, 1}), {1, 0, 0});   // yaw 90: its forward is +X
+    near(fromWorldAxes(local, {1, 0, 0}), {0, 0, 1});
+    near(toWorldAxes(orientationBasis(*doc, sels, Orientation::World, {1, 0, 0}, {0, 1, 0}), {0, 0, 1}), {0, 0, 1});
+    near(toWorldAxes(orientationBasis(*doc, sels, Orientation::View, {0, 0, -1}, {0, 1, 0}), {0, 0, 1}), {1, 0, 0});
+    const Affine s = scaleAlong({1, 1, 1}, local, {1, 1, 3});   // three times along its forward, +X
+    near(s({1, 1, 1}), {1, 1, 1});
+    near(s({2, 2, 2}), {4, 2, 2});
+}

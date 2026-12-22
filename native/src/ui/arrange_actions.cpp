@@ -104,6 +104,19 @@ void registerArrangeActions(actions::Registry& r) {
         r.add(std::move(d));
     }
     {
+        ActionDef d = arrange("edit.orientation", "Transform orientation", "The axes of the gizmo and of the X / Y / Z locks: the world's, the object's own, the selected face's normal or the view's.",
+                              [](MainWindow& w, const json& p) {
+                                  const std::string to = p.is_object() ? p.value("to", std::string("world")) : std::string("world");
+                                  w.setOrientation(to == "local" ? tools::Orientation::Local : to == "face" ? tools::Orientation::Face : to == "view" ? tools::Orientation::View : tools::Orientation::World);
+                              },
+                              true);
+        d.params = json{{"to", "world"}};
+        d.variants = {{"&World", {{"to", "world"}}}, {"&Local", {{"to", "local"}}}, {"&Face normal", {{"to", "face"}}}, {"&View", {{"to", "view"}}}};
+        d.menu = "&Edit/&Arrange/Transform &orientation";
+        d.enabled = [](const ActionEnv& env, const json&) { return windowOf(env) != nullptr; };
+        r.add(std::move(d));
+    }
+    {
         ActionDef d = arrange("edit.copy_keys", "Copy entity keys", "Remembers the key values of the selected entity (not its targetname).",
                               [](MainWindow& w, const json&) { w.copyEntityKeys(); }, true);
         d.menu = "&Edit";

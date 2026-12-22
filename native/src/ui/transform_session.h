@@ -98,6 +98,7 @@ struct TransformSession {
     std::vector<doc::SelRef> selection;
     render::Vec3 pivot;
     tools::Axis axis = -1;            // modal: the constraint (-1 = none); gizmo: the handle's axis
+    tools::Mat3 basis{1, 0, 0, 0, 1, 0, 0, 0, 1};   // the axes it means (transform orientation), columns
     std::string typed;                // typed number (modal)
     QPointF mouse0, mouse;            // logical pixels of the viewport window
     render::Vec3 startPoint;          // modal grab: the point under the pointer on the view plane at the start

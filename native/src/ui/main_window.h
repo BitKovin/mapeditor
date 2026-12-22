@@ -560,6 +560,9 @@ public:
     // View > Scale figure: a player-sized silhouette (the box of info_player_start) standing where the pointer is (else where the view looks); again takes it away.
     void toggleScaleFigure();
     // View > Link 2D views: panning and zooming one orthographic viewport moves the others along with it.
+    // Edit > Transform orientation: the axes of the gizmo and of the X / Y / Z locks.
+    void setOrientation(tools::Orientation o);
+    tools::Orientation orientation() const { return orientation_; }
     bool linkedViews() const { return linkViews_; }
     // View > Walk mode: the active perspective viewport walks on the level (gravity, walls, steps; Up jumps) while the right button is held.
     void setWalkMode(bool on);
@@ -1103,7 +1106,10 @@ private:
         double length = 1;
         render::GizmoMode mode{};
         std::string originEntity;
+        tools::Mat3 basis{1, 0, 0, 0, 1, 0, 0, 0, 1};
     };
+    tools::Mat3 transformBasis(render::ViewportWindow& viewport) const;   // the axes of the current orientation
+    static std::vector<render::LineVertex> orientedGizmoLines(const GizmoTarget& g, tools::Axis active);
     bool startMeshTransform(render::ViewportWindow* viewport, tools::ModalKind kind, const std::optional<tools::mesh::Edge>& edge);
     // The version a mesh session gets from `op` (applied to the brush of the base version with the starting selection); null when it is refused (the last good one stays).
     std::shared_ptr<const doc::DocumentVersion> meshAfter(TransformSession& t, const tools::mesh::MeshOpFn& op);
@@ -1317,6 +1323,7 @@ private:
     std::optional<core::Vec3> scaleFigure_;   // its feet
     std::optional<tools::V3> tempPivot_;
     bool linkViews_ = false, syncingViews_ = false;
+    tools::Orientation orientation_ = tools::Orientation::World;
     void syncLinkedViews(size_t fromPanel);
     std::optional<tools::V3> turnPivot(const std::vector<doc::SelRef>& sels) const;   // tempPivot_, else the middle of the selection
     std::optional<render::Vec3> vertexSnapped(const TransformSession& t) const;   // the move vertex snapping asks for, when it is on and in reach

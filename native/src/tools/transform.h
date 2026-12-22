@@ -95,4 +95,13 @@ std::optional<V3> selectionPivot(const doc::DocumentVersion& doc, const std::vec
 std::optional<V3> vertexSnapDelta(const doc::DocumentVersion& base, const std::vector<doc::SelRef>& sels, const std::function<std::optional<Pixel>(const V3&)>& screen,
                                   Pixel press, Pixel pointer, double reach = 12, const std::function<bool(const std::string& entityId, const std::string& brushId)>& skip = {});
 
+// Transform orientation: what the gizmo's and the X / Y / Z locks' axes are. The basis is a rotation whose columns are those axes.
+enum class Orientation { World, Local, Face, View };
+// Local: the angles of the one selected entity or prefab instance. Face: z along the normal of the selected face, x level. View: the camera's right, up and back.
+// World axes whenever the selection has no such thing.
+Mat3 orientationBasis(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>& sels, Orientation orientation, const V3& viewRight, const V3& viewUp);
+V3 toWorldAxes(const Mat3& basis, const V3& v);     // basis * v
+V3 fromWorldAxes(const Mat3& basis, const V3& v);   // transposed basis * v
+Affine scaleAlong(const V3& pivot, const Mat3& basis, const V3& factors);
+
 } // namespace native::tools

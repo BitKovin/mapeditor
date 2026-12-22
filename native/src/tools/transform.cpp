@@ -478,4 +478,61 @@ std::optional<V3> vertexSnapDelta(const doc::DocumentVersion& base, const std::v
     return V3{(*to)[0] - (*from)[0], (*to)[1] - (*from)[1], (*to)[2] - (*from)[2]};
 }
 
+V3 toWorldAxes(const Mat3& b, const V3& v) { return scene::apply3(b, v); }
+V3 fromWorldAxes(const Mat3& b, const V3& v) { return {b[0] * v[0] + b[3] * v[1] + b[6] * v[2], b[1] * v[0] + b[4] * v[1] + b[7] * v[2], b[2] * v[0] + b[5] * v[1] + b[8] * v[2]}; }
+
+Affine scaleAlong(const V3& pivot, const Mat3& basis, const V3& f) {
+    const Mat3 transposed{basis[0], basis[3], basis[6], basis[1], basis[4], basis[7], basis[2], basis[5], basis[8]};
+    Affine a;
+    a.m = mul3(mul3(basis, Mat3{f[0], 0, 0, 0, f[1], 0, 0, 0, f[2]}), transposed);
+    const V3 moved = scene::apply3(a.m, pivot);
+    a.t = {pivot[0] - moved[0], pivot[1] - moved[1], pivot[2] - moved[2]};
+    return a;
+}
+
+Mat3 orientationBasis(const doc::DocumentVersion& doc, const std::vector<doc::SelRef>& sels, Orientation orientation, const V3& right, const V3& up) {
+    const Mat3 world{1, 0, 0, 0, 1, 0, 0, 0, 1};
+    const auto columns = [](const V3& x, const V3& y, const V3& z) { return Mat3{x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]}; };
+    const auto cross = [](const V3& a, const V3& b) { return V3{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}; };
+    const auto unit = [](V3 v) {
+        const double l = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        if (l > 1e-12)
+            for (double& c : v) c /= l;
+        return v;
+    };
+    if (orientation == Orientation::View) return columns(unit(right), unit(up), unit(cross(right, up)));
+    if (orientation == Orientation::Face) {
+        for (const doc::SelRef& s : sels) {
+            if (!s.faceId || !s.instancePath.empty()) continue;
+            const int ei = doc.findEntity(s.entityId);
+            if (ei < 0) continue;
+            for (const auto& node : doc.entities[static_cast<size_t>(ei)]->brushes) {
+                if (node->brush.id != s.brushId) continue;
+                for (const core::BrushFace& f : node->brush.faces) {
+                    if (f.id != *s.faceId) continue;
+                    const core::Vec3 n3 = node->brush.faceNormal(f);
+                    const V3 n = unit({n3.x, n3.y, n3.z});
+                    const V3 level = std::fabs(n[1]) > 0.999 ? V3{1, 0, 0} : unit(cross({0, 1, 0}, n));
+                    return columns(level, cross(n, level), n);
+                }
+            }
+        }
+        return world;
+    }
+    if (orientation == Orientation::Local && sels.size() == 1) {
+        const doc::SelRef& s = sels.front();
+        if (s.isInstance() && s.instancePath.size() == 1) {
+            for (const auto& node : doc.instances)
+                if (node->typed.id == s.instancePath.front()) return scene::rotationFromAngles({node->typed.angles.x, node->typed.angles.y, node->typed.angles.z});
+        } else if (s.instancePath.empty() && s.isEntity()) {
+            const int ei = doc.findEntity(s.entityId);
+            if (ei >= 0) {
+                const core::Vec3 a = doc.entities[static_cast<size_t>(ei)]->typed.angles;
+                return scene::rotationFromAngles({a.x, a.y, a.z});
+            }
+        }
+    }
+    return world;
+}
+
 } // namespace native::tools

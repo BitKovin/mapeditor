@@ -93,6 +93,7 @@ bool MainWindow::startTransform(render::ViewportWindow* vp, tools::ModalKind kin
     t->base = document_;
     t->selection = sels;
     t->pivot = asVec(*pivot);
+    t->basis = transformBasis(*vp);
     t->label = labelOf(kind);
     const render::ViewState view = vp->currentView();
     const QSizeF size = vp->size();
@@ -108,6 +109,23 @@ bool MainWindow::startTransform(render::ViewportWindow* vp, tools::ModalKind kin
     refreshCursorUnderPointer();   // DX.1: the cursor follows the running transform
     return true;
 }
+
+namespace {
+// The ray seen from the rotated axes around `pivot`, so the axis-aligned gizmo maths works for any orientation.
+render::Ray inBasis(const render::Ray& ray, const render::Vec3& pivot, const tools::Mat3& basis) {
+    const tools::V3 o = tools::fromWorldAxes(basis, {ray.origin.x - pivot.x, ray.origin.y - pivot.y, ray.origin.z - pivot.z});
+    const tools::V3 d = tools::fromWorldAxes(basis, {ray.dir.x, ray.dir.y, ray.dir.z});
+    return {{pivot.x + o[0], pivot.y + o[1], pivot.z + o[2]}, {d[0], d[1], d[2]}};
+}
+render::Vec3 turned(const tools::Mat3& basis, const render::Vec3& v) {
+    const tools::V3 w = tools::toWorldAxes(basis, {v.x, v.y, v.z});
+    return {w[0], w[1], w[2]};
+}
+render::Vec3 unturned(const tools::Mat3& basis, const render::Vec3& v) {
+    const tools::V3 w = tools::fromWorldAxes(basis, {v.x, v.y, v.z});
+    return {w[0], w[1], w[2]};
+}
+} // namespace
 
 bool MainWindow::beginGizmoDrag(render::ViewportWindow* vp, QPointF p, bool extrude) {
     if (transform_ || !document_ || !vp) return false;
@@ -133,6 +151,7 @@ bool MainWindow::beginGizmoDrag(render::ViewportWindow* vp, QPointF p, bool extr
     t->selection = transformSelection();
     t->pivot = g.pivot;
     t->axis = axis;
+    t->basis = g.basis;
     if (meshMode() && !setupMeshSession(*t, t->kind, std::nullopt)) return false;
     if (extrude) {   // Shift + the move arrow in face mode: Extrude along the arrow
         if (!meshMode() || t->kind != tools::ModalKind::Grab || t->mesh.mode != tools::mesh::SelMode::Face || t->mesh.startSel.faces.empty()) return false;
@@ -145,11 +164,11 @@ bool MainWindow::beginGizmoDrag(render::ViewportWindow* vp, QPointF p, bool extr
     t->originEntity = g.originEntity;
     t->label = t->mesh.extrudeDrag ? "Extrude" : g.originEntity.empty() ? labelOf(t->kind) : "Move origin";
     if (t->kind == tools::ModalKind::Rotate) {
-        const auto a = tools::ringAngle(ray, t->pivot, axis);
+        const auto a = tools::ringAngle(inBasis(ray, t->pivot, t->basis), t->pivot, axis);
         if (!a) return false;
         t->startT = *a;
     } else {
-        const auto d = tools::axisDistance(ray, t->pivot, axis);
+        const auto d = tools::axisDistance(inBasis(ray, t->pivot, t->basis), t->pivot, axis);
         if (!d) return false;
         t->startT = *d;
     }
@@ -259,15 +278,19 @@ void MainWindow::updateTransform() {
         switch (t.kind) {
             case tools::ModalKind::Grab: {
                 render::Vec3 delta{0, 0, 0};
-                if (typed) delta = tools::axisDir(t.axis < 0 ? 0 : t.axis) * *typed;
-                else delta = tools::grabDelta(ray, t.startPoint, t.pivot, t.forward, t.axis, render::snapStep(settings));
+                if (typed) delta = turned(t.basis, tools::axisDir(t.axis < 0 ? 0 : t.axis)) * *typed;
+                else if (t.axis < 0) delta = tools::grabDelta(ray, t.startPoint, t.pivot, t.forward, t.axis, render::snapStep(settings));
+                else {   // held to an axis: worked out where that axis is a world axis
+                    const render::Vec3 local = unturned(t.basis, t.startPoint - t.pivot);
+                    delta = turned(t.basis, tools::grabDelta(inBasis(ray, t.pivot, t.basis), t.pivot + local, t.pivot, unturned(t.basis, t.forward), t.axis, render::snapStep(settings)));
+                }
                 if (const auto snapped = vertexSnapped(t)) delta = *snapped;
                 t.value = render::length(delta);
                 map = tools::translateBy(asV3(delta));
                 break;
             }
             case tools::ModalKind::Rotate: {
-                const render::Vec3 axisVec = t.axis < 0 ? toward : tools::axisDir(t.axis);
+                const render::Vec3 axisVec = t.axis < 0 ? toward : turned(t.basis, tools::axisDir(t.axis));
                 const double angle = typed ? *typed * kPi / 180.0
                                            : tools::rotateAngle(t.screenPivot, {t.mouse0.x(), t.mouse0.y()}, {t.mouse.x(), t.mouse.y()}, render::dot(axisVec, toward) >= 0,
                                                                 render::rotSnapRadians(settings));
@@ -279,23 +302,23 @@ void MainWindow::updateTransform() {
                 const double f = typed ? *typed : tools::scaleFactor(t.screenPivot, {t.mouse0.x(), t.mouse0.y()}, {t.mouse.x(), t.mouse.y()}, render::scaleSnapStep(settings));
                 t.value = f;
                 const render::Vec3 vec = tools::scaleVector(f == 0 ? 1e-6 : f, t.axis);
-                map = tools::scaleAbout(pivot, asV3(vec));
+                map = tools::scaleAlong(pivot, t.basis, asV3(vec));
                 flip = tools::mirrors(asV3(vec));
                 break;
             }
         }
         after = moved(map, flip);
     } else if (t.kind == tools::ModalKind::Rotate) {
-        const auto a = tools::ringAngle(ray, t.pivot, t.axis);
+        const auto a = tools::ringAngle(inBasis(ray, t.pivot, t.basis), t.pivot, t.axis);
         if (!a) return;
         double delta = tools::angleDelta(t.startT, *a);
         const double snap = render::rotSnapRadians(settings);
         if (snap > 0) delta = std::round(delta / snap) * snap;
         t.value = delta;
-        map = tools::rotateAbout(pivot, asV3(tools::axisDir(t.axis)), delta);
+        map = tools::rotateAbout(pivot, asV3(turned(t.basis, tools::axisDir(t.axis))), delta);
         after = moved(map, false);
     } else if (t.kind == tools::ModalKind::Scale) {
-        const auto d = tools::axisDistance(ray, t.pivot, t.axis);
+        const auto d = tools::axisDistance(inBasis(ray, t.pivot, t.basis), t.pivot, t.axis);
         if (!d || std::fabs(t.startT) < 1e-6) return;
         double f = *d / t.startT;
         const double snap = render::scaleSnapStep(settings);
@@ -304,9 +327,9 @@ void MainWindow::updateTransform() {
         t.value = f;
         tools::V3 vec{1, 1, 1};
         vec[static_cast<size_t>(t.axis)] = f;
-        after = moved(tools::scaleAbout(pivot, vec), f < 0);
+        after = moved(tools::scaleAlong(pivot, t.basis, vec), f < 0);
     } else {
-        render::Vec3 delta = tools::dragDelta(ray, t.pivot, t.axis, t.startT, render::snapStep(settings));
+        render::Vec3 delta = turned(t.basis, tools::dragDelta(inBasis(ray, t.pivot, t.basis), t.pivot, t.axis, t.startT, render::snapStep(settings)));
         if (const auto snapped = vertexSnapped(t)) delta = *snapped;
         t.value = render::length(delta);
         if (!t.originEntity.empty()) {
@@ -488,14 +511,28 @@ MainWindow::GizmoTarget MainWindow::gizmoTarget(render::ViewportWindow* vp) {
         g.pivot = asVec(*pivot);
         g.mode = vp->rig().settings().gizmo;
     }
+    if (originSel_.empty()) g.basis = transformBasis(*vp);
     g.length = tools::gizmoLength(vp->rig().active().distanceTo(g.pivot));
     g.valid = true;
     return g;
 }
 
+tools::Mat3 MainWindow::transformBasis(render::ViewportWindow& vp) const {
+    if (!document_) return {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    const render::CameraBasis b = vp.rig().active().basis();
+    return tools::orientationBasis(*document_, selection_->items(), orientation_, {b.right.x, b.right.y, b.right.z}, {b.up.x, b.up.y, b.up.z});
+}
+
+void MainWindow::setOrientation(tools::Orientation o) {
+    orientation_ = o;
+    static const char* const kNames[] = {"world", "local (the object's own angles)", "face normal", "view"};
+    statusBar()->showMessage(QStringLiteral("Transform orientation: %1").arg(QLatin1String(kNames[static_cast<int>(o)])), 4000);
+    refreshGizmos();
+}
+
 tools::Axis MainWindow::gizmoAxisAt(render::ViewportWindow* vp, const GizmoTarget& g, QPointF p) {
     const render::ViewState view = vp->currentView();
-    const render::Ray ray = rayAt(view, vp->size(), p);
+    const render::Ray ray = inBasis(rayAt(view, vp->size(), p), g.pivot, g.basis);
     return g.mode == render::GizmoMode::Rotate ? tools::hitRing(ray, g.pivot, g.length, g.length * 0.06) : tools::hitAxis(ray, g.pivot, g.length * 1.15, g.length * 0.07);
 }
 
@@ -603,6 +640,7 @@ std::vector<render::LineVertex> MainWindow::gizmoLinesOnly(size_t index) {
         const TransformSession& t = *transform_;
         g.valid = true;
         g.pivot = t.pivot;
+        g.basis = t.basis;
         g.mode = t.kind == tools::ModalKind::Rotate ? render::GizmoMode::Rotate : (t.kind == tools::ModalKind::Scale ? render::GizmoMode::Scale : render::GizmoMode::Move);
         g.length = tools::gizmoLength(vp->rig().active().distanceTo(g.pivot));
         active = t.axis;
@@ -647,11 +685,22 @@ std::vector<render::LineVertex> MainWindow::gizmoLinesOnly(size_t index) {
         g = gizmoTarget(vp);
         if (!g.valid) return handle;
         if (gizmoHover_.panel == index) active = gizmoHover_.axis;
-        std::vector<render::LineVertex> lines = tools::gizmoLines(g.pivot, g.length, g.mode, active);
+        std::vector<render::LineVertex> lines = orientedGizmoLines(g, active);
         lines.insert(lines.end(), handle.begin(), handle.end());
         return lines;
     }
-    return tools::gizmoLines(g.pivot, g.length, g.mode, active);
+    return orientedGizmoLines(g, active);
+}
+
+std::vector<render::LineVertex> MainWindow::orientedGizmoLines(const GizmoTarget& g, tools::Axis active) {
+    std::vector<render::LineVertex> lines = tools::gizmoLines(g.pivot, g.length, g.mode, active);
+    for (render::LineVertex& v : lines) {
+        const render::Vec3 w = turned(g.basis, {v.pos[0] - g.pivot.x, v.pos[1] - g.pivot.y, v.pos[2] - g.pivot.z});
+        v.pos[0] = static_cast<float>(g.pivot.x + w.x);
+        v.pos[1] = static_cast<float>(g.pivot.y + w.y);
+        v.pos[2] = static_cast<float>(g.pivot.z + w.z);
+    }
+    return lines;
 }
 
 // Where the origin squares are: one for every selected brush entity with a custom origin.
@@ -739,7 +788,7 @@ std::optional<render::Vec3> MainWindow::vertexSnapped(const TransformSession& t)
     if (!snapped) return std::nullopt;
     render::Vec3 d{(*snapped)[0], (*snapped)[1], (*snapped)[2]};
     if (t.axis >= 0) {   // held to one axis: only that part of the move
-        const render::Vec3 along = tools::axisDir(t.axis);
+        const render::Vec3 along = turned(t.basis, tools::axisDir(t.axis));
         d = along * render::dot(d, along);
     }
     return d;
