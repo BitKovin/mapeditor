@@ -175,6 +175,44 @@ TEST_CASE("bsp convex pieces: a brush of solids glued back to back keeps all of 
     }
 }
 
+TEST_CASE("bsp convex pieces: a face that is not quite flat, and a brush with thousands of faces, do not overflow the stack") {
+    // one corner of a box lifted by some micrometres: more than the splitting's tolerance, so the face lies on both sides of its own plane
+    for (const double off : {1.06e-6, 2e-6, 1e-5, 1e-4, 1e-3, 1e-2, 0.2}) {
+        for (size_t v = 0; v < 8; ++v) {
+            Brush b = Brush::makeBox("a", {0, 0, 0}, {1, 1, 1});
+            b.vertices[v].x += off;
+            b.vertices[v].y += off;
+            INFO("off ", off, " vertex ", v);
+            CHECK(totalVolume(convexPieces(b)) == doctest::Approx(std::fabs(b.signedVolume())).epsilon(2e-3));
+        }
+    }
+    // a prism with many sides is convex: one piece, split off one face after another
+    Brush prism = Brush::makeBox("p", {0, 0, 0}, {1, 1, 1});
+    const uint32_t n = 3000;
+    const BrushFace proto = prism.faces[0];
+    prism.vertices.clear();
+    prism.faces.clear();
+    for (int top = 0; top < 2; ++top)
+        for (uint32_t i = 0; i < n; ++i) prism.vertices.push_back({100 * std::cos(6.283185307179586 * i / n), top * 10.0, 100 * std::sin(6.283185307179586 * i / n)});
+    auto face = [&](std::vector<uint32_t> loop) {
+        BrushFace f = proto;
+        f.id = static_cast<uint32_t>(prism.faces.size());
+        f.uvs.clear();
+        f.loop = std::move(loop);
+        prism.faces.push_back(std::move(f));
+    };
+    std::vector<uint32_t> bottom, topLoop;
+    for (uint32_t i = 0; i < n; ++i) { bottom.push_back(i); topLoop.push_back(n + (n - 1 - i)); }
+    face(bottom);
+    face(topLoop);
+    for (uint32_t i = 0; i < n; ++i) { const uint32_t j = (i + 1) % n; face({i, n + i, n + j, j}); }
+    REQUIRE(prism.signedVolume() > 0);
+    // on the stack a compile really has: a thread's (1 MB on Windows), not the test's own
+    std::vector<ConvexPiece> pieces;
+    std::thread([&] { pieces = convexPieces(prism); }).join();
+    CHECK(pieces.size() == 1);
+}
+
 TEST_CASE("bsp compile: header, lumps, models, entities in Quake units and axes") {
     Document d = twoRooms();
     Brush door = Brush::makeBox("door1", {16, 0, 7}, {17, 3, 9}, "dev/door");

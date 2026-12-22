@@ -1787,7 +1787,7 @@ std::vector<SkyBox> autoSkyBoxes(const std::vector<LightSurface>& surfaces, Auto
     // groups: brushes whose bounds touch, transitively (union-find over the pairs)
     std::vector<size_t> parent(boxes.size());
     for (size_t i = 0; i < parent.size(); ++i) parent[i] = i;
-    std::function<size_t(size_t)> root = [&](size_t i) { return parent[i] == i ? i : parent[i] = root(parent[i]); };
+    auto root = [&](size_t i) { while (parent[i] != i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };  // a loop: a chain of thousands of brushes is too deep for recursion
     for (size_t i = 0; i < boxes.size(); ++i)
         for (size_t j = i + 1; j < boxes.size(); ++j)
             if (touch(boxes[i], boxes[j])) parent[root(i)] = root(j);
