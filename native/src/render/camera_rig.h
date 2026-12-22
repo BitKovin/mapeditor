@@ -11,6 +11,7 @@
 #include "render/camera.h"
 #include "render/view_state.h"
 #include "render/viewport_settings.h"
+#include "render/walk.h"
 
 namespace native::render {
 
@@ -47,7 +48,11 @@ public:
     void setBoost(bool on) { boost_ = on; }
     bool boosting() const { return boost_; }
     void clearFlyKeys();
-    bool flying() const { return keys_ != 0; }
+    bool flying() const { return keys_ != 0 || (walking() && walk_.falling); }
+    // Walk mode: with a cast set the fly camera walks (Up jumps) instead of flying; an empty cast ends it.
+    void setWalk(WalkCast cast);
+    bool walking() const { return static_cast<bool>(cast_); }
+    void settle();   // walking: comes down onto the floor below at once
     // Moves the fly camera for dt seconds along the held keys; true when it moved.
     bool advance(double dt);
 
@@ -66,6 +71,8 @@ private:
     OrbitCamera orbit_;
     OrthoCamera ortho_[3] = {OrthoCamera(OrthoAxis::Top), OrthoCamera(OrthoAxis::Front), OrthoCamera(OrthoAxis::Side)};
     unsigned keys_ = 0;
+    WalkCast cast_;
+    WalkState walk_;
     bool boost_ = false;
     unsigned cut_ = 0;               // see ViewState::cut
 };

@@ -108,15 +108,40 @@ void CameraRig::setFlyKey(FlyKey key, bool down) {
 void CameraRig::clearFlyKeys() { keys_ = 0; }
 
 bool CameraRig::advance(double dt) {
-    if (keys_ == 0 || settings_.cameraMode != CameraMode::Fly) return false;
+    if (settings_.cameraMode != CameraMode::Fly || !flying()) return false;
     const auto held = [&](FlyKey k) { return (keys_ >> static_cast<int>(k)) & 1u ? 1.0 : 0.0; };
     const double a = held(FlyKey::Forward) - held(FlyKey::Back);
     const double r = held(FlyKey::Right) - held(FlyKey::Left);
     const double u = held(FlyKey::Up) - held(FlyKey::Down);
+    if (walking()) {
+        Vec3 ahead = fly_.forward();
+        ahead.y = 0;
+        if (length(ahead) < 1e-6) ahead = {0, 0, 1};
+        ahead = normalize(ahead);
+        const Vec3 right = normalize(cross(ahead, {0, 1, 0}));
+        Vec3 move = ahead * a + right * r;
+        if (length(move) > 1e-9) move = normalize(move) * (4.5 * (boost_ ? 2 : 1) * dt);
+        const Vec3 before = fly_.position;
+        fly_.position = walkStep(before, move, u > 0, dt, walk_, cast_);
+        return length(fly_.position - before) > 1e-9;
+    }
     if (a == 0 && r == 0 && u == 0) return false;
     const double dist = settings_.flySpeed * (boost_ ? 3 : 1) * dt;
     fly_.move(a * dist, r * dist, u * dist);
     return true;
+}
+
+void CameraRig::setWalk(WalkCast cast) {
+    cast_ = std::move(cast);
+    walk_ = {};
+}
+
+void CameraRig::settle() {
+    if (!walking()) return;
+    for (int i = 0; i < 400; ++i) {
+        fly_.position = walkStep(fly_.position, {}, false, 0.05, walk_, cast_);
+        if (!walk_.falling) break;
+    }
 }
 
 void CameraRig::frame(Vec3 boxMin, Vec3 boxMax) {

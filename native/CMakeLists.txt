@@ -208,7 +208,7 @@ target_include_directories(native_light PRIVATE "${NATIVE_SHADER_GEN_DIR}")
 native_module(render SOURCES src/render/module_info.cpp src/render/entity_lights.cpp src/render/entity_lights.h src/render/model_pass.cpp src/render/model_pass.h src/render/model_renderer.cpp src/render/model_renderer.h src/render/model_scene.cpp src/render/model_scene.h src/render/model_draws.h src/render/frustum.h src/render/render_thread.cpp src/render/scene_pass.cpp src/render/texture_table.cpp src/render/gpu_scene.cpp src/render/mesh_pass.cpp src/render/dlss_pass.cpp src/render/rt_scene.cpp src/render/rt_scene.h src/render/rt_lit.cpp src/render/rt_lit.h src/render/rt_lights.cpp src/render/rt_lights.h src/render/rt_lighting.cpp src/render/rt_lighting.h src/render/dlss_math.h src/render/picking.cpp src/render/picking.h src/render/selection_outline.cpp src/render/selection_outline.h src/render/line_vertex.h
                      src/render/viewport_window.cpp src/render/viewport_window.h src/render/lightmap_view.cpp src/render/lightmap_view.h
                      src/render/entity_overlay.cpp src/render/entity_overlay.h src/render/glyph_atlas.cpp src/render/glyph_atlas.h
-                     src/render/camera.cpp src/render/camera_rig.cpp src/render/viewport_settings.cpp
+                     src/render/camera.cpp src/render/camera_rig.cpp src/render/walk.cpp src/render/walk.h src/render/viewport_settings.cpp
                      DEPENDS native_scene native_light native_gpu Qt6::Gui)
 add_dependencies(native_render native_shaders)
 target_include_directories(native_render PRIVATE "${NATIVE_SHADER_GEN_DIR}")

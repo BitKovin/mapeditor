@@ -561,6 +561,9 @@ public:
     void toggleScaleFigure();
     // View > Link 2D views: panning and zooming one orthographic viewport moves the others along with it.
     bool linkedViews() const { return linkViews_; }
+    // View > Walk mode: the active perspective viewport walks on the level (gravity, walls, steps; Up jumps) while the right button is held.
+    void setWalkMode(bool on);
+    bool walkMode() const;
     void setLinkedViews(bool on);
     // The temporary pivot: while one is set, Rotate, Scale, Flip and Rotate 90 turn around it instead of the middle of the selection (Move is not touched).
     void setPivot(const tools::V3& at);

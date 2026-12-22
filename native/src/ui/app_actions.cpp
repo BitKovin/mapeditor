@@ -845,6 +845,19 @@ void registerAppActions(actions::Registry& r) {
     }
     {
         ActionDef d;
+        d.id = "view.walk";
+        d.label = "Walk mode";
+        d.category = "View";
+        d.description = "The active perspective view walks on the level instead of flying: gravity, walls, steps and jumping.";
+        d.kind = ActionKind::Toggle;
+        d.menu = "&View";
+        d.enabled = [windowOf](const ActionEnv& env, const json&) { auto* w = windowOf(env); return w && w->activeViewport() != nullptr; };
+        d.checked = [windowOf](const ActionEnv& env, const json&) { auto* w = windowOf(env); return w && w->walkMode(); };
+        d.run = [windowOf](ActionEnv& env, const Invocation&) { if (auto* w = windowOf(env)) w->setWalkMode(!w->walkMode()); };
+        add(r, std::move(d));
+    }
+    {
+        ActionDef d;
         d.id = "view.screenshot";
         d.label = "Screenshot...";
         d.category = "View";

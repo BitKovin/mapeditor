@@ -126,6 +126,43 @@ void MainWindow::syncLinkedViews(size_t from) {
     syncingViews_ = false;
 }
 
+bool MainWindow::walkMode() const {
+    const render::ViewportWindow* vp = activeViewport();
+    return vp && vp->rig().walking();
+}
+
+void MainWindow::setWalkMode(bool on) {
+    render::ViewportWindow* vp = activeViewport();
+    if (!vp) return;
+    if (!on) {
+        vp->rig().setWalk({});
+        statusBar()->showMessage(QStringLiteral("Flying again"), 3000);
+        return;
+    }
+    if (vp->rig().mode() != render::CameraMode::Fly) vp->setCameraMode(render::CameraMode::Fly);
+    // solid for walking: brushes, but not point entities, subtractive shapes or triggers
+    vp->rig().setWalk([this](const render::Vec3& from, const render::Vec3& dir) -> std::optional<double> {
+        if (!picker_ || !document_) return std::nullopt;
+        render::PickOptions options = pickOptions();
+        options.includeSubtractive = false;
+        render::Vec3 at = from;
+        double travelled = 0;
+        for (int i = 0; i < 16; ++i) {
+            const std::optional<render::PickHit> hit = picker_->pick({at, dir}, options);
+            if (!hit) return std::nullopt;
+            const int ei = document_->findEntity(hit->entityId);
+            const bool trigger = ei >= 0 && document_->entities[static_cast<size_t>(ei)]->typed.classname.rfind("trigger", 0) == 0;
+            if (!hit->pointEntity && !trigger) return travelled + hit->t;
+            travelled += hit->t + 1e-3;
+            at = hit->point + dir * 1e-3;
+        }
+        return std::nullopt;
+    });
+    vp->rig().settle();
+    vp->viewChanged();
+    statusBar()->showMessage(QStringLiteral("Walk mode: hold the right button, W A S D to walk, E to jump, Shift to run"), 8000);
+}
+
 QDialog* MainWindow::openArrayDialog(bool radial, bool show) {
     auto* d = new QDialog(this);
     d->setObjectName(radial ? QStringLiteral("radialArrayDialog") : QStringLiteral("arrayDialog"));

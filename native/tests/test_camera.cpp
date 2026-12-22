@@ -506,3 +506,36 @@ TEST_CASE("linked 2D views: the shared axes and the zoom follow, a perspective v
     CHECK_FALSE(syncOrthoView(top, fly));
     CHECK_FALSE(syncOrthoView(fly, front));
 }
+
+TEST_CASE("walk: comes down to eye height, stops at a wall, slides along it, takes a step and jumps") {
+    using namespace native::render;
+    // a floor at y = 0, a wall at x = 5, a 0.3 m ledge beyond z = 3
+    const WalkCast cast = [](const Vec3& from, const Vec3& dir) -> std::optional<double> {
+        if (dir.y < -0.5) return from.y - (from.z > 3 ? 0.3 : 0.0);
+        if (dir.x > 0.5 && from.x <= 5) return 5 - from.x;
+        return std::nullopt;
+    };
+    const WalkSize size;
+    WalkState s;
+    Vec3 eye{0, 4, 0};
+    for (int i = 0; i < 200; ++i) eye = walkStep(eye, {}, false, 0.05, s, cast);
+    CHECK(eye.y == doctest::Approx(size.eye));
+    CHECK_FALSE(s.falling);
+    eye = walkStep(eye, {10, 0, 1}, false, 0.05, s, cast);
+    CHECK(eye.x == doctest::Approx(5 - size.radius));
+    CHECK(eye.z == doctest::Approx(1));
+    eye = walkStep(eye, {0, 0, 2.5}, false, 0.05, s, cast);
+    CHECK(eye.y == doctest::Approx(size.eye + 0.3));
+    eye = walkStep(eye, {}, true, 0.05, s, cast);
+    CHECK(s.falling);
+    const double ground = eye.y;
+    eye = walkStep(eye, {}, false, 0.05, s, cast);
+    CHECK(eye.y > ground);
+    for (int i = 0; i < 100; ++i) eye = walkStep(eye, {}, false, 0.05, s, cast);
+    CHECK(eye.y == doctest::Approx(size.eye + 0.3));
+    // nothing below: it hovers where it is
+    WalkState v;
+    const Vec3 over = walkStep({0, 9, 0}, {1, 0, 0}, false, 0.05, v, [](const Vec3&, const Vec3&) { return std::optional<double>(); });
+    CHECK(over.y == doctest::Approx(9));
+    CHECK(over.x == doctest::Approx(1));
+}
