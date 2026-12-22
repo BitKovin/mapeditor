@@ -512,7 +512,7 @@ bool MainWindow::startKnife() {
     if (!t || transform_ || knife_) return false;
     knife_ = KnifeState{t->node, {}, std::nullopt};
     emit toolLineChanged();
-    statusBar()->showMessage(QStringLiteral("Knife: click points on edges or vertices (Ctrl = edge middle); Enter or right-click cuts, Esc cancels"), 8000);
+    statusBar()->showMessage(QStringLiteral("Knife: click points on edges or vertices (Ctrl = edge middle), inside a face to bend the cut; Enter or right-click cuts, Esc cancels"), 8000);
     setContextsFor(activeViewport());
     refreshGizmos();
     refreshCursorUnderPointer();   // DX.1: the cursor follows the knife
@@ -566,7 +566,23 @@ std::optional<tm::KnifePoint> MainWindow::knifePointAt(render::ViewportWindow* v
     const tm::Project project = projector(view, vp->size());
     if (const auto v = tm::pickVertex(b, project, p.x(), p.y())) return tm::KnifePoint::at(*v);
     const auto edge = tm::pickEdge(b, project, p.x(), p.y(), 10);
-    if (!edge) return std::nullopt;
+    if (!edge) {   // inside a face: the cut bends there on its way to the next edge or vertex, so it is never the first point
+        if (!knife_ || knife_->points.empty()) return std::nullopt;
+        const render::Ray ray = rayAt(view, vp->size(), p);
+        const tm::Ray r{{ray.origin.x, ray.origin.y, ray.origin.z}, {ray.dir.x, ray.dir.y, ray.dir.z}};
+        const auto faceId = tm::pickFaceId(b, r);
+        if (!faceId) return std::nullopt;
+        for (const core::BrushFace& f : b.faces) {
+            if (f.id != *faceId || f.loop.empty()) continue;
+            const core::Vec3 n = b.faceNormal(f), on = b.vertices[f.loop.front()];
+            const tools::DrawPlane plane = tools::planeThrough({on.x, on.y, on.z}, {n.x, n.y, n.z});
+            const auto at = tools::rayPlane(ray, plane);
+            if (!at) return std::nullopt;
+            const render::Vec3 q = tools::snapToPlane(*at, plane, render::snapStep(vp->rig().settings()));
+            return tm::KnifePoint::onFace(*faceId, {q.x, q.y, q.z});
+        }
+        return std::nullopt;
+    }
     if (ctrl) return tm::KnifePoint::onEdge(*edge, 0.5);
     const core::Vec3 a = b.vertices[edge->a], c = b.vertices[edge->b];
     const render::Vec3 d{c.x - a.x, c.y - a.y, c.z - a.z};

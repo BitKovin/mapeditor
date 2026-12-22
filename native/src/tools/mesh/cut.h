@@ -26,7 +26,7 @@ OpResult connectVerts(const core::Brush& b, const std::vector<uint32_t>& verts, 
 // the split edges are.
 OpResult subdivideEdges(const core::Brush& b, const std::vector<Edge>& edges, int cuts = 1, const tp::InfoFn& info = {});
 
-// A knife point: an existing vertex, or a point on an edge at `t` (0..1 from the edge's lower vertex index to its higher).
+// A knife point: an existing vertex, a point on an edge at `t` (0..1 from the edge's lower vertex index to its higher), or a point inside a face.
 struct KnifePoint {
     bool onVertex = true;
     uint32_t vertex = 0;
@@ -34,10 +34,15 @@ struct KnifePoint {
     double t = 0;
     static KnifePoint at(uint32_t v) { KnifePoint p; p.onVertex = true; p.vertex = v; return p; }
     static KnifePoint onEdge(const Edge& e, double t) { KnifePoint p; p.onVertex = false; p.edge = e; p.t = t; return p; }
+    bool inFace = false;       // a point inside face `face` (then `pos` says where)
+    uint32_t face = 0;
+    core::Vec3 pos;
+    static KnifePoint onFace(uint32_t faceId, const core::Vec3& at) { KnifePoint p; p.onVertex = false; p.inFace = true; p.face = faceId; p.pos = at; return p; }
 };
 core::Vec3 knifePos(const core::Brush& b, const KnifePoint& p);
 // Cuts the brush along the clicked points: points on edges become new vertices (every face on that edge takes them), and each pair of consecutive points that lie on one face cuts
-// that face. Consecutive points without a common face are skipped. The new edges are selected.
+// that face. Points inside a face bend the cut: it runs from a vertex / edge point over them to the next one on the same face, and the two sides are divided into convex
+// faces. A run that starts or ends inside the face cuts nothing there. Consecutive points without a common face are skipped. The new edges are selected.
 OpResult knifeCut(const core::Brush& b, const std::vector<KnifePoint>& points, const tp::InfoFn& info = {});
 
 } // namespace native::tools::mesh

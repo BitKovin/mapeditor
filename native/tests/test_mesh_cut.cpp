@@ -165,6 +165,22 @@ TEST_CASE("mesh cut: knife (K)") {
         CHECK(q.z == doctest::Approx(0));
         CHECK(knifePos(box(), KnifePoint::onEdge(edgeKey(0, 1), 0)).x == doctest::Approx(0));
     }
+    SUBCASE("a cut bent through a point inside a face leaves convex pieces") {
+        // face 0 is -Z (z = 0): from the bottom edge up to a point inside and on to the right edge
+        const OpResult r = ok(knifeCut(box(), {mid(0, 1), KnifePoint::onFace(0, {1.4, 0.35, 0}), mid(1, 2)}));
+        expectSolid(r.brush);
+        CHECK(r.brush.vertices.size() == 11);
+        CHECK(r.brush.faces.size() > 7);
+        CHECK(r.sel.edges.size() == 2);
+        for (const auto& f : r.brush.faces)
+            CHECK(f.loop.size() >= 3);
+    }
+    SUBCASE("a zig-zag through two inner points, and a run that ends inside the face") {
+        const OpResult r = ok(knifeCut(box(), {mid(0, 1), KnifePoint::onFace(0, {0.5, 0.6, 0}), KnifePoint::onFace(0, {1.5, 0.3, 0}), mid(3, 2)}));
+        expectSolid(r.brush);
+        CHECK(r.sel.edges.size() == 3);
+        CHECK_FALSE(knifeCut(box(), {mid(0, 1), KnifePoint::onFace(0, {1, 0.5, 0})}).ok());
+    }
     SUBCASE("points with no face in common cut nothing and are refused; one point is not a cut") {
         CHECK_FALSE(knifeCut(box(), {KnifePoint::at(0), KnifePoint::at(6)}).ok());
         CHECK_FALSE(knifeCut(box(), {mid(0, 1)}).ok());
